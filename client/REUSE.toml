@@ -1,0 +1,10 @@
+# Machine-readable licensing map (REUSE spec, https://reuse.software).
+# This distribution retains only the MIT-licensed portions of OpenWork;
+# the ee/ directory has been physically removed.
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026-present Different AI, Inc."
+SPDX-License-Identifier = "MIT"

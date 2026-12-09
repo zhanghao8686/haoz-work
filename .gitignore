@@ -1,0 +1,30 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+
+# Env & Secrets
+.env
+.env.local
+.env.*.local
+
+# Java / Maven
+backend/**/target/
+*.log
+*.class
+
+# Node / Frontend / Client
+**/node_modules/
+**/dist/
+**/.turbo/
+**/.vite/
+**/*.tsbuildinfo
+admin-web/dist/
+client/.env*
+!client/.env.example
+
+# Temp
+.tmp/

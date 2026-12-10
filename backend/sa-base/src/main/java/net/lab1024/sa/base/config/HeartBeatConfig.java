@@ -4,6 +4,7 @@ import jakarta.annotation.Resource;
 import net.lab1024.sa.base.module.support.heartbeat.core.HeartBeatManager;
 import net.lab1024.sa.base.module.support.heartbeat.core.IHeartBeatRecordHandler;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -17,6 +18,7 @@ import org.springframework.context.annotation.Configuration;
  * @Copyright  <a href="https://1024lab.net">1024创新实验室</a>
  */
 @Configuration
+@ConditionalOnProperty(prefix = "heart-beat", name = "enabled", havingValue = "true")
 public class HeartBeatConfig {
 
     /**

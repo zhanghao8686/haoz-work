@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
  * @Copyright  <a href="https://1024lab.net">1024创新实验室</a>
  */
 @Slf4j
-@ControllerAdvice
+@ControllerAdvice(basePackages = "net.lab1024.sa")
 public class GlobalExceptionHandler {
 
     @Resource

@@ -11,6 +11,13 @@ import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.config.DenSessionResolver;
 import com.haoz.openwork.den.module.auth.dao.DenClientSessionDao;
 import com.haoz.openwork.den.module.auth.domain.entity.DenClientSessionEntity;
+import com.haoz.openwork.den.module.auth.domain.vo.DenCurrentOrgVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenLoginVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenMeOrgsVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenMeVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenOrgSummaryVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenSwitchOrgVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenUserVO;
 import com.haoz.openwork.den.module.org.dao.DenOrganizationDao;
 import com.haoz.openwork.den.module.org.dao.DenOrganizationMemberDao;
 import com.haoz.openwork.den.module.org.dao.DenUserDao;
@@ -54,7 +61,7 @@ public class DenAuthService implements DenSessionResolver {
      * 邮箱密码登录并签发长期会话令牌。
      */
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> loginWithPassword(String email, String rawPassword, String clientType) {
+    public DenLoginVO loginWithPassword(String email, String rawPassword, String clientType) {
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
         DenUserEntity user = userDao.selectOne(new LambdaQueryWrapper<DenUserEntity>()
                 .eq(DenUserEntity::getEmail, normalizedEmail));
@@ -75,12 +82,12 @@ public class DenAuthService implements DenSessionResolver {
         String rawToken = issueSession(user.getId(), resolvedOrgId, StringUtils.isBlank(clientType) ? "web" : clientType.trim());
         DenOrganizationEntity activeOrg = resolvedOrgId != null ? organizationDao.selectById(resolvedOrgId) : null;
 
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("token", rawToken);
-        result.put("user", buildUserPayload(user));
-        result.put("activeOrgId", resolvedOrgId);
-        result.put("organization", activeOrg != null ? buildOrgPayload(activeOrg, findActiveRole(activeOrg.getId(), user.getId())) : null);
-        return result;
+        return DenLoginVO.builder()
+                .token(rawToken)
+                .user(buildUserVO(user))
+                .activeOrgId(resolvedOrgId)
+                .organization(activeOrg != null ? buildOrgVO(activeOrg, findActiveRole(activeOrg.getId(), user.getId())) : null)
+                .build();
     }
 
     /**
@@ -147,24 +154,24 @@ public class DenAuthService implements DenSessionResolver {
     /**
      * 查询当前登录用户信息（GET /v1/me）。
      */
-    public Map<String, Object> getCurrentUserInfo(DenRequestContext ctx) {
+    public DenMeVO getCurrentUserInfo(DenRequestContext ctx) {
         DenUserEntity user = userDao.selectById(ctx.getUserId());
         if (user == null) {
             throw DenApiException.unauthorized("用户不存在");
         }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("user", buildUserPayload(user));
-        body.put("activeOrgId", ctx.getOrganizationId());
-        return body;
+        return DenMeVO.builder()
+                .user(buildUserVO(user))
+                .activeOrgId(ctx.getOrganizationId())
+                .build();
     }
 
     /**
      * 查询当前用户所属有效组织列表（GET /v1/me/orgs）。
      */
-    public Map<String, Object> listMyOrganizations(DenRequestContext ctx) {
+    public DenMeOrgsVO listMyOrganizations(DenRequestContext ctx) {
         List<DenOrganizationEntity> orgs = organizationService.listActiveOrganizationsForUser(ctx.getUserId());
-        List<Map<String, Object>> items = orgs.stream()
-                .map(org -> buildOrgPayload(org, findActiveRole(org.getId(), ctx.getUserId())))
+        List<DenOrgSummaryVO> items = orgs.stream()
+                .map(org -> buildOrgVO(org, findActiveRole(org.getId(), ctx.getUserId())))
                 .toList();
         String activeOrgId = ctx.getOrganizationId();
         String activeOrgSlug = orgs.stream()
@@ -173,18 +180,18 @@ public class DenAuthService implements DenSessionResolver {
                 .findFirst()
                 .orElse(null);
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("orgs", items);
-        body.put("activeOrgId", activeOrgId);
-        body.put("activeOrgSlug", activeOrgSlug);
-        return body;
+        return DenMeOrgsVO.builder()
+                .orgs(items)
+                .activeOrgId(activeOrgId)
+                .activeOrgSlug(activeOrgSlug)
+                .build();
     }
 
     /**
      * 切换当前活跃组织（POST/PUT /v1/me/active-organization）。
      */
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> switchActiveOrganization(DenRequestContext ctx, String organizationId, String organizationSlug) {
+    public DenSwitchOrgVO switchActiveOrganization(DenRequestContext ctx, String organizationId, String organizationSlug) {
         DenOrganizationEntity targetOrg = null;
         if (StringUtils.isNotBlank(organizationId)) {
             targetOrg = organizationDao.selectById(organizationId.trim());
@@ -204,49 +211,47 @@ public class DenAuthService implements DenSessionResolver {
                 .eq(DenClientSessionEntity::getId, ctx.getSessionId())
                 .set(DenClientSessionEntity::getOrganizationId, targetOrg.getId()));
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("activeOrgId", targetOrg.getId());
-        body.put("activeOrgSlug", targetOrg.getSlug());
-        body.put("organization", buildOrgPayload(targetOrg, membership.getRole()));
-        return body;
+        return DenSwitchOrgVO.builder()
+                .activeOrgId(targetOrg.getId())
+                .activeOrgSlug(targetOrg.getSlug())
+                .organization(buildOrgVO(targetOrg, membership.getRole()))
+                .build();
     }
 
     /**
      * 获取当前组织上下文与功能开关（GET /v1/org）。
      */
-    public Map<String, Object> getCurrentOrganizationContext(DenRequestContext ctx) {
+    public DenCurrentOrgVO getCurrentOrganizationContext(DenRequestContext ctx) {
         if (StringUtils.isBlank(ctx.getOrganizationId())) {
             throw DenApiException.notFound("当前会话未绑定活跃组织");
         }
         DenOrganizationEntity org = organizationService.requireActiveOrganization(ctx.getOrganizationId());
         DenOrganizationMemberEntity membership = organizationService.requireActiveMembership(org.getId(), ctx.getUserId());
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("organization", buildOrgPayload(org, membership.getRole()));
-        body.put("role", membership.getRole());
-        body.put("featureFlags", parseFeatureFlags(org.getFeatureFlagsJson()));
-        return body;
+        return DenCurrentOrgVO.builder()
+                .organization(buildOrgVO(org, membership.getRole()))
+                .role(membership.getRole())
+                .featureFlags(parseFeatureFlags(org.getFeatureFlagsJson()))
+                .build();
     }
 
-    public Map<String, Object> buildUserPayload(DenUserEntity user) {
-        Map<String, Object> u = new LinkedHashMap<>();
-        u.put("id", user.getId());
-        u.put("email", user.getEmail());
-        u.put("name", user.getDisplayName());
-        u.put("displayName", user.getDisplayName());
-        return u;
+    public DenUserVO buildUserVO(DenUserEntity user) {
+        return DenUserVO.builder()
+                .id(user.getId())
+                .email(user.getEmail())
+                .name(user.getDisplayName())
+                .displayName(user.getDisplayName())
+                .build();
     }
 
-    public Map<String, Object> buildOrgPayload(DenOrganizationEntity org, String role) {
-        Map<String, Object> o = new LinkedHashMap<>();
-        o.put("id", org.getId());
-        o.put("slug", org.getSlug());
-        o.put("name", org.getName());
-        o.put("status", org.getStatus());
-        if (role != null) {
-            o.put("role", role);
-        }
-        return o;
+    public DenOrgSummaryVO buildOrgVO(DenOrganizationEntity org, String role) {
+        return DenOrgSummaryVO.builder()
+                .id(org.getId())
+                .slug(org.getSlug())
+                .name(org.getName())
+                .status(org.getStatus())
+                .role(role)
+                .build();
     }
 
     private String findActiveRole(String orgId, String userId) {

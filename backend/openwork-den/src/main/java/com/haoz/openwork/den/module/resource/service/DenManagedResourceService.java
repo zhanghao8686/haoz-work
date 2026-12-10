@@ -11,6 +11,8 @@ import com.haoz.openwork.den.module.org.dao.DenOrganizationMemberDao;
 import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationMemberEntity;
 import com.haoz.openwork.den.module.resource.dao.DenManagedResourceDao;
 import com.haoz.openwork.den.module.resource.domain.entity.DenManagedResourceEntity;
+import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
+import com.haoz.openwork.den.module.resource.domain.vo.DenResourceSnapshotVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -107,7 +109,7 @@ public class DenManagedResourceService {
     /**
      * 按 MIT 客户端 normalizeDenResourceSnapshot 契约组装组织受管资源快照。
      */
-    public Map<String, Object> getResourceSnapshot(String organizationId, String userId) {
+    public DenResourceSnapshotVO getResourceSnapshot(String organizationId, String userId) {
         DenOrganizationMemberEntity member = memberDao.selectOne(
                 new LambdaQueryWrapper<DenOrganizationMemberEntity>()
                         .eq(DenOrganizationMemberEntity::getOrganizationId, organizationId)
@@ -115,32 +117,28 @@ public class DenManagedResourceService {
         String orgMemberId = member != null ? member.getId() : userId;
 
         List<DenManagedResourceEntity> enabledList = listEnabledByOrg(organizationId, null);
-        List<Map<String, Object>> skills = filterAndMap(enabledList, "skill");
-        List<Map<String, Object>> plugins = filterAndMap(enabledList, "plugin");
-        List<Map<String, Object>> mcps = filterAndMap(enabledList, "mcp");
-        List<Map<String, Object>> prompts = filterAndMap(enabledList, "prompt");
+        DenResourceSnapshotVO.ResourceGroupsVO groups = DenResourceSnapshotVO.ResourceGroupsVO.builder()
+                .llmProviders(Map.of())
+                .marketplaces(Map.of())
+                .skills(filterAndMap(enabledList, "skill"))
+                .plugins(filterAndMap(enabledList, "plugin"))
+                .mcps(filterAndMap(enabledList, "mcp"))
+                .prompts(filterAndMap(enabledList, "prompt"))
+                .build();
 
-        Map<String, Object> resources = new LinkedHashMap<>();
-        resources.put("llmProviders", Map.of());
-        resources.put("marketplaces", Map.of());
-        resources.put("skills", skills);
-        resources.put("plugins", plugins);
-        resources.put("mcps", mcps);
-        resources.put("prompts", prompts);
-
-        Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("organizationId", organizationId);
-        snapshot.put("orgMemberId", orgMemberId);
-        snapshot.put("teamIds", List.of());
-        snapshot.put("resources", resources);
-        snapshot.put("items", enabledList.stream().map(this::toSafeView).toList());
-        return snapshot;
+        return DenResourceSnapshotVO.builder()
+                .organizationId(organizationId)
+                .orgMemberId(orgMemberId)
+                .teamIds(List.of())
+                .resources(groups)
+                .items(enabledList.stream().map(this::toSafeView).toList())
+                .build();
     }
 
     /**
      * 解析单个启用中的受管插件（严格校验所属组织，绝不返回明文或密文凭据）。
      */
-    public Map<String, Object> getResolvedPlugin(String organizationId, String pluginIdOrKey) {
+    public DenManagedResourceVO getResolvedPlugin(String organizationId, String pluginIdOrKey) {
         DenManagedResourceEntity plugin = resourceDao.selectOne(
                 new LambdaQueryWrapper<DenManagedResourceEntity>()
                         .eq(DenManagedResourceEntity::getOrganizationId, organizationId)
@@ -157,7 +155,7 @@ public class DenManagedResourceService {
     /**
      * 查询组织当前启用中的 Prompt 模板列表。
      */
-    public List<Map<String, Object>> listEnabledPrompts(String organizationId) {
+    public List<DenManagedResourceVO> listEnabledPrompts(String organizationId) {
         return listEnabledByOrg(organizationId, "prompt").stream().map(this::toSafeView).toList();
     }
 
@@ -179,22 +177,22 @@ public class DenManagedResourceService {
     /**
      * 将实体转换为安全视图（零明文、零密文字段）。
      */
-    public Map<String, Object> toSafeView(DenManagedResourceEntity entity) {
-        Map<String, Object> view = new LinkedHashMap<>();
-        view.put("id", entity.getId());
-        view.put("organizationId", entity.getOrganizationId());
-        view.put("resourceType", entity.getResourceType());
-        view.put("resourceKey", entity.getResourceKey());
-        view.put("name", entity.getName());
-        view.put("version", entity.getVersion());
-        view.put("payload", parseJson(entity.getPayloadJson()));
-        view.put("hasSecret", StringUtils.hasText(entity.getSecretEnc()));
-        view.put("enabled", entity.getEnabledFlag());
-        view.put("updatedAt", entity.getUpdateTime());
-        return view;
+    public DenManagedResourceVO toSafeView(DenManagedResourceEntity entity) {
+        return DenManagedResourceVO.builder()
+                .id(entity.getId())
+                .organizationId(entity.getOrganizationId())
+                .resourceType(entity.getResourceType())
+                .resourceKey(entity.getResourceKey())
+                .name(entity.getName())
+                .version(entity.getVersion())
+                .payload(parseJson(entity.getPayloadJson()))
+                .hasSecret(StringUtils.hasText(entity.getSecretEnc()))
+                .enabled(entity.getEnabledFlag())
+                .updatedAt(entity.getUpdateTime())
+                .build();
     }
 
-    private List<Map<String, Object>> filterAndMap(List<DenManagedResourceEntity> all, String type) {
+    private List<DenManagedResourceVO> filterAndMap(List<DenManagedResourceEntity> all, String type) {
         return all.stream()
                 .filter(e -> type.equals(e.getResourceType()))
                 .map(this::toSafeView)

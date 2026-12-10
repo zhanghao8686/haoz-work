@@ -4,6 +4,12 @@ import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.den.module.auth.domain.form.DenLoginForm;
 import com.haoz.openwork.den.module.auth.domain.form.DenSwitchOrgForm;
+import com.haoz.openwork.den.module.auth.domain.vo.DenAppVersionVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenCurrentOrgVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenLoginVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenMeOrgsVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenMeVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenSwitchOrgVO;
 import com.haoz.openwork.den.module.auth.service.DenAuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -15,11 +21,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 /**
- * 控制面账号登录、会话与组织上下文接口（严格遵循 MIT 客户端契约，不使用 ResponseDTO 包装）。
+ * 控制面账号登录、会话与组织上下文接口（强类型 Form/VO，严格遵循 MIT 客户端根 JSON 契约）。
  *
  * @author haoz
  * @date 2026-12-10
@@ -32,7 +35,7 @@ public class DenAuthController {
     private final DenAuthService authService;
 
     @PostMapping("/auth/login")
-    public Map<String, Object> login(@Valid @RequestBody DenLoginForm form) {
+    public DenLoginVO login(@Valid @RequestBody DenLoginForm form) {
         return authService.loginWithPassword(form.getEmail(), form.getPassword(), form.getClientType());
     }
 
@@ -44,37 +47,37 @@ public class DenAuthController {
     }
 
     @GetMapping("/me")
-    public Map<String, Object> me() {
+    public DenMeVO me() {
         return authService.getCurrentUserInfo(DenRequestContextHolder.require());
     }
 
     @GetMapping("/me/orgs")
-    public Map<String, Object> myOrgs() {
+    public DenMeOrgsVO myOrgs() {
         return authService.listMyOrganizations(DenRequestContextHolder.require());
     }
 
     @PostMapping("/me/active-organization")
-    public Map<String, Object> switchOrgPost(@RequestBody DenSwitchOrgForm form) {
+    public DenSwitchOrgVO switchOrgPost(@RequestBody DenSwitchOrgForm form) {
         return authService.switchActiveOrganization(DenRequestContextHolder.require(), form.getOrganizationId(), form.getOrganizationSlug());
     }
 
     @PutMapping("/me/active-organization")
-    public Map<String, Object> switchOrgPut(@RequestBody DenSwitchOrgForm form) {
+    public DenSwitchOrgVO switchOrgPut(@RequestBody DenSwitchOrgForm form) {
         return authService.switchActiveOrganization(DenRequestContextHolder.require(), form.getOrganizationId(), form.getOrganizationSlug());
     }
 
     @GetMapping("/org")
-    public Map<String, Object> currentOrg() {
+    public DenCurrentOrgVO currentOrg() {
         return authService.getCurrentOrganizationContext(DenRequestContextHolder.require());
     }
 
     @GetMapping("/app-version")
-    public Map<String, Object> appVersion() {
-        Map<String, Object> version = new LinkedHashMap<>();
-        version.put("version", "1.0.0");
-        version.put("latestVersion", "1.0.0");
-        version.put("minimumVersion", "0.1.0");
-        version.put("updateRequired", false);
-        return version;
+    public DenAppVersionVO appVersion() {
+        return DenAppVersionVO.builder()
+                .version("1.0.0")
+                .latestVersion("1.0.0")
+                .minimumVersion("0.1.0")
+                .updateRequired(false)
+                .build();
     }
 }

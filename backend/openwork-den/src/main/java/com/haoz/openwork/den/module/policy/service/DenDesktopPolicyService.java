@@ -9,6 +9,7 @@ import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.org.dao.DenOrganizationDao;
 import com.haoz.openwork.den.module.policy.dao.DenDesktopPolicyDao;
 import com.haoz.openwork.den.module.policy.domain.entity.DenDesktopPolicyEntity;
+import com.haoz.openwork.den.module.policy.domain.vo.DenDesktopConfigVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,9 +75,9 @@ public class DenDesktopPolicyService {
     }
 
     /**
-     * 查询组织当前生效的桌面安全策略，按 MIT 客户端 desktopConfigSchema 契约组装返回。
+     * 查询组织当前生效的桌面安全策略，按 MIT 客户端 desktopConfigSchema 契约组装返回强类型 VO。
      */
-    public Map<String, Object> getEffectiveDesktopConfig(String organizationId) {
+    public DenDesktopConfigVO getEffectiveDesktopConfig(String organizationId) {
         if (!StringUtils.hasText(organizationId)) {
             throw DenApiException.badRequest("org_required", "当前会话未绑定活跃组织");
         }
@@ -85,23 +86,22 @@ public class DenDesktopPolicyService {
                         .eq(DenDesktopPolicyEntity::getOrganizationId, organizationId)
                         .eq(DenDesktopPolicyEntity::getActiveFlag, true));
 
-        Map<String, Object> result = new LinkedHashMap<>();
+        Map<String, Object> extra = new LinkedHashMap<>();
         if (active != null && StringUtils.hasText(active.getPolicyJson())) {
-            result.putAll(parseJson(active.getPolicyJson()));
+            extra.putAll(parseJson(active.getPolicyJson()));
         }
 
         boolean allowCustomProviders = active == null || Boolean.TRUE.equals(active.getAllowLocalProviderKeysFlag());
         boolean sandboxOnly = active != null && Boolean.TRUE.equals(active.getSandboxOnlyFlag());
+        Boolean allowLocalModels = extra.remove("allowLocalModels") instanceof Boolean b ? b : allowCustomProviders;
+        extra.remove("allowCustomProviders");
+        extra.remove("sandboxOnly");
+        extra.remove("cloudAutomationsEnabled");
+        extra.remove("connectEnabled");
+        extra.remove("version");
 
-        result.put("allowCustomProviders", allowCustomProviders);
-        result.putIfAbsent("allowLocalModels", allowCustomProviders);
-        result.put("sandboxOnly", sandboxOnly);
-        result.put("cloudAutomationsEnabled", false);
-        result.put("connectEnabled", true);
-        result.put("version", active != null ? active.getVersion() : 0);
-
-        if (sandboxOnly && !result.containsKey("agentPermissions")) {
-            result.put("agentPermissions", Map.of(
+        if (sandboxOnly && !extra.containsKey("agentPermissions")) {
+            extra.put("agentPermissions", Map.of(
                     "rules", List.of(Map.of(
                             "action", "host_execution",
                             "resource", "*",
@@ -110,7 +110,15 @@ public class DenDesktopPolicyService {
                     ))
             ));
         }
-        return result;
+        return DenDesktopConfigVO.builder()
+                .version(active != null ? active.getVersion() : 0)
+                .sandboxOnly(sandboxOnly)
+                .allowCustomProviders(allowCustomProviders)
+                .allowLocalModels(allowLocalModels)
+                .cloudAutomationsEnabled(false)
+                .connectEnabled(true)
+                .extraAttributes(extra)
+                .build();
     }
 
     /**

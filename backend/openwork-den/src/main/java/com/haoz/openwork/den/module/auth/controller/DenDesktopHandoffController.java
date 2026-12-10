@@ -2,6 +2,10 @@ package com.haoz.openwork.den.module.auth.controller;
 
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.module.auth.domain.form.DenHandoffCreateForm;
+import com.haoz.openwork.den.module.auth.domain.form.DenHandoffExchangeForm;
+import com.haoz.openwork.den.module.auth.domain.vo.DenHandoffCreateVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenHandoffExchangeVO;
 import com.haoz.openwork.den.module.auth.service.DenDesktopHandoffService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -27,14 +31,14 @@ public class DenDesktopHandoffController {
     private final DenDesktopHandoffService handoffService;
 
     @PostMapping("/v1/auth/desktop-handoff/create")
-    public Map<String, Object> createGrant(@RequestBody(required = false) Map<String, Object> body) {
-        String clientType = body != null && body.get("clientType") != null ? body.get("clientType").toString() : "desktop";
+    public DenHandoffCreateVO createGrant(@RequestBody(required = false) DenHandoffCreateForm form) {
+        String clientType = form != null && form.getClientType() != null ? form.getClientType() : "desktop";
         return handoffService.createGrant(DenRequestContextHolder.require(), clientType);
     }
 
     @PostMapping("/v1/auth/desktop-handoff/exchange")
-    public Map<String, Object> exchangeGrant(@RequestBody Map<String, Object> body) {
-        String grant = body != null && body.get("grant") != null ? body.get("grant").toString() : null;
+    public DenHandoffExchangeVO exchangeGrant(@RequestBody DenHandoffExchangeForm form) {
+        String grant = form != null ? form.getGrant() : null;
         return handoffService.exchangeGrant(grant);
     }
 

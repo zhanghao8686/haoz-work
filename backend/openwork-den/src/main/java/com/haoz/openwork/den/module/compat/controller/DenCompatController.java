@@ -3,6 +3,13 @@ package com.haoz.openwork.den.module.compat.controller;
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.module.compat.domain.vo.DenActivationVO;
+import com.haoz.openwork.den.module.compat.domain.vo.DenFeaturesVO;
+import com.haoz.openwork.den.module.compat.domain.vo.DenInventoryRevisionVO;
+import com.haoz.openwork.den.module.compat.domain.vo.DenMarketplacesVO;
+import com.haoz.openwork.den.module.compat.domain.vo.DenMcpConnectionsVO;
+import com.haoz.openwork.den.module.compat.domain.vo.DenResolvedPluginsVO;
+import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
 import com.haoz.openwork.den.module.resource.service.DenManagedResourceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -16,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 二期未启用功能（云端托管实例 / 云自动化）平滑降级与客户端启动轻接口兜底控制器。
+ * 二期未启用功能（云端托管实例 / 云自动化）平滑降级与客户端启动轻接口兜底控制器（强类型 VO）。
  *
  * @author haoz
  * @date 2026-12-10
@@ -47,8 +54,8 @@ public class DenCompatController {
      * 客户端功能开关查询。
      */
     @GetMapping("/v1/features")
-    public Map<String, Object> getFeatures() {
-        Map<String, Object> flags = new LinkedHashMap<>();
+    public DenFeaturesVO getFeatures() {
+        Map<String, Boolean> flags = new LinkedHashMap<>();
         flags.put("connect", true);
         flags.put("llmGateway", true);
         flags.put("desktopPolicies", true);
@@ -56,69 +63,69 @@ public class DenCompatController {
         flags.put("cloudWorkers", false);
         flags.put("cloudAutomations", false);
         flags.put("workbot", false);
-        return Map.of("features", flags);
+        return DenFeaturesVO.builder().features(flags).build();
     }
 
     /**
      * 客户端激活状态查询。
      */
     @GetMapping("/v1/me/activation")
-    public Map<String, Object> getActivation() {
+    public DenActivationVO getActivation() {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("activated", true);
-        resp.put("userId", ctx.getUserId());
-        resp.put("organizationId", ctx.getOrganizationId());
-        resp.put("connectEnabled", true);
-        return resp;
+        return DenActivationVO.builder()
+                .activated(true)
+                .userId(ctx.getUserId())
+                .organizationId(ctx.getOrganizationId())
+                .connectEnabled(true)
+                .build();
     }
 
     /**
      * 组织受管资产修订号查询（客户端用于增量同步判定）。
      */
     @GetMapping("/v1/org/inventory-revision")
-    public Map<String, Object> getInventoryRevision() {
+    public DenInventoryRevisionVO getInventoryRevision() {
         DenRequestContext ctx = DenRequestContextHolder.require();
         int count = resourceService.listEnabledByOrg(ctx.getOrganizationId(), null).size();
-        Map<String, Object> resp = new LinkedHashMap<>();
-        resp.put("organizationId", ctx.getOrganizationId());
-        resp.put("revision", "rev-" + count);
-        return resp;
+        return DenInventoryRevisionVO.builder()
+                .organizationId(ctx.getOrganizationId())
+                .revision("rev-" + count)
+                .build();
     }
 
     /**
      * 组织已解析受管插件列表。
      */
     @GetMapping("/v1/resolved-plugins")
-    public Map<String, Object> listResolvedPlugins() {
+    public DenResolvedPluginsVO listResolvedPlugins() {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        List<Map<String, Object>> plugins = resourceService.listEnabledByOrg(ctx.getOrganizationId(), "plugin")
+        List<DenManagedResourceVO> plugins = resourceService.listEnabledByOrg(ctx.getOrganizationId(), "plugin")
                 .stream()
                 .map(resourceService::toSafeView)
                 .toList();
-        return Map.of("plugins", plugins);
+        return DenResolvedPluginsVO.builder().plugins(plugins).build();
     }
 
     /**
      * 组织已启用 MCP 连接列表。
      */
     @GetMapping("/v1/mcp-connections")
-    public Map<String, Object> listMcpConnections() {
+    public DenMcpConnectionsVO listMcpConnections() {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        List<Map<String, Object>> connections = resourceService.listEnabledByOrg(ctx.getOrganizationId(), "mcp")
+        List<DenManagedResourceVO> connections = resourceService.listEnabledByOrg(ctx.getOrganizationId(), "mcp")
                 .stream()
                 .map(resourceService::toSafeView)
                 .toList();
-        return Map.of("connections", connections);
+        return DenMcpConnectionsVO.builder().connections(connections).build();
     }
 
     /**
      * 组织受管市场列表（首期返回空列表）。
      */
     @GetMapping("/v1/marketplaces")
-    public Map<String, Object> listMarketplaces() {
+    public DenMarketplacesVO listMarketplaces() {
         DenRequestContextHolder.require();
-        return Map.of("marketplaces", List.of());
+        return DenMarketplacesVO.builder().marketplaces(List.of()).build();
     }
 
     /**

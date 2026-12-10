@@ -3,6 +3,7 @@ package com.haoz.openwork.den.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
+import com.haoz.openwork.common.domain.vo.DenErrorVO;
 import com.haoz.openwork.common.exception.DenApiException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -83,10 +84,6 @@ public class DenAuthInterceptor implements HandlerInterceptor {
         response.setStatus(status);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("error", code);
-        body.put("code", code);
-        body.put("message", message);
-        response.getWriter().write(objectMapper.writeValueAsString(body));
+        response.getWriter().write(objectMapper.writeValueAsString(DenErrorVO.of(code, message)));
     }
 }

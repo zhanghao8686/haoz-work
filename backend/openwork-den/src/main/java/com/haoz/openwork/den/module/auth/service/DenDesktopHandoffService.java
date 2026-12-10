@@ -6,6 +6,8 @@ import com.haoz.openwork.common.crypto.TokenHashUtil;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.auth.dao.DenDesktopHandoffCodeDao;
 import com.haoz.openwork.den.module.auth.domain.entity.DenDesktopHandoffCodeEntity;
+import com.haoz.openwork.den.module.auth.domain.vo.DenHandoffCreateVO;
+import com.haoz.openwork.den.module.auth.domain.vo.DenHandoffExchangeVO;
 import com.haoz.openwork.den.module.org.dao.DenOrganizationDao;
 import com.haoz.openwork.den.module.org.dao.DenUserDao;
 import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
@@ -46,7 +48,7 @@ public class DenDesktopHandoffService {
      * 为当前已登录的 Web 会话生成一次性桌面回跳授权码（TTL 120 秒）。
      */
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> createGrant(DenRequestContext ctx, String clientType) {
+    public DenHandoffCreateVO createGrant(DenRequestContext ctx, String clientType) {
         String grant = TokenHashUtil.generateToken("ow_hnd_");
         LocalDateTime expiresAt = LocalDateTime.now().plusSeconds(HANDOFF_TTL_SECONDS);
 
@@ -58,17 +60,17 @@ public class DenDesktopHandoffService {
         entity.setExpiresAt(expiresAt);
         handoffDao.insert(entity);
 
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("grant", grant);
-        result.put("expiresAt", expiresAt.toString());
-        return result;
+        return DenHandoffCreateVO.builder()
+                .grant(grant)
+                .expiresAt(expiresAt.toString())
+                .build();
     }
 
     /**
      * 桌面端提交一次性 grant 换取长期会话令牌（原子消费，二次使用返回 401）。
      */
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> exchangeGrant(String rawGrant) {
+    public DenHandoffExchangeVO exchangeGrant(String rawGrant) {
         if (StringUtils.isBlank(rawGrant)) {
             throw new DenApiException(401, "invalid_handoff_grant", "授权码不能为空");
         }
@@ -102,12 +104,12 @@ public class DenDesktopHandoffService {
 
         String desktopToken = authService.issueSession(user.getId(), orgId, record.getClientType());
 
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("user", authService.buildUserPayload(user));
-        result.put("token", desktopToken);
-        result.put("organization", org != null ? authService.buildOrgPayload(org, role) : null);
-        result.put("connectEnabled", true);
-        return result;
+        return DenHandoffExchangeVO.builder()
+                .user(authService.buildUserVO(user))
+                .token(desktopToken)
+                .organization(org != null ? authService.buildOrgVO(org, role) : null)
+                .connectEnabled(true)
+                .build();
     }
 
     /**

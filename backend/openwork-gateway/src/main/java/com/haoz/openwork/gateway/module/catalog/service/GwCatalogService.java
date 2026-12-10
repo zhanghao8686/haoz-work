@@ -13,6 +13,7 @@ import com.haoz.openwork.gateway.module.catalog.domain.entity.GwModelCatalogEnti
 import com.haoz.openwork.gateway.module.catalog.domain.entity.GwUpstreamProviderEntity;
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwModelCatalogForm;
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwProviderCreateForm;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwConnectivityTestVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
 import lombok.RequiredArgsConstructor;
@@ -158,6 +159,48 @@ public class GwCatalogService implements GwCatalogFacade {
         return providers.stream()
                 .map(p -> toProviderVO(p, modelsByProvider.getOrDefault(p.getId(), List.of())))
                 .toList();
+    }
+
+    @Override
+    public GwConnectivityTestVO testProviderConnectivity(String organizationId, String providerId) {
+        GwUpstreamProviderEntity provider = providerDao.selectById(providerId);
+        if (provider == null || !organizationId.equals(provider.getOrganizationId())) {
+            throw DenApiException.notFound("上游提供商不存在或不属于当前组织");
+        }
+        String plaintextApiKey = cryptoService.decrypt(provider.getApiKeyEnc());
+        String probePath = "anthropic".equals(provider.getProtocolFamily()) ? "/v1/models" : "/models";
+        long start = System.currentTimeMillis();
+        try {
+            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(6))
+                    .build();
+            java.net.http.HttpRequest.Builder builder = java.net.http.HttpRequest.newBuilder()
+                    .uri(java.net.URI.create(provider.getBaseUrl() + probePath))
+                    .timeout(java.time.Duration.ofSeconds(8))
+                    .GET();
+            if ("anthropic".equals(provider.getProtocolFamily())) {
+                builder.header("x-api-key", plaintextApiKey);
+                builder.header("anthropic-version", "2023-06-01");
+            } else {
+                builder.header("Authorization", "Bearer " + plaintextApiKey);
+            }
+            java.net.http.HttpResponse<Void> resp = client.send(builder.build(), java.net.http.HttpResponse.BodyHandlers.discarding());
+            long latency = System.currentTimeMillis() - start;
+            boolean ok = resp.statusCode() >= 200 && resp.statusCode() < 300;
+            return GwConnectivityTestVO.builder()
+                    .reachable(ok)
+                    .httpStatus(resp.statusCode())
+                    .latencyMs(latency)
+                    .message(ok ? "连通成功（HTTP " + resp.statusCode() + "）" : "上游返回异常状态码 HTTP " + resp.statusCode())
+                    .build();
+        } catch (Exception ex) {
+            return GwConnectivityTestVO.builder()
+                    .reachable(false)
+                    .httpStatus(0)
+                    .latencyMs(System.currentTimeMillis() - start)
+                    .message("无法连接上游地址：" + ex.getClass().getSimpleName())
+                    .build();
+        }
     }
 
     /**

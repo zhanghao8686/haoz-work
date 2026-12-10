@@ -51,9 +51,12 @@ public class DenDesktopHandoffController {
     /**
      * 内置极简自包含 Web 登录页，完成账号登录后自动创建桌面回跳授权码并按白名单回跳。
      */
-    @GetMapping(value = "/login", produces = "text/html;charset=UTF-8")
-    public ResponseEntity<String> loginPage(@RequestParam(value = "redirect_uri", required = false) String redirectUri) {
-        if (!handoffService.isAllowedRedirectUri(redirectUri)) {
+    @GetMapping(value = {"/", "/login"}, produces = "text/html;charset=UTF-8")
+    public ResponseEntity<String> loginPage(
+            @RequestParam(value = "redirect_uri", required = false) String redirectUri,
+            @RequestParam(value = "webAuthReturn", required = false) String webAuthReturn) {
+        String effectiveRedirect = (redirectUri != null && !redirectUri.isBlank()) ? redirectUri : webAuthReturn;
+        if (!handoffService.isAllowedRedirectUri(effectiveRedirect)) {
             throw DenApiException.badRequest("invalid_redirect_uri", "不被允许的回跳地址");
         }
         String html = """
@@ -99,17 +102,25 @@ public class DenDesktopHandoffController {
                       const loginData = await loginResp.json();
                       if (!loginResp.ok) { msg.textContent = loginData.message || '登录失败'; return; }
                       const params = new URLSearchParams(window.location.search);
-                      const redirectUri = params.get('redirect_uri');
-                      if (redirectUri) {
+                      const redirectUri = params.get('redirect_uri') || params.get('webAuthReturn');
+                      const desktopScheme = params.get('desktopScheme');
+                      if (redirectUri || params.get('desktopAuth') === '1') {
                         const hResp = await fetch('/v1/auth/desktop-handoff/create', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + loginData.token },
-                          body: JSON.stringify({ clientType: 'desktop' })
+                          body: JSON.stringify({ clientType: redirectUri ? 'web' : 'desktop' })
                         });
                         const hData = await hResp.json();
                         if (!hResp.ok) { msg.textContent = hData.message || '签发授权码失败'; return; }
-                        const sep = redirectUri.includes('?') ? '&' : '?';
-                        window.location.href = redirectUri + sep + 'grant=' + encodeURIComponent(hData.grant);
+                        if (redirectUri) {
+                          const sep = redirectUri.includes('?') ? '&' : '?';
+                          window.location.href = redirectUri + sep + 'grant=' + encodeURIComponent(hData.grant);
+                        } else {
+                          const scheme = desktopScheme || 'haoz-work';
+                          msg.style.color = '#059669';
+                          msg.textContent = '授权成功，正在唤起客户端… 若未自动跳转请复制授权码：' + hData.grant;
+                          window.location.href = scheme + '://den-auth?grant=' + encodeURIComponent(hData.grant);
+                        }
                       } else {
                         msg.style.color = '#059669';
                         msg.textContent = '登录成功，可返回客户端继续操作。';

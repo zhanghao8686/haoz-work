@@ -1,0 +1,38 @@
+# 干净环境一键启动 PostgreSQL 17 与 Redis 7（若本机已占用 5432/6379，可通过 .env 覆盖端口）
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: haoz-work-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-haoz_work}
+      POSTGRES_USER: ${PG_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?请在 .env 配置 PG_SUPERUSER_PASSWORD}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${DB_PORT:-15432}:5432"
+    volumes:
+      - haoz_work_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_SUPERUSER:-postgres} -d ${DB_NAME:-haoz_work}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: haoz-work-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-16379}:6379"
+    volumes:
+      - haoz_work_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  haoz_work_pgdata:
+  haoz_work_redisdata:

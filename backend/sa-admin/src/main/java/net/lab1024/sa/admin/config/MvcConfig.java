@@ -29,7 +29,7 @@ public class MvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(adminInterceptor)
                 .excludePathPatterns(SwaggerConfig.SWAGGER_WHITELIST)
-                .excludePathPatterns("/v1/**", "/api/v1/**", "/login", "/den-login.html")
+                .excludePathPatterns("/v1/**", "/api/v1/**", "/", "/login", "/invite", "/den-login.html")
                 .addPathPatterns("/**");
     }
 

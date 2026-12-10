@@ -53,4 +53,43 @@ public interface DenOrganizationFacade {
      * 按邮箱查找或创建终端用户。
      */
     DenUserEntity findOrCreateUser(String email, String displayName, String rawPassword);
+
+    /**
+     * 查询全部企业组织列表（可按名称或 slug 关键字过滤）。
+     */
+    List<DenOrganizationEntity> listOrganizations(String keyword);
+
+    /**
+     * 统计指定组织当前有效成员数。
+     */
+    long countActiveMembers(String organizationId);
+
+    /**
+     * 更新组织状态（active/suspended/archived）或最大席位数。
+     */
+    DenOrganizationEntity updateOrganization(String organizationId, String name, String status, Integer seatLimit);
+
+    /**
+     * 查询指定组织的成员明细（含员工邮箱与姓名）。
+     */
+    List<MemberDetail> listOrganizationMembers(String organizationId);
+
+    /**
+     * 管理员重置指定组织成员的登录密码。
+     */
+    void resetMemberPassword(String organizationId, String userId, String newRawPassword);
+
+    /**
+     * 组织成员详情只读投影。
+     */
+    record MemberDetail(
+            String memberId,
+            String userId,
+            String email,
+            String displayName,
+            String role,
+            String status,
+            java.time.LocalDateTime joinedAt,
+            java.time.LocalDateTime revokedAt
+    ) {}
 }

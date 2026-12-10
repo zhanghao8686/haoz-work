@@ -251,6 +251,94 @@ public class DenOrganizationService implements DenOrganizationFacade {
     }
 
     @Override
+    public List<DenOrganizationEntity> listOrganizations(String keyword) {
+        LambdaQueryWrapper<DenOrganizationEntity> wrapper = new LambdaQueryWrapper<DenOrganizationEntity>()
+                .orderByDesc(DenOrganizationEntity::getCreateTime);
+        if (StringUtils.isNotBlank(keyword)) {
+            String kw = keyword.trim();
+            wrapper.and(w -> w.like(DenOrganizationEntity::getName, kw)
+                    .or().like(DenOrganizationEntity::getSlug, kw));
+        }
+        return organizationDao.selectList(wrapper);
+    }
+
+    @Override
+    public long countActiveMembers(String organizationId) {
+        Long count = memberDao.selectCount(new LambdaQueryWrapper<DenOrganizationMemberEntity>()
+                .eq(DenOrganizationMemberEntity::getOrganizationId, organizationId)
+                .eq(DenOrganizationMemberEntity::getStatus, "active"));
+        return count != null ? count : 0L;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DenOrganizationEntity updateOrganization(String organizationId, String name, String status, Integer seatLimit) {
+        DenOrganizationEntity org = organizationDao.selectById(organizationId);
+        if (org == null) {
+            throw DenApiException.notFound("组织不存在");
+        }
+        if (StringUtils.isNotBlank(name)) {
+            org.setName(name.trim());
+        }
+        if (StringUtils.isNotBlank(status)) {
+            String normalizedStatus = status.trim().toLowerCase(Locale.ROOT);
+            if (!Set.of("active", "suspended", "archived").contains(normalizedStatus)) {
+                throw DenApiException.badRequest("invalid_status", "不支持的组织状态: " + status);
+            }
+            org.setStatus(normalizedStatus);
+        }
+        if (seatLimit != null && seatLimit > 0) {
+            org.setSeatLimit(seatLimit);
+        }
+        org.setUpdateTime(LocalDateTime.now());
+        organizationDao.updateById(org);
+        return org;
+    }
+
+    @Override
+    public List<MemberDetail> listOrganizationMembers(String organizationId) {
+        List<DenOrganizationMemberEntity> members = memberDao.selectList(
+                new LambdaQueryWrapper<DenOrganizationMemberEntity>()
+                        .eq(DenOrganizationMemberEntity::getOrganizationId, organizationId)
+                        .orderByAsc(DenOrganizationMemberEntity::getJoinedAt));
+        if (members.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> userIds = members.stream().map(DenOrganizationMemberEntity::getUserId).distinct().toList();
+        java.util.Map<String, DenUserEntity> userMap = userDao.selectBatchIds(userIds).stream()
+                .collect(java.util.stream.Collectors.toMap(DenUserEntity::getId, u -> u, (a, b) -> a));
+        return members.stream().map(m -> {
+            DenUserEntity u = userMap.get(m.getUserId());
+            return new MemberDetail(
+                    m.getId(),
+                    m.getUserId(),
+                    u != null ? u.getEmail() : "",
+                    u != null ? u.getDisplayName() : "",
+                    m.getRole(),
+                    m.getStatus(),
+                    m.getJoinedAt(),
+                    m.getRevokedAt()
+            );
+        }).toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void resetMemberPassword(String organizationId, String userId, String newRawPassword) {
+        if (StringUtils.isBlank(newRawPassword) || newRawPassword.trim().length() < 6) {
+            throw DenApiException.badRequest("weak_password", "新密码长度至少 6 位");
+        }
+        requireActiveMembership(organizationId, userId);
+        DenUserEntity user = userDao.selectById(userId);
+        if (user == null) {
+            throw DenApiException.notFound("员工账号不存在");
+        }
+        user.setPasswordHash(SecurityPasswordService.getEncryptPwd(newRawPassword.trim()));
+        user.setUpdateTime(LocalDateTime.now());
+        userDao.updateById(user);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public DenUserEntity findOrCreateUser(String email, String displayName, String rawPassword) {
         String normalized = normalizeEmail(email);

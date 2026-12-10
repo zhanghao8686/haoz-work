@@ -23,6 +23,7 @@ public class DenMvcConfig implements WebMvcConfigurer {
                 .addPathPatterns("/v1/**")
                 .excludePathPatterns(
                         "/v1/auth/login",
+                        "/v1/auth/accept-invite",
                         "/v1/auth/desktop-handoff/exchange",
                         "/v1/auth/sso/**",
                         "/v1/app-version",

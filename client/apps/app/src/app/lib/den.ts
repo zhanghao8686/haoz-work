@@ -867,7 +867,7 @@ export function resolveDenBaseUrls(input: { baseUrl?: string | null; apiBaseUrl?
       ? normalizedApiBaseUrl
       : buildDenApiBaseUrl
         ? buildDenApiBaseUrl
-        : deterministicApiBaseUrl ?? ensureDenApiBasePath(baseUrl) ?? baseUrl,
+        : deterministicApiBaseUrl ?? baseUrl,
   };
 }
 
@@ -1307,21 +1307,28 @@ export async function setDenBootstrapConfig(
   return readDenBootstrapConfig();
 }
 
-function canUseCloudWebAuthReturn(origin: string): boolean {
+function canUseCloudWebAuthReturn(origin: string, denBaseUrl?: string): boolean {
   try {
     const url = new URL(origin);
-    if (url.protocol !== "https:") return false;
     const host = url.hostname.trim().toLowerCase();
-    if (
+    const isLocalOrigin =
       host === "localhost"
       || host === "0.0.0.0"
       || host === "::1"
       || host === "[::1]"
-      || /^127(?:\.\d{1,3}){3}$/.test(host)
-    ) {
-      return false;
+      || /^127(?:\.\d{1,3}){3}$/.test(host);
+    // 自托管/本地 Den 控制面允许本地浏览器直接通过 webAuthReturn 自动回跳
+    if (isLocalOrigin) {
+      if (!denBaseUrl) return true;
+      const denUrl = new URL(denBaseUrl);
+      const denHost = denUrl.hostname.trim().toLowerCase();
+      return denUrl.protocol === "http:"
+        || denHost === "localhost"
+        || denHost === "0.0.0.0"
+        || denHost === "::1"
+        || /^127(?:\.\d{1,3}){3}$/.test(denHost);
     }
-    return true;
+    return url.protocol === "https:";
   } catch {
     return false;
   }
@@ -1335,7 +1342,7 @@ export function buildDenAuthUrl(baseUrl: string, mode: "sign-in" | "sign-up"): s
   if (
     isDesktopDeployment()
     || import.meta.env?.VITE_OPENWORK_FORCE_MANUAL_AUTH === "1"
-    || (webReturnOrigin !== null && !canUseCloudWebAuthReturn(webReturnOrigin))
+    || (webReturnOrigin !== null && !canUseCloudWebAuthReturn(webReturnOrigin, target.toString()))
   ) {
     target.searchParams.set("desktopAuth", "1");
     target.searchParams.set("desktopScheme", "openwork");

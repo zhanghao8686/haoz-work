@@ -1,0 +1,19 @@
+# Haoz Work 企业商用桌面端打包覆盖配置（独立叠加于 electron-builder.base.yml，便于后续同步上游 MIT 代码）
+extends: ./electron-builder.base.yml
+appId: com.haoz.work
+productName: Haoz Work
+extraMetadata:
+  openworkDistribution: enterprise
+  haozBrand: haoz-work
+protocols:
+  - name: Haoz Work
+    schemes:
+      - haoz-work
+      - openwork
+publish:
+  - provider: generic
+    url: https://releases.haoz-work.internal/desktop
+    channel: enterprise
+linux:
+  executableName: haoz-work
+artifactName: haoz-work-${os}-${arch}-${version}.${ext}

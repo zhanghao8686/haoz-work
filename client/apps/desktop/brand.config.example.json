@@ -1,0 +1,9 @@
+{
+  "appName": "Haoz Work",
+  "appId": "com.haoz.work",
+  "protocolScheme": "haoz-work",
+  "denBaseUrl": "http://127.0.0.1:1024",
+  "denApiBaseUrl": "http://127.0.0.1:1024",
+  "updateFeedUrl": "https://releases.haoz-work.internal/desktop",
+  "telemetryEnabled": false
+}

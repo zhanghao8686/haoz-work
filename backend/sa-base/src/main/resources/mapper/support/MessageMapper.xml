@@ -51,6 +51,6 @@
         FROM t_message
         where receiver_user_type = #{receiverUserType}
           AND receiver_user_id = #{receiverUserId}
-          AND read_flag = false
+          AND read_flag = 0
     </select>
 </mapper>

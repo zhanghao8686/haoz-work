@@ -188,6 +188,125 @@ COMMENT ON COLUMN smart_admin.t_reload_result.result IS '是否成功（1成功 
 COMMENT ON COLUMN smart_admin.t_reload_result.exception IS '异常堆栈';
 COMMENT ON COLUMN smart_admin.t_reload_result.create_time IS '创建时间';
 
+-- 6. 自定义表格列配置表（SmartAdmin 列表页列显隐/排序）
+CREATE TABLE IF NOT EXISTS smart_admin.t_table_column (
+    table_column_id BIGSERIAL PRIMARY KEY,
+    user_id         BIGINT      NOT NULL,
+    user_type       INTEGER     NOT NULL DEFAULT 1,
+    table_id        INTEGER     NOT NULL,
+    columns         TEXT,
+    create_time     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_table_column_user_table
+    ON smart_admin.t_table_column (user_id, user_type, table_id);
+COMMENT ON TABLE smart_admin.t_table_column IS '用户自定义表格列配置表';
+COMMENT ON COLUMN smart_admin.t_table_column.table_column_id IS '主键ID';
+COMMENT ON COLUMN smart_admin.t_table_column.user_id IS '用户ID';
+COMMENT ON COLUMN smart_admin.t_table_column.user_type IS '用户类型';
+COMMENT ON COLUMN smart_admin.t_table_column.table_id IS '表格唯一标识';
+COMMENT ON COLUMN smart_admin.t_table_column.columns IS '列配置JSON';
+COMMENT ON COLUMN smart_admin.t_table_column.create_time IS '创建时间';
+COMMENT ON COLUMN smart_admin.t_table_column.update_time IS '更新时间';
+
+-- 7. 数据变动轨迹表
+CREATE TABLE IF NOT EXISTS smart_admin.t_data_tracer (
+    data_tracer_id BIGSERIAL PRIMARY KEY,
+    data_id        BIGINT      NOT NULL,
+    type           INTEGER     NOT NULL,
+    content        TEXT,
+    diff_old       TEXT,
+    diff_new       TEXT,
+    extra_data     TEXT,
+    user_id        BIGINT,
+    user_type      INTEGER,
+    user_name      VARCHAR(128),
+    ip             VARCHAR(128),
+    ip_region      VARCHAR(255),
+    user_agent     VARCHAR(512),
+    create_time    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_data_tracer_data_type
+    ON smart_admin.t_data_tracer (data_id, type);
+COMMENT ON TABLE smart_admin.t_data_tracer IS '数据变动轨迹表';
+COMMENT ON COLUMN smart_admin.t_data_tracer.data_tracer_id IS '主键ID';
+COMMENT ON COLUMN smart_admin.t_data_tracer.data_id IS '业务数据ID';
+COMMENT ON COLUMN smart_admin.t_data_tracer.type IS '业务类型';
+COMMENT ON COLUMN smart_admin.t_data_tracer.content IS '变动摘要';
+COMMENT ON COLUMN smart_admin.t_data_tracer.diff_old IS '变更前快照';
+COMMENT ON COLUMN smart_admin.t_data_tracer.diff_new IS '变更后快照';
+COMMENT ON COLUMN smart_admin.t_data_tracer.extra_data IS '扩展数据';
+COMMENT ON COLUMN smart_admin.t_data_tracer.user_id IS '操作人ID';
+COMMENT ON COLUMN smart_admin.t_data_tracer.user_type IS '操作人类型';
+COMMENT ON COLUMN smart_admin.t_data_tracer.user_name IS '操作人姓名';
+COMMENT ON COLUMN smart_admin.t_data_tracer.ip IS '请求IP';
+COMMENT ON COLUMN smart_admin.t_data_tracer.ip_region IS 'IP归属地';
+COMMENT ON COLUMN smart_admin.t_data_tracer.user_agent IS '客户端UA';
+COMMENT ON COLUMN smart_admin.t_data_tracer.create_time IS '创建时间';
+COMMENT ON COLUMN smart_admin.t_data_tracer.update_time IS '更新时间';
+
+-- 8. 服务心跳记录表
+CREATE TABLE IF NOT EXISTS smart_admin.t_heart_beat_record (
+    heart_beat_record_id BIGSERIAL PRIMARY KEY,
+    project_path         VARCHAR(255),
+    server_ip            VARCHAR(128),
+    process_no           INTEGER,
+    process_start_time   TIMESTAMPTZ,
+    heart_beat_time      TIMESTAMPTZ
+);
+COMMENT ON TABLE smart_admin.t_heart_beat_record IS '服务心跳记录表';
+COMMENT ON COLUMN smart_admin.t_heart_beat_record.heart_beat_record_id IS '主键ID';
+COMMENT ON COLUMN smart_admin.t_heart_beat_record.project_path IS '项目路径';
+COMMENT ON COLUMN smart_admin.t_heart_beat_record.server_ip IS '服务器IP';
+COMMENT ON COLUMN smart_admin.t_heart_beat_record.process_no IS '进程号';
+COMMENT ON COLUMN smart_admin.t_heart_beat_record.process_start_time IS '进程启动时间';
+COMMENT ON COLUMN smart_admin.t_heart_beat_record.heart_beat_time IS '最近心跳时间';
+
+-- 9. 邮件模板表
+CREATE TABLE IF NOT EXISTS smart_admin.t_mail_template (
+    template_code    VARCHAR(128) PRIMARY KEY,
+    template_subject VARCHAR(255) NOT NULL DEFAULT '',
+    template_type    VARCHAR(64)  NOT NULL DEFAULT 'html',
+    template_content TEXT,
+    disable_flag     SMALLINT     NOT NULL DEFAULT 0,
+    create_time      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time      TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE smart_admin.t_mail_template IS '邮件模板表';
+COMMENT ON COLUMN smart_admin.t_mail_template.template_code IS '模板编码';
+COMMENT ON COLUMN smart_admin.t_mail_template.template_subject IS '邮件主题';
+COMMENT ON COLUMN smart_admin.t_mail_template.template_type IS '模板类型';
+COMMENT ON COLUMN smart_admin.t_mail_template.template_content IS '模板内容';
+COMMENT ON COLUMN smart_admin.t_mail_template.disable_flag IS '是否禁用（0启用 1禁用）';
+COMMENT ON COLUMN smart_admin.t_mail_template.create_time IS '创建时间';
+COMMENT ON COLUMN smart_admin.t_mail_template.update_time IS '更新时间';
+
+-- 10. 代码生成器配置表
+CREATE TABLE IF NOT EXISTS smart_admin.t_code_generator_config (
+    table_name        VARCHAR(128) PRIMARY KEY,
+    basic             TEXT,
+    fields            TEXT,
+    insert_and_update TEXT,
+    delete_info       TEXT,
+    query_fields      TEXT,
+    table_fields      TEXT,
+    detail            TEXT,
+    create_time       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE smart_admin.t_code_generator_config IS '代码生成器配置表';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.table_name IS '表名';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.basic IS '基础命名配置';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.fields IS '字段配置JSON';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.insert_and_update IS '新增修改配置JSON';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.delete_info IS '删除配置JSON';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.query_fields IS '查询条件配置JSON';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.table_fields IS '表格列配置JSON';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.detail IS '详情配置JSON';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.create_time IS '创建时间';
+COMMENT ON COLUMN smart_admin.t_code_generator_config.update_time IS '更新时间';
+
 -- 授予应用最小权限账号读写权限
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA smart_admin TO openwork_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA smart_admin TO openwork_app;

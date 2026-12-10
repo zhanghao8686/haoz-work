@@ -9,7 +9,6 @@
     </parent>
 
     <artifactId>sa-admin</artifactId>
-    <version>${project.parent.version}</version>
     <packaging>jar</packaging>
 
     <name>sa-admin</name>

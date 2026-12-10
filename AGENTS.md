@@ -20,11 +20,26 @@
 ## 2. 数据库与合规红线
 
 - 全新 PostgreSQL 17 数据库，划分 `smart_admin`、`den`、`gateway` 三个 schema，Flyway 脚本放 `sql/postgresql/<schema>/`。
-- **单写与零跨域外键**：每张表只由所属模块写入；**严禁在 `gateway` 与 `den` 或 `smart_admin` 之间建立跨 schema 数据库外键**，跨模块仅保存稳定业务 ID。
+- **单写与零跨域外键**：每张表只由所属模块写入；**严禁在 `gateway` 与 `den` 或 `smart_admin` 之间建立跨 schema 数据库外键**，跨模块仅保存稳定业务 ID；数据库层不加业务枚举类 `CHECK` 约束，统一由 Java 枚举与参数校验控制。
 - **MIT 合规与洁净室**：`client/` 严禁出现 `ee/` 目录或 `@openwork-ee/*` 引用；每次发版前运行 `node client/scripts/check-mit-compliance.mjs`；所有后端契约仅以 MIT 侧客户端代码为依据，禁止复制或直译 OpenWork `ee/` 源码。
 - **凭据安全**：严禁在 yaml/源码中硬编码明文密码或密钥，统一通过环境变量读取；第三方 API Key/Secret 使用 AES-256-GCM 加密存储，网关密钥（`ow_gw_*`）与会话 Token 仅存前缀与 SHA-256 哈希。
 
-## 3. 常用命令
+## 3. 代码风格、注释与审计字段约定（对齐 `sa-admin`）
+
+为保持整个 `backend/` 代码风格一致，所有新增模块（`openwork-common`、`openwork-den`、`openwork-gateway`）统一遵循以下来自 `sa-admin` 的源码习惯：
+
+- **通用审计字段**：
+  - 时间字段统一命名为 **`create_time`**、**`update_time`**（Java `LocalDateTime`，配 `@TableField(fill = ...)`），直接复用 `sa-base` 的 `MybatisPlusFillHandler` 自动填充；
+  - 布尔/开关/逻辑删除字段统一 **`*_flag`** 后缀（如 `deleted_flag`、`disabled_flag`、`enabled_flag`、`active_flag`），库里用 `smallint NOT NULL DEFAULT 0/1`，Java 实体映射为 `Boolean`；
+  - 备注统一 `remark`，按需增加 `create_user_id` / `update_user_id`（不强制继承无用的通用 `BaseEntity`）。
+- **分层与命名习惯**：
+  - 实体用 `@Data` + `@TableName("...")`；Dao 放 `dao/*Dao.java`（`@Mapper`），XML 放 `resources/mapper/<模块>/*Mapper.xml`；
+  - 对象拷贝复用 `SmartBeanUtil.copy/copyList`，分页复用 `SmartPageUtil`，业务枚举放 `constant/` 并实现 `BaseEnum`。
+- **注释习惯**：
+  - 类头写简洁中文业务职责 + `@author` + `@date`（新代码使用自有署名，不带原脚手架版权头）；
+  - Entity / Form / VO 每个字段上方使用 `/** 中文注释 */` 多行 JavaDoc；Controller 方法统一加 `@Operation(summary = "...")`。
+
+## 4. 常用命令
 
 ```bash
 # MIT 合规检查

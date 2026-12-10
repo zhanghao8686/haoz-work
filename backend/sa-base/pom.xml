@@ -9,7 +9,6 @@
     </parent>
 
     <artifactId>sa-base</artifactId>
-    <version>${project.parent.version}</version>
 
     <name>sa-base</name>
     <description>sa-base project</description>

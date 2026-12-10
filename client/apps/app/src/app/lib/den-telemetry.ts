@@ -105,6 +105,10 @@ function scheduleFlush(): void {
 }
 
 export function trackTelemetryEvent(type: string, fields: TelemetryEventFields = {}): void {
+  // 企业商用版本默认彻底关闭遥测上报
+  if (String(import.meta.env.VITE_OPENWORK_ENABLE_TELEMETRY ?? "").trim().toLowerCase() !== "true") {
+    return;
+  }
   const context = telemetryContextKey(readDenSettings());
   if (!context) return;
   if (pendingContext !== null && pendingContext !== context) discardPending();

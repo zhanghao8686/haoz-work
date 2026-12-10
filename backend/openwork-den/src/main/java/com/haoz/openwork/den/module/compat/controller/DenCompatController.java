@@ -137,9 +137,9 @@ public class DenCompatController {
     }
 
     /**
-     * 组织功能使用埋点上报：静默接收并返回 204。
+     * 组织功能使用埋点与遥测上报兜底：静默接收并返回 204，不写入外部遥测。
      */
-    @PostMapping("/v1/org/feature-usage")
+    @PostMapping({"/v1/org/feature-usage", "/v1/telemetry/ingest"})
     public ResponseEntity<Void> reportFeatureUsage() {
         return ResponseEntity.noContent().build();
     }

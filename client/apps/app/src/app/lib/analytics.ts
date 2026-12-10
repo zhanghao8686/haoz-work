@@ -9,7 +9,7 @@ import { resolvePosthogKey } from "./analytics-key";
 const ENV_POSTHOG_HOST = String(import.meta.env.VITE_OPENWORK_POSTHOG_HOST ?? "").trim();
 const ENV_APP_VERSION = String(import.meta.env.VITE_OPENWORK_APP_VERSION ?? "").trim();
 
-const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
+const DEFAULT_POSTHOG_HOST = "";
 
 const POSTHOG_KEY = resolvePosthogKey(import.meta.env.VITE_OPENWORK_POSTHOG_KEY, import.meta.env.DEV);
 const POSTHOG_HOST = (ENV_POSTHOG_HOST || DEFAULT_POSTHOG_HOST).replace(/\/+$/, "");
@@ -34,6 +34,10 @@ let sessionId: string | undefined;
 let signedIn = false;
 
 function telemetryAllowedForInstall(): boolean {
+  // 企业商用版本默认彻底关闭官方外部遥测，仅在显式配置环境变量时才允许开启
+  if (String(import.meta.env.VITE_OPENWORK_ENABLE_TELEMETRY ?? "").trim().toLowerCase() !== "true") {
+    return false;
+  }
   try {
     return externalTelemetryAllowed(readDesktopDistributionInfo());
   } catch {

@@ -1,0 +1,68 @@
+# Haoz Work 企业商用生产编排（单进程 Java 后端 + Nginx/admin-web + PostgreSQL 16 + Redis 7）
+# 启动前请准备 .env（包含 OPENWORK_DB_PASSWORD、OPENWORK_REDIS_PASSWORD、OPENWORK_CRYPTO_MASTER_KEY_V1、OPENWORK_ADMIN_INIT_PASSWORD）
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: haoz_work
+      POSTGRES_USER: ${OPENWORK_PG_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${OPENWORK_PG_SUPERPASSWORD:?请设置 OPENWORK_PG_SUPERPASSWORD}
+    volumes:
+      - haoz_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${OPENWORK_PG_SUPERUSER:-postgres} -d haoz_work"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${OPENWORK_REDIS_PASSWORD:?请设置 OPENWORK_REDIS_PASSWORD}"]
+    volumes:
+      - haoz_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${OPENWORK_REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      OPENWORK_DB_URL: jdbc:postgresql://postgres:5432/haoz_work?currentSchema=smart_admin,den,gateway&stringtype=unspecified
+      OPENWORK_DB_USERNAME: openwork_app
+      OPENWORK_DB_PASSWORD: ${OPENWORK_DB_PASSWORD:?请设置 OPENWORK_DB_PASSWORD}
+      OPENWORK_REDIS_HOST: redis
+      OPENWORK_REDIS_PORT: 6379
+      OPENWORK_REDIS_DATABASE: ${OPENWORK_REDIS_DATABASE:-5}
+      OPENWORK_REDIS_PASSWORD: ${OPENWORK_REDIS_PASSWORD:?请设置 OPENWORK_REDIS_PASSWORD}
+      OPENWORK_CRYPTO_MASTER_KEY_V1: ${OPENWORK_CRYPTO_MASTER_KEY_V1:?请设置 32 字节 Base64 主密钥 OPENWORK_CRYPTO_MASTER_KEY_V1}
+      OPENWORK_ADMIN_INIT_PASSWORD: ${OPENWORK_ADMIN_INIT_PASSWORD:-}
+      OPENWORK_BOOTSTRAP_ORG_SLUG: ${OPENWORK_BOOTSTRAP_ORG_SLUG:-}
+      OPENWORK_BOOTSTRAP_ORG_NAME: ${OPENWORK_BOOTSTRAP_ORG_NAME:-}
+      OPENWORK_BOOTSTRAP_OWNER_EMAIL: ${OPENWORK_BOOTSTRAP_OWNER_EMAIL:-}
+      OPENWORK_BOOTSTRAP_OWNER_PASSWORD: ${OPENWORK_BOOTSTRAP_OWNER_PASSWORD:-}
+
+  web-gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.admin-web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${HAOZ_WORK_HTTP_PORT:-8080}:80"
+
+volumes:
+  haoz_pg_data:
+  haoz_redis_data:

@@ -1,0 +1,257 @@
+package com.haoz.openwork.gateway.module.catalog.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.haoz.openwork.common.crypto.AesGcmCryptoService;
+import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.gateway.module.catalog.dao.GwModelCatalogDao;
+import com.haoz.openwork.gateway.module.catalog.dao.GwUpstreamProviderDao;
+import com.haoz.openwork.gateway.module.catalog.domain.entity.GwModelCatalogEntity;
+import com.haoz.openwork.gateway.module.catalog.domain.entity.GwUpstreamProviderEntity;
+import com.haoz.openwork.gateway.module.catalog.domain.form.GwModelCatalogForm;
+import com.haoz.openwork.gateway.module.catalog.domain.form.GwProviderCreateForm;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * 上游模型商加密托管与组织模型目录（gwm_*）核心服务。
+ *
+ * @author haoz
+ * @date 2026-12-10
+ */
+@Service
+@RequiredArgsConstructor
+public class GwCatalogService implements GwCatalogFacade {
+
+    private static final Set<String> ALLOWED_PROTOCOLS = Set.of("openai", "anthropic", "gemini", "openai_compat");
+    private static final TypeReference<Map<String, String>> HEADER_MAP_TYPE = new TypeReference<>() {};
+
+    private final GwUpstreamProviderDao providerDao;
+    private final GwModelCatalogDao modelCatalogDao;
+    private final AesGcmCryptoService cryptoService;
+    private final ObjectMapper objectMapper;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public GwUpstreamProviderVO createProvider(String organizationId, GwProviderCreateForm form) {
+        if (!StringUtils.hasText(organizationId)) {
+            throw DenApiException.badRequest("org_required", "组织 ID 不能为空");
+        }
+        if (form == null || !StringUtils.hasText(form.getName()) || !StringUtils.hasText(form.getBaseUrl())
+                || !StringUtils.hasText(form.getApiKey())) {
+            throw DenApiException.badRequest("invalid_provider", "提供商名称、基础地址与 API Key 不能为空");
+        }
+        String protocol = form.getProtocolFamily() != null ? form.getProtocolFamily().trim().toLowerCase(Locale.ROOT) : "";
+        if (!ALLOWED_PROTOCOLS.contains(protocol)) {
+            throw DenApiException.badRequest("invalid_protocol_family", "不支持的协议族: " + form.getProtocolFamily());
+        }
+
+        String encryptedKey = cryptoService.encrypt(form.getApiKey().trim());
+        int keyVersion = extractKeyVersion(encryptedKey);
+
+        GwUpstreamProviderEntity entity = new GwUpstreamProviderEntity();
+        entity.setId(UlidGenerator.nextId("ipr_"));
+        entity.setOrganizationId(organizationId);
+        entity.setName(form.getName().trim());
+        entity.setProtocolFamily(protocol);
+        entity.setBaseUrl(trimTrailingSlash(form.getBaseUrl().trim()));
+        entity.setApiKeyEnc(encryptedKey);
+        entity.setKeyVersion(keyVersion);
+        entity.setExtraHeadersJson(serializeHeaders(form.getExtraHeaders()));
+        entity.setTimeoutMs(form.getTimeoutMs() != null && form.getTimeoutMs() > 0 ? form.getTimeoutMs() : 120000);
+        entity.setEnabledFlag(form.getEnabled() == null || form.getEnabled());
+        entity.setCreateTime(LocalDateTime.now());
+        entity.setUpdateTime(LocalDateTime.now());
+        providerDao.insert(entity);
+
+        return toProviderVO(entity, List.of());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public GwModelCatalogVO addModel(String organizationId, GwModelCatalogForm form) {
+        if (!StringUtils.hasText(organizationId) || form == null
+                || !StringUtils.hasText(form.getProviderId())
+                || !StringUtils.hasText(form.getGatewayModelId())
+                || !StringUtils.hasText(form.getUpstreamModelName())) {
+            throw DenApiException.badRequest("invalid_model", "提供商 ID、网关模型别名与上游模型名不能为空");
+        }
+        String alias = form.getGatewayModelId().trim();
+        if (!alias.startsWith("gwm_")) {
+            throw DenApiException.badRequest("invalid_model_alias", "网关模型别名必须以 gwm_ 开头");
+        }
+
+        GwUpstreamProviderEntity provider = providerDao.selectById(form.getProviderId().trim());
+        if (provider == null || !organizationId.equals(provider.getOrganizationId())) {
+            throw DenApiException.notFound("上游提供商不存在或不属于当前组织");
+        }
+
+        Long duplicate = modelCatalogDao.selectCount(new LambdaQueryWrapper<GwModelCatalogEntity>()
+                .eq(GwModelCatalogEntity::getOrganizationId, organizationId)
+                .eq(GwModelCatalogEntity::getGatewayModelId, alias));
+        if (duplicate != null && duplicate > 0) {
+            throw DenApiException.conflict("model_alias_exists", "同组织内网关模型别名已存在: " + alias);
+        }
+
+        if (Boolean.TRUE.equals(form.getIsDefault())) {
+            modelCatalogDao.update(null, new LambdaUpdateWrapper<GwModelCatalogEntity>()
+                    .eq(GwModelCatalogEntity::getOrganizationId, organizationId)
+                    .eq(GwModelCatalogEntity::getDefaultFlag, true)
+                    .set(GwModelCatalogEntity::getDefaultFlag, false));
+        }
+
+        GwModelCatalogEntity entity = new GwModelCatalogEntity();
+        entity.setId(UlidGenerator.nextId("mdl_"));
+        entity.setOrganizationId(organizationId);
+        entity.setProviderId(provider.getId());
+        entity.setGatewayModelId(alias);
+        entity.setUpstreamModelName(form.getUpstreamModelName().trim());
+        entity.setDisplayName(StringUtils.hasText(form.getDisplayName()) ? form.getDisplayName().trim() : alias);
+        entity.setInputPricePerMillion(form.getInputPricePerMillion() != null ? form.getInputPricePerMillion() : BigDecimal.ZERO);
+        entity.setOutputPricePerMillion(form.getOutputPricePerMillion() != null ? form.getOutputPricePerMillion() : BigDecimal.ZERO);
+        entity.setDefaultFlag(Boolean.TRUE.equals(form.getIsDefault()));
+        entity.setEnabledFlag(form.getEnabled() == null || form.getEnabled());
+        entity.setUpdateTime(LocalDateTime.now());
+        modelCatalogDao.insert(entity);
+
+        return toModelVO(entity);
+    }
+
+    @Override
+    public List<GwUpstreamProviderVO> listOrgProviders(String organizationId, boolean onlyEnabled) {
+        LambdaQueryWrapper<GwUpstreamProviderEntity> providerWrapper = new LambdaQueryWrapper<GwUpstreamProviderEntity>()
+                .eq(GwUpstreamProviderEntity::getOrganizationId, organizationId)
+                .orderByAsc(GwUpstreamProviderEntity::getCreateTime);
+        if (onlyEnabled) {
+            providerWrapper.eq(GwUpstreamProviderEntity::getEnabledFlag, true);
+        }
+        List<GwUpstreamProviderEntity> providers = providerDao.selectList(providerWrapper);
+        if (providers.isEmpty()) {
+            return List.of();
+        }
+
+        LambdaQueryWrapper<GwModelCatalogEntity> modelWrapper = new LambdaQueryWrapper<GwModelCatalogEntity>()
+                .eq(GwModelCatalogEntity::getOrganizationId, organizationId)
+                .orderByAsc(GwModelCatalogEntity::getGatewayModelId);
+        if (onlyEnabled) {
+            modelWrapper.eq(GwModelCatalogEntity::getEnabledFlag, true);
+        }
+        Map<String, List<GwModelCatalogVO>> modelsByProvider = modelCatalogDao.selectList(modelWrapper).stream()
+                .map(this::toModelVO)
+                .collect(Collectors.groupingBy(GwModelCatalogVO::getProviderId));
+
+        return providers.stream()
+                .map(p -> toProviderVO(p, modelsByProvider.getOrDefault(p.getId(), List.of())))
+                .toList();
+    }
+
+    /**
+     * 供网关推理代理内部解析上游目标与解密 API Key（绝不对外接口暴露）。
+     */
+    public ResolvedUpstreamTarget resolveUpstreamTarget(String organizationId, String providerId, String gatewayModelId) {
+        GwUpstreamProviderEntity provider = providerDao.selectById(providerId);
+        if (provider == null || !organizationId.equals(provider.getOrganizationId()) || !Boolean.TRUE.equals(provider.getEnabledFlag())) {
+            throw DenApiException.notFound("上游提供商不可用或不属于当前组织");
+        }
+        GwModelCatalogEntity model = modelCatalogDao.selectOne(new LambdaQueryWrapper<GwModelCatalogEntity>()
+                .eq(GwModelCatalogEntity::getOrganizationId, organizationId)
+                .eq(GwModelCatalogEntity::getProviderId, providerId)
+                .eq(GwModelCatalogEntity::getGatewayModelId, gatewayModelId)
+                .eq(GwModelCatalogEntity::getEnabledFlag, true));
+        if (model == null) {
+            throw DenApiException.forbidden("模型未在当前组织开放白名单中: " + gatewayModelId);
+        }
+        String plaintextApiKey = cryptoService.decrypt(provider.getApiKeyEnc());
+        return new ResolvedUpstreamTarget(provider, model, plaintextApiKey, parseHeaders(provider.getExtraHeadersJson()));
+    }
+
+    private GwUpstreamProviderVO toProviderVO(GwUpstreamProviderEntity entity, List<GwModelCatalogVO> models) {
+        return GwUpstreamProviderVO.builder()
+                .id(entity.getId())
+                .organizationId(entity.getOrganizationId())
+                .name(entity.getName())
+                .protocolFamily(entity.getProtocolFamily())
+                .baseUrl(entity.getBaseUrl())
+                .hasApiKey(StringUtils.hasText(entity.getApiKeyEnc()))
+                .keyVersion(entity.getKeyVersion())
+                .timeoutMs(entity.getTimeoutMs())
+                .enabled(entity.getEnabledFlag())
+                .models(models)
+                .build();
+    }
+
+    private GwModelCatalogVO toModelVO(GwModelCatalogEntity entity) {
+        return GwModelCatalogVO.builder()
+                .id(entity.getId())
+                .organizationId(entity.getOrganizationId())
+                .providerId(entity.getProviderId())
+                .gatewayModelId(entity.getGatewayModelId())
+                .upstreamModelName(entity.getUpstreamModelName())
+                .displayName(entity.getDisplayName())
+                .inputPricePerMillion(entity.getInputPricePerMillion())
+                .outputPricePerMillion(entity.getOutputPricePerMillion())
+                .isDefault(entity.getDefaultFlag())
+                .enabled(entity.getEnabledFlag())
+                .build();
+    }
+
+    private int extractKeyVersion(String cipherText) {
+        if (cipherText != null && cipherText.startsWith("v")) {
+            int idx = cipherText.indexOf(':');
+            if (idx > 1) {
+                try {
+                    return Integer.parseInt(cipherText.substring(1, idx));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return 1;
+    }
+
+    private String trimTrailingSlash(String url) {
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    private String serializeHeaders(Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) {
+            return "{}";
+        }
+        try {
+            return objectMapper.writeValueAsString(headers);
+        } catch (Exception ex) {
+            throw DenApiException.badRequest("invalid_headers", "附加请求头序列化失败");
+        }
+    }
+
+    private Map<String, String> parseHeaders(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(raw, HEADER_MAP_TYPE);
+        } catch (Exception ex) {
+            return Map.of();
+        }
+    }
+
+    public record ResolvedUpstreamTarget(
+            GwUpstreamProviderEntity provider,
+            GwModelCatalogEntity model,
+            String plaintextApiKey,
+            Map<String, String> extraHeaders) {}
+}

@@ -129,6 +129,27 @@ public class DenCompatController {
     }
 
     /**
+     * 受管市场能力声明、个人资产库与自动化列表兜底（首期返回空列表，消除客户端控制台 404）。
+     */
+    @GetMapping("/v1/resources/marketplace-capabilities")
+    public Map<String, Object> listMarketplaceCapabilities() {
+        DenRequestContextHolder.require();
+        return Map.of("capabilities", List.of(), "marketplaces", List.of());
+    }
+
+    @GetMapping("/v1/me/library")
+    public Map<String, Object> getMyLibrary() {
+        DenRequestContextHolder.require();
+        return Map.of("plugins", List.of(), "skills", List.of(), "items", List.of());
+    }
+
+    @GetMapping("/v1/automations")
+    public Map<String, Object> listAutomations() {
+        DenRequestContextHolder.require();
+        return Map.of("automations", List.of(), "items", List.of());
+    }
+
+    /**
      * 客户端启动诊断上报：静默接收并返回 204，不写入遥测或刷 404。
      */
     @PostMapping("/v1/diagnostics/desktop-startup")

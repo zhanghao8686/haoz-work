@@ -23,6 +23,10 @@ import {
   type DenUser,
 } from "../../../app/lib/den";
 import { exchangeHandoffAndSignIn } from "../../../app/lib/den-handoff";
+
+// 在 React Router 尚未重定向前同步捕获地址栏中的 ?grant=ow_hnd_...，避免被 / -> /welcome 跳转吞掉
+let INITIAL_URL_GRANT: string | null =
+  typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("grant") : null;
 import { connectionDiagnosticHistory, type ConnectionDiagnosticReason, type ConnectionDiagnosticSource } from "../../../app/lib/connection-diagnostic-history";
 import { readOrgSelectionPending } from "../../../app/lib/den-sign-in-intent";
 import {
@@ -521,6 +525,20 @@ export function DenAuthProvider({ children }: DenAuthProviderProps) {
 
     window.addEventListener(deepLinkBridgeEvent, handleDeepLink);
     return () => window.removeEventListener(deepLinkBridgeEvent, handleDeepLink);
+  }, [exchangeDeepLinkGrant]);
+
+  // Web 端从内置 /login 回跳携带 ?grant=ow_hnd_... 时，自动换取正式会话令牌并清理地址栏参数
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const grant = (INITIAL_URL_GRANT || url.searchParams.get("grant"))?.trim();
+    if (!grant || !grant.startsWith("ow_hnd_") || handledGrantsRef.current.has(grant)) return;
+    INITIAL_URL_GRANT = null;
+    if (url.searchParams.has("grant")) {
+      url.searchParams.delete("grant");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    }
+    exchangeDeepLinkGrant(grant, readDenSettings().baseUrl, false);
   }, [exchangeDeepLinkGrant]);
 
   const value = useMemo<DenAuthStore>(

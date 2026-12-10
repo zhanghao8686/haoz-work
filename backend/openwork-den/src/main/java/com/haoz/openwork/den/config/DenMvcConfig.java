@@ -25,7 +25,8 @@ public class DenMvcConfig implements WebMvcConfigurer {
                         "/v1/auth/login",
                         "/v1/auth/desktop-handoff/exchange",
                         "/v1/auth/sso/**",
-                        "/v1/app-version"
+                        "/v1/app-version",
+                        "/v1/features"
                 );
     }
 }

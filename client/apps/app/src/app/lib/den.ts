@@ -1337,16 +1337,22 @@ function canUseCloudWebAuthReturn(origin: string, denBaseUrl?: string): boolean 
 export function buildDenAuthUrl(baseUrl: string, mode: "sign-in" | "sign-up"): string {
   const target = new URL(resolveDenBaseUrls(baseUrl).baseUrl);
   target.searchParams.set("mode", mode);
+  // 真实浏览器运行态（非 Electron/Tauri 桌面壳）优先使用 webAuthReturn 自动跳回当前页面
+  const runningInBrowser =
+    !isDesktopRuntime()
+    && typeof window !== "undefined"
+    && (window.location.protocol === "http:" || window.location.protocol === "https:");
   const webReturnOrigin =
-    isWebDeployment() && typeof window !== "undefined" ? window.location.origin : null;
+    (isWebDeployment() || runningInBrowser) && typeof window !== "undefined" ? window.location.origin : null;
   if (
-    isDesktopDeployment()
+    (isDesktopDeployment() && !runningInBrowser)
     || import.meta.env?.VITE_OPENWORK_FORCE_MANUAL_AUTH === "1"
-    || (webReturnOrigin !== null && !canUseCloudWebAuthReturn(webReturnOrigin, target.toString()))
+    || !webReturnOrigin
+    || !canUseCloudWebAuthReturn(webReturnOrigin, target.toString())
   ) {
     target.searchParams.set("desktopAuth", "1");
     target.searchParams.set("desktopScheme", "openwork");
-  } else if (webReturnOrigin !== null) {
+  } else {
     target.searchParams.set("webAuth", "1");
     target.searchParams.set("webAuthReturn", webReturnOrigin);
   }

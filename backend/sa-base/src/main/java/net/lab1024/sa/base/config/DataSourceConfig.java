@@ -13,6 +13,7 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import lombok.extern.slf4j.Slf4j;
 import net.lab1024.sa.base.common.domain.DataScopePlugin;
 import net.lab1024.sa.base.handler.MybatisPlusFillHandler;
+import net.lab1024.sa.base.handler.PgLocalDateTimeTypeHandler;
 import net.lab1024.sa.base.handler.SmallintBooleanTypeHandler;
 import org.apache.ibatis.plugin.Interceptor;
 import org.apache.ibatis.session.SqlSessionFactory;
@@ -147,8 +148,8 @@ public class DataSourceConfig {
             pluginsList.add(dataScopePlugin);
         }
         factoryBean.setPlugins(pluginsList.toArray(new Interceptor[0]));
-        // 注册 PostgreSQL smallint(0/1) <-> Java Boolean 全局 TypeHandler
-        factoryBean.setTypeHandlers(new SmallintBooleanTypeHandler());
+        // 注册 PostgreSQL 全局 TypeHandler（smallint <-> Boolean、timestamptz <-> LocalDateTime）
+        factoryBean.setTypeHandlers(new SmallintBooleanTypeHandler(), new PgLocalDateTimeTypeHandler());
         // 添加字段自动填充处理
         factoryBean.setGlobalConfig(new GlobalConfig().setBanner(false).setMetaObjectHandler(new MybatisPlusFillHandler()));
 

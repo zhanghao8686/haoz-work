@@ -1,0 +1,48 @@
+/**
+ * 企业 AI 工作台（Haoz Work）运营后台 API 封装
+ */
+import { getRequest, postRequest } from '/@/lib/axios';
+
+export const openworkAdminApi = {
+  // ========== 组织与成员管理 ==========
+  listOrgs: (keyword?: string) => getRequest('/admin/openwork/den/org/list', keyword ? { keyword } : undefined),
+  createOrg: (form: Record<string, any>) => postRequest('/admin/openwork/den/org/create', form),
+  updateOrg: (form: Record<string, any>) => postRequest('/admin/openwork/den/org/update', form),
+  listMembers: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/members`),
+  inviteMember: (orgId: string, form: { email: string; role: string }) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/members/invite`, form),
+  updateMemberRole: (orgId: string, form: { userId: string; role: string }) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/members/role`, form),
+  resetMemberPassword: (orgId: string, form: { userId: string; newPassword: string }) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/members/reset-password`, form),
+  revokeMember: (orgId: string, userId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/members/revoke`, { userId }),
+
+  // ========== 桌面安全策略与审计日志 ==========
+  listPolicyVersions: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/policy/versions`),
+  publishPolicy: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/policy/publish`, form),
+  listAuditLogs: (orgId: string, limit = 50) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/audit-logs`, { limit }),
+
+  // ========== AI 模型网关与目录 ==========
+  listProviders: (orgId: string) => getRequest(`/admin/openwork/gateway/org/${orgId}/providers`),
+  createProvider: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/providers/create`, form),
+  testProviderConnectivity: (orgId: string, providerId: string) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/providers/${providerId}/test`, {}),
+  addModel: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/models/add`, form),
+
+  // ========== 额度策略、用量汇总与提额审批 ==========
+  saveOrgDefaultQuota: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/quota/org-default`, form),
+  saveMemberQuota: (orgId: string, userId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/quota/member/${userId}`, form),
+  getOrgUsageSummary: (orgId: string, days = 7) =>
+    getRequest(`/admin/openwork/gateway/org/${orgId}/usage/summary`, { days }),
+  listResetRequests: (orgId: string, status?: string) =>
+    getRequest(`/admin/openwork/gateway/org/${orgId}/reset-requests`, status ? { status } : undefined),
+  reviewResetRequest: (orgId: string, requestId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/reset-requests/${requestId}/review`, form),
+};

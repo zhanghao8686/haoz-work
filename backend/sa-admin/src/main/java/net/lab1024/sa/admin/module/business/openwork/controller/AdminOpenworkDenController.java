@@ -1,0 +1,301 @@
+package net.lab1024.sa.admin.module.business.openwork.controller;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
+import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
+import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
+import com.haoz.openwork.den.module.policy.domain.entity.DenDesktopPolicyEntity;
+import com.haoz.openwork.den.module.policy.domain.form.DenPublishPolicyForm;
+import com.haoz.openwork.den.module.policy.domain.vo.DenDesktopPolicyVersionVO;
+import com.haoz.openwork.den.module.policy.service.DenDesktopPolicyService;
+import com.haoz.openwork.den.module.resource.domain.entity.DenManagedResourceEntity;
+import com.haoz.openwork.den.module.resource.domain.form.DenUpsertResourceForm;
+import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
+import com.haoz.openwork.den.module.resource.service.DenManagedResourceService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import net.lab1024.sa.admin.module.business.openwork.domain.form.AdminMemberActionForm;
+import net.lab1024.sa.admin.module.business.openwork.domain.form.AdminMemberInviteForm;
+import net.lab1024.sa.admin.module.business.openwork.domain.form.AdminOrgCreateForm;
+import net.lab1024.sa.admin.module.business.openwork.domain.form.AdminOrgUpdateForm;
+import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminAuditLogVO;
+import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminInviteResultVO;
+import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminMemberVO;
+import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminOrgVO;
+import net.lab1024.sa.base.common.domain.ResponseDTO;
+import net.lab1024.sa.base.common.util.SmartRequestUtil;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 企业运营后台：控制面管理接口（组织/成员、桌面安全策略、受管资源与审计日志）。
+ * 统一使用 SmartAdmin ResponseDTO 包装与 Sa-Token 权限体系，通过 Facade/Service 调用 openwork-den。
+ *
+ * @author haoz
+ * @date 2026-12-10
+ */
+@RestController
+@RequestMapping("/admin/openwork/den")
+@Tag(name = "企业工作台-控制面管理")
+@RequiredArgsConstructor
+public class AdminOpenworkDenController {
+
+    private final DenOrganizationFacade organizationFacade;
+    private final DenDesktopPolicyService desktopPolicyService;
+    private final DenManagedResourceService managedResourceService;
+    private final DenAuditLogService auditLogService;
+
+    /**
+     * 将控制面业务异常转换为 SmartAdmin 标准 ResponseDTO 错误提示，方便 admin-web 统一弹窗展示。
+     */
+    @ExceptionHandler(DenApiException.class)
+    public ResponseDTO<Void> handleDenApiException(DenApiException ex) {
+        return ResponseDTO.userErrorParam(ex.getMessage());
+    }
+
+    /**
+     * 查询全部企业组织列表（支持按名称或 slug 关键字筛选）。
+     */
+    @Operation(summary = "查询企业组织列表")
+    @GetMapping("/org/list")
+    @SaCheckPermission("openwork:org:query")
+    public ResponseDTO<List<AdminOrgVO>> listOrganizations(@RequestParam(value = "keyword", required = false) String keyword) {
+        List<AdminOrgVO> list = organizationFacade.listOrganizations(keyword).stream()
+                .map(this::toOrgVO)
+                .toList();
+        return ResponseDTO.ok(list);
+    }
+
+    /**
+     * 新建企业组织并创建首位组织所有者账号。
+     */
+    @Operation(summary = "新建企业组织")
+    @PostMapping("/org/create")
+    @SaCheckPermission("openwork:org:add")
+    public ResponseDTO<AdminOrgVO> createOrganization(@Valid @RequestBody AdminOrgCreateForm form) {
+        Long adminId = SmartRequestUtil.getRequestUserId();
+        DenOrganizationEntity created = organizationFacade.createOrganization(
+                form.getSlug(), form.getName(), form.getSeatLimit(),
+                form.getOwnerEmail(), form.getOwnerDisplayName(), form.getOwnerPassword(), adminId);
+        return ResponseDTO.ok(toOrgVO(created));
+    }
+
+    /**
+     * 修改组织名称、状态（启用/停用/归档）或最大席位数。
+     */
+    @Operation(summary = "修改企业组织信息")
+    @PostMapping("/org/update")
+    @SaCheckPermission("openwork:org:update")
+    public ResponseDTO<AdminOrgVO> updateOrganization(@Valid @RequestBody AdminOrgUpdateForm form) {
+        DenOrganizationEntity updated = organizationFacade.updateOrganization(
+                form.getOrganizationId(), form.getName(), form.getStatus(), form.getSeatLimit());
+        return ResponseDTO.ok(toOrgVO(updated));
+    }
+
+    /**
+     * 查询指定组织下的全部成员列表。
+     */
+    @Operation(summary = "查询组织成员列表")
+    @GetMapping("/org/{orgId}/members")
+    @SaCheckPermission("openwork:org:query")
+    public ResponseDTO<List<AdminMemberVO>> listMembers(@PathVariable("orgId") String orgId) {
+        List<AdminMemberVO> list = organizationFacade.listOrganizationMembers(orgId).stream()
+                .map(m -> AdminMemberVO.builder()
+                        .memberId(m.memberId())
+                        .userId(m.userId())
+                        .email(m.email())
+                        .displayName(m.displayName())
+                        .role(m.role())
+                        .status(m.status())
+                        .joinedAt(m.joinedAt())
+                        .revokedAt(m.revokedAt())
+                        .build())
+                .toList();
+        return ResponseDTO.ok(list);
+    }
+
+    /**
+     * 邀请新员工加入组织，返回一次性激活链接（/invite?token=...）。
+     */
+    @Operation(summary = "邀请成员并生成激活链接")
+    @PostMapping("/org/{orgId}/members/invite")
+    @SaCheckPermission("openwork:member:invite")
+    public ResponseDTO<AdminInviteResultVO> inviteMember(
+            @PathVariable("orgId") String orgId,
+            @Valid @RequestBody AdminMemberInviteForm form) {
+        String actor = currentAdminActor();
+        String token = organizationFacade.inviteMember(orgId, form.getEmail(), form.getRole(), actor);
+        return ResponseDTO.ok(AdminInviteResultVO.builder()
+                .inviteToken(token)
+                .inviteUrl("/invite?token=" + token)
+                .build());
+    }
+
+    /**
+     * 修改指定组织成员的角色（owner / admin / member）。
+     */
+    @Operation(summary = "修改成员角色")
+    @PostMapping("/org/{orgId}/members/role")
+    @SaCheckPermission("openwork:member:update")
+    public ResponseDTO<String> updateMemberRole(
+            @PathVariable("orgId") String orgId,
+            @Valid @RequestBody AdminMemberActionForm form) {
+        organizationFacade.updateMemberRole(orgId, form.getUserId(), form.getRole());
+        return ResponseDTO.ok();
+    }
+
+    /**
+     * 管理员重置指定成员的登录密码。
+     */
+    @Operation(summary = "重置成员密码")
+    @PostMapping("/org/{orgId}/members/reset-password")
+    @SaCheckPermission("openwork:member:update")
+    public ResponseDTO<String> resetMemberPassword(
+            @PathVariable("orgId") String orgId,
+            @Valid @RequestBody AdminMemberActionForm form) {
+        organizationFacade.resetMemberPassword(orgId, form.getUserId(), form.getNewPassword());
+        return ResponseDTO.ok();
+    }
+
+    /**
+     * 一键撤销成员资格，同时自动吊销其名下全部 AI 网关密钥并清理缓存。
+     */
+    @Operation(summary = "撤销成员资格")
+    @PostMapping("/org/{orgId}/members/revoke")
+    @SaCheckPermission("openwork:member:revoke")
+    public ResponseDTO<String> revokeMember(
+            @PathVariable("orgId") String orgId,
+            @Valid @RequestBody AdminMemberActionForm form) {
+        organizationFacade.revokeMember(orgId, form.getUserId());
+        return ResponseDTO.ok();
+    }
+
+    /**
+     * 查询指定组织的桌面安全策略版本历史。
+     */
+    @Operation(summary = "查询桌面安全策略版本历史")
+    @GetMapping("/org/{orgId}/policy/versions")
+    @SaCheckPermission("openwork:policy:query")
+    public ResponseDTO<List<DenDesktopPolicyVersionVO>> listPolicyVersions(@PathVariable("orgId") String orgId) {
+        List<DenDesktopPolicyVersionVO> list = desktopPolicyService.listVersions(orgId).stream()
+                .map(p -> DenDesktopPolicyVersionVO.builder()
+                        .id(p.getId())
+                        .organizationId(p.getOrganizationId())
+                        .version(p.getVersion())
+                        .active(p.getActiveFlag())
+                        .sandboxOnly(p.getSandboxOnlyFlag())
+                        .allowLocalProviderKeys(p.getAllowLocalProviderKeysFlag())
+                        .publishedAt(p.getPublishedAt())
+                        .build())
+                .toList();
+        return ResponseDTO.ok(list);
+    }
+
+    /**
+     * 为指定组织发布新版本桌面安全策略（自动失活旧版本并写审计日志）。
+     */
+    @Operation(summary = "发布新版本桌面安全策略")
+    @PostMapping("/org/{orgId}/policy/publish")
+    @SaCheckPermission("openwork:policy:publish")
+    public ResponseDTO<DenDesktopPolicyVersionVO> publishPolicy(
+            @PathVariable("orgId") String orgId,
+            @RequestBody DenPublishPolicyForm form) {
+        DenDesktopPolicyEntity published = desktopPolicyService.publishPolicy(
+                orgId,
+                Boolean.TRUE.equals(form.getSandboxOnly()),
+                Boolean.TRUE.equals(form.getAllowLocalProviderKeys()),
+                form.getPolicy() != null ? form.getPolicy() : Map.of(),
+                currentAdminActor());
+        return ResponseDTO.ok(DenDesktopPolicyVersionVO.builder()
+                .id(published.getId())
+                .organizationId(published.getOrganizationId())
+                .version(published.getVersion())
+                .active(published.getActiveFlag())
+                .sandboxOnly(published.getSandboxOnlyFlag())
+                .allowLocalProviderKeys(published.getAllowLocalProviderKeysFlag())
+                .publishedAt(published.getPublishedAt())
+                .build());
+    }
+
+    /**
+     * 查询指定组织启用中的受管资源列表（脱敏视图，零明文密钥）。
+     */
+    @Operation(summary = "查询组织受管资源列表")
+    @GetMapping("/org/{orgId}/resources")
+    @SaCheckPermission("openwork:resource:query")
+    public ResponseDTO<List<DenManagedResourceVO>> listResources(@PathVariable("orgId") String orgId) {
+        List<DenManagedResourceVO> list = managedResourceService.listEnabledByOrg(orgId, null).stream()
+                .map(managedResourceService::toSafeView)
+                .toList();
+        return ResponseDTO.ok(list);
+    }
+
+    /**
+     * 新增或更新组织受管资源（Skills/Plugins/MCP/Prompts）。
+     */
+    @Operation(summary = "保存组织受管资源")
+    @PostMapping("/org/{orgId}/resources/upsert")
+    @SaCheckPermission("openwork:resource:save")
+    public ResponseDTO<DenManagedResourceVO> upsertResource(
+            @PathVariable("orgId") String orgId,
+            @RequestBody DenUpsertResourceForm form) {
+        DenManagedResourceEntity saved = managedResourceService.upsertResource(
+                orgId, form.getResourceType(), form.getResourceKey(), form.getName(), form.getVersion(),
+                form.getPayload() != null ? form.getPayload() : Map.of(),
+                form.getSecret(), form.getEnabled(), currentAdminActor());
+        return ResponseDTO.ok(managedResourceService.toSafeView(saved));
+    }
+
+    /**
+     * 查询指定组织最近的控制面审计日志。
+     */
+    @Operation(summary = "查询控制面审计日志")
+    @GetMapping("/org/{orgId}/audit-logs")
+    @SaCheckPermission("openwork:audit:query")
+    public ResponseDTO<List<AdminAuditLogVO>> listAuditLogs(
+            @PathVariable("orgId") String orgId,
+            @RequestParam(value = "limit", defaultValue = "50") int limit) {
+        List<AdminAuditLogVO> list = auditLogService.listRecent(orgId, limit).stream()
+                .map(l -> AdminAuditLogVO.builder()
+                        .id(l.getId())
+                        .organizationId(l.getOrganizationId())
+                        .actorId(l.getActorId())
+                        .action(l.getAction())
+                        .targetType(l.getTargetType())
+                        .targetId(l.getTargetId())
+                        .summaryJson(l.getSummaryJson())
+                        .createTime(l.getCreateTime())
+                        .build())
+                .toList();
+        return ResponseDTO.ok(list);
+    }
+
+    private AdminOrgVO toOrgVO(DenOrganizationEntity org) {
+        return AdminOrgVO.builder()
+                .id(org.getId())
+                .slug(org.getSlug())
+                .name(org.getName())
+                .status(org.getStatus())
+                .seatLimit(org.getSeatLimit())
+                .activeMemberCount(organizationFacade.countActiveMembers(org.getId()))
+                .createTime(org.getCreateTime())
+                .build();
+    }
+
+    private String currentAdminActor() {
+        Long id = SmartRequestUtil.getRequestUserId();
+        return id != null ? "admin:" + id : "admin";
+    }
+}

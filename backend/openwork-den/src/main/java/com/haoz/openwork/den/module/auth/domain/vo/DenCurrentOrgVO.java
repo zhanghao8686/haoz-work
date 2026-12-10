@@ -6,7 +6,7 @@ import lombok.Data;
 import java.util.Map;
 
 /**
- * 当前组织上下文与功能开关响应视图（GET /v1/org）。
+ * 当前组织详情与功能开关返回对象（GET /v1/org）。
  *
  * @author haoz
  * @date 2026-12-10
@@ -15,9 +15,18 @@ import java.util.Map;
 @Builder
 public class DenCurrentOrgVO {
 
+    /**
+     * 当前组织的概要信息
+     */
     private DenOrgSummaryVO organization;
 
+    /**
+     * 当前员工在该组织内的角色：owner / admin / member
+     */
     private String role;
 
+    /**
+     * 当前组织开启或关闭的功能开关集合（如 cloudInstance=false）
+     */
     private Map<String, Object> featureFlags;
 }

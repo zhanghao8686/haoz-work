@@ -6,7 +6,7 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 组织 Prompt 模板列表响应视图（GET /v1/me/prompts）。
+ * 企业提示词模板列表返回对象（GET /v1/me/prompts）。
  *
  * @author haoz
  * @date 2026-12-10
@@ -15,5 +15,8 @@ import java.util.List;
 @Builder
 public class DenPromptsVO {
 
+    /**
+     * 当前组织已启用的提示词模板列表
+     */
     private List<DenManagedResourceVO> prompts;
 }

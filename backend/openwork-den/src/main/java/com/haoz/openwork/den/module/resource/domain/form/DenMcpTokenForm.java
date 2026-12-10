@@ -5,7 +5,7 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 短时 MCP 访问令牌签发入参（POST /v1/mcp/token）。
+ * 申请短时 MCP 访问令牌的请求参数。
  *
  * @author haoz
  * @date 2026-12-10
@@ -13,5 +13,8 @@ import java.util.List;
 @Data
 public class DenMcpTokenForm {
 
+    /**
+     * 申请的权限范围列表（不传时默认 ["mcp:read", "mcp:write"]）
+     */
     private List<String> scopes;
 }

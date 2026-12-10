@@ -24,8 +24,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableCaching
 @EnableScheduling
 @EnableAspectJAutoProxy(proxyTargetClass = true, exposeProxy = true)
-@ComponentScan(AdminApplication.COMPONENT_SCAN)
-@MapperScan(value = AdminApplication.COMPONENT_SCAN, annotationClass = Mapper.class)
+@ComponentScan({"net.lab1024.sa", "com.haoz.openwork"})
+@MapperScan(value = {"net.lab1024.sa", "com.haoz.openwork"}, annotationClass = Mapper.class)
 @SpringBootApplication(exclude = {UserDetailsServiceAutoConfiguration.class})
 public class AdminApplication {
 

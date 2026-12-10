@@ -12,6 +12,9 @@
 
 	<modules>
         <module>sa-base</module>
+        <module>openwork-common</module>
+        <module>openwork-gateway</module>
+        <module>openwork-den</module>
 		<module>sa-admin</module>
     </modules>
 

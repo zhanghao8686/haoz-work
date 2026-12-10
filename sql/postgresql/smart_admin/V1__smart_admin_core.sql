@@ -492,5 +492,16 @@ INSERT INTO smart_admin.t_role (role_id, role_name, role_code, remark)
 VALUES (1, '超级管理员', 'super_admin', '系统内置超级管理员角色')
 ON CONFLICT (role_id) DO NOTHING;
 
+INSERT INTO smart_admin.t_config (config_id, config_name, config_key, config_value, remark)
+VALUES (
+    1,
+    '三级等保安全配置',
+    'level3_protect_config',
+    '{"fileDetectFlag":true,"loginActiveTimeoutMinutes":30,"loginFailLockMinutes":30,"loginFailMaxTimes":5,"maxUploadFileSizeMb":30,"passwordComplexityEnabled":true,"regularChangePasswordMonths":3,"regularChangePasswordNotAllowRepeatTimes":3,"twoFactorLoginEnabled":false}',
+    '系统启动必需的默认安全保护配置'
+)
+ON CONFLICT (config_id) DO NOTHING;
+
 SELECT setval(pg_get_serial_sequence('smart_admin.t_department', 'department_id'), GREATEST(1, (SELECT COALESCE(MAX(department_id), 1) FROM smart_admin.t_department)));
 SELECT setval(pg_get_serial_sequence('smart_admin.t_role', 'role_id'), GREATEST(1, (SELECT COALESCE(MAX(role_id), 1) FROM smart_admin.t_role)));
+SELECT setval(pg_get_serial_sequence('smart_admin.t_config', 'config_id'), GREATEST(1, (SELECT COALESCE(MAX(config_id), 1) FROM smart_admin.t_config)));

@@ -146,7 +146,11 @@ public class GwProxyService {
         int statusCode = upstreamResp.statusCode();
         String upstreamContentType = upstreamResp.headers()
                 .firstValue(HttpHeaders.CONTENT_TYPE)
-                .orElse(isStream ? MediaType.TEXT_EVENT_STREAM_VALUE : MediaType.APPLICATION_JSON_VALUE);
+                .orElse(isStream ? "text/event-stream;charset=UTF-8" : MediaType.APPLICATION_JSON_VALUE);
+        if (isStream && upstreamContentType.toLowerCase().startsWith("text/event-stream")
+                && !upstreamContentType.toLowerCase().contains("charset")) {
+            upstreamContentType = upstreamContentType + ";charset=UTF-8";
+        }
 
         HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.set(HttpHeaders.CONTENT_TYPE, upstreamContentType);

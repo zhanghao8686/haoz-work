@@ -47,13 +47,18 @@ public class DenGatewaySyncController {
                 .stream()
                 .map(p -> DenLlmProvidersVO.DenProviderItemVO.builder()
                         .id(p.getId())
+                        .providerId(p.getId())
                         .name(p.getName())
+                        .source("openwork_gateway")
+                        .credentialStatus("ready")
                         .protocolFamily(p.getProtocolFamily())
                         .gatewayBaseUrl(origin + "/api/v1/providers/" + p.getId())
+                        .updatedAt(java.time.Instant.now().toString())
                         .models(p.getModels())
                         .build())
                 .toList();
         return DenLlmProvidersVO.builder()
+                .inferenceProviders(items)
                 .llmProviders(items)
                 .providers(items)
                 .build();

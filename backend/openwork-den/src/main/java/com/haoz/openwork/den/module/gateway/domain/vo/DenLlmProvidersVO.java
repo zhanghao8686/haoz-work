@@ -17,6 +17,11 @@ import java.util.List;
 public class DenLlmProvidersVO {
 
     /**
+     * 组织开放的推理提供商列表（对齐客户端 /v1/inference-providers 的 inferenceProviders 契约）
+     */
+    private List<DenProviderItemVO> inferenceProviders;
+
+    /**
      * 组织开放的模型提供商列表（兼容客户端 llmProviders 字段）
      */
     private List<DenProviderItemVO> llmProviders;
@@ -39,9 +44,24 @@ public class DenLlmProvidersVO {
         private String id;
 
         /**
+         * 提供商标识（与 id 一致，对齐客户端 providerId 字段）
+         */
+        private String providerId;
+
+        /**
          * 提供商展示名称（如“公司 OpenAI 通道”）
          */
         private String name;
+
+        /**
+         * 提供商来源类型（固定为 openwork_gateway，表示走企业自研 AI 网关）
+         */
+        private String source;
+
+        /**
+         * 凭据就绪状态：ready / member_auth_required / org_credential_missing
+         */
+        private String credentialStatus;
 
         /**
          * 协议类型：openai / anthropic / gemini / openai_compat
@@ -52,6 +72,11 @@ public class DenLlmProvidersVO {
          * 客户端实际要连接的自研 AI 网关地址（不含上游真实地址）
          */
         private String gatewayBaseUrl;
+
+        /**
+         * 最近更新时间（ISO-8601 字符串）
+         */
+        private String updatedAt;
 
         /**
          * 该提供商下开放给员工使用的模型列表（gwm_*）

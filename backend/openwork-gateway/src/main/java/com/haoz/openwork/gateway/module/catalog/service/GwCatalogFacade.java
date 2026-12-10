@@ -2,6 +2,7 @@ package com.haoz.openwork.gateway.module.catalog.service;
 
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwModelCatalogForm;
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwProviderCreateForm;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwConnectivityTestVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
 
@@ -29,4 +30,9 @@ public interface GwCatalogFacade {
      * 查询组织的上游模型商及下属模型目录（脱敏视图，零明文密钥）。
      */
     List<GwUpstreamProviderVO> listOrgProviders(String organizationId, boolean onlyEnabled);
+
+    /**
+     * 测试上游模型商网络与 API Key 连通性（绝不回显密钥明文）。
+     */
+    GwConnectivityTestVO testProviderConnectivity(String organizationId, String providerId);
 }

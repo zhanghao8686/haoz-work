@@ -146,14 +146,41 @@ public class GwUsageMeteringService implements GwUsageRecorder {
      * 查询员工近 N 天的用量汇总与明细（默认 7 天，最多 90 天）。
      */
     public GwMyUsageSummaryVO getMyUsageSummary(String organizationId, String userId, int days) {
+        return queryUsageSummary(organizationId, userId, days);
+    }
+
+    /**
+     * 查询整个组织近 N 天的用量汇总与明细（供运营后台看板使用）。
+     */
+    public GwMyUsageSummaryVO getOrgUsageSummary(String organizationId, int days) {
+        return queryUsageSummary(organizationId, null, days);
+    }
+
+    /**
+     * 查询指定组织的提额/重置申请列表（可按状态筛选，按时间倒序）。
+     */
+    public List<GwResetRequestVO> listOrgResetRequests(String organizationId, String status) {
+        LambdaQueryWrapper<GwUsageResetRequestEntity> wrapper = new LambdaQueryWrapper<GwUsageResetRequestEntity>()
+                .eq(GwUsageResetRequestEntity::getOrganizationId, organizationId)
+                .orderByDesc(GwUsageResetRequestEntity::getCreateTime);
+        if (StringUtils.hasText(status)) {
+            wrapper.eq(GwUsageResetRequestEntity::getStatus, status.trim().toLowerCase());
+        }
+        return resetRequestDao.selectList(wrapper).stream().map(this::toResetVO).toList();
+    }
+
+    private GwMyUsageSummaryVO queryUsageSummary(String organizationId, String userId, int days) {
         int safeDays = Math.max(1, Math.min(days, 90));
         LocalDateTime since = LocalDateTime.now().minusDays(safeDays);
 
-        List<GwUsageLogEntity> logs = usageLogDao.selectList(new LambdaQueryWrapper<GwUsageLogEntity>()
+        LambdaQueryWrapper<GwUsageLogEntity> wrapper = new LambdaQueryWrapper<GwUsageLogEntity>()
                 .eq(GwUsageLogEntity::getOrganizationId, organizationId)
-                .eq(GwUsageLogEntity::getUserId, userId)
                 .ge(GwUsageLogEntity::getCreateTime, since)
-                .orderByDesc(GwUsageLogEntity::getCreateTime));
+                .orderByDesc(GwUsageLogEntity::getCreateTime);
+        if (StringUtils.hasText(userId)) {
+            wrapper.eq(GwUsageLogEntity::getUserId, userId);
+        }
+        List<GwUsageLogEntity> logs = usageLogDao.selectList(wrapper);
 
         long totalPrompt = 0;
         long totalCompletion = 0;

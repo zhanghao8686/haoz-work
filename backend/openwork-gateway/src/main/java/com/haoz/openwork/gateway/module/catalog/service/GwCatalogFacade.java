@@ -1,0 +1,32 @@
+package com.haoz.openwork.gateway.module.catalog.service;
+
+import com.haoz.openwork.gateway.module.catalog.domain.form.GwModelCatalogForm;
+import com.haoz.openwork.gateway.module.catalog.domain.form.GwProviderCreateForm;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
+
+import java.util.List;
+
+/**
+ * 上游模型商与组织模型目录（gwm_*）对外门面接口，供控制面与管理端直接调用。
+ *
+ * @author haoz
+ * @date 2026-12-10
+ */
+public interface GwCatalogFacade {
+
+    /**
+     * 为组织新增上游模型商（上游 API Key 强制 AES-256-GCM 加密落库）。
+     */
+    GwUpstreamProviderVO createProvider(String organizationId, GwProviderCreateForm form);
+
+    /**
+     * 为组织注册模型目录项（gwm_* 同组织唯一）。
+     */
+    GwModelCatalogVO addModel(String organizationId, GwModelCatalogForm form);
+
+    /**
+     * 查询组织的上游模型商及下属模型目录（脱敏视图，零明文密钥）。
+     */
+    List<GwUpstreamProviderVO> listOrgProviders(String organizationId, boolean onlyEnabled);
+}

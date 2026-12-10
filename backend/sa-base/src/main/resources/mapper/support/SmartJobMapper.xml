@@ -14,9 +14,9 @@
         FROM t_smart_job
         <where>
             <if test="query.searchWord != null and query.searchWord != ''">
-                AND ( INSTR(job_name,#{query.searchWord})
-                OR INSTR(job_class,#{query.searchWord})
-                OR INSTR(trigger_value,#{query.searchWord})
+                AND ( STRPOS(COALESCE(job_name, ''), #{query.searchWord}) > 0
+                OR STRPOS(COALESCE(job_class, ''), #{query.searchWord}) > 0
+                OR STRPOS(COALESCE(trigger_value, ''), #{query.searchWord}) > 0
                 )
             </if>
             <if test="query.triggerType != null">

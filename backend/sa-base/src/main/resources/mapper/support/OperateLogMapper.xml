@@ -14,19 +14,19 @@
                 AND operate_user_type = #{query.operateUserType}
             </if>
             <if test="query.startDate != null and query.startDate != ''">
-                AND DATE_FORMAT(create_time, '%Y-%m-%d') &gt;= #{query.startDate}
+                AND TO_CHAR(create_time, 'YYYY-MM-DD') &gt;= #{query.startDate}
             </if>
             <if test="query.endDate != null and query.endDate != ''">
-                AND DATE_FORMAT(create_time, '%Y-%m-%d') &lt;= #{query.endDate}
+                AND TO_CHAR(create_time, 'YYYY-MM-DD') &lt;= #{query.endDate}
             </if>
             <if test="query.userName != null and query.userName != ''">
-                AND INSTR(operate_user_name,#{query.userName})
+                AND STRPOS(COALESCE(operate_user_name, ''), #{query.userName}) > 0
             </if>
             <if test="query.keywords != null and query.keywords != ''">
-                AND (INSTR(module,#{query.keywords}) OR INSTR(content,#{query.keywords}))
+                AND (STRPOS(COALESCE(module, ''), #{query.keywords}) > 0 OR STRPOS(COALESCE(content, ''), #{query.keywords}) > 0)
             </if>
             <if test="query.requestKeywords != null and query.requestKeywords != ''">
-                AND (INSTR(url,#{query.requestKeywords}) OR INSTR(method,#{query.requestKeywords}) OR INSTR(param,#{query.requestKeywords}) OR INSTR(response,#{query.requestKeywords}))
+                AND (STRPOS(COALESCE(url, ''), #{query.requestKeywords}) > 0 OR STRPOS(COALESCE(method, ''), #{query.requestKeywords}) > 0 OR STRPOS(COALESCE(param, ''), #{query.requestKeywords}) > 0 OR STRPOS(COALESCE(response, ''), #{query.requestKeywords}) > 0)
             </if>
             <if test="query.successFlag != null">
                 AND success_flag = #{query.successFlag}

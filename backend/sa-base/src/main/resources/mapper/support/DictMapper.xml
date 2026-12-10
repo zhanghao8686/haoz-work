@@ -22,9 +22,9 @@
             <!--关键字-->
             <if test="queryForm.keywords != null and queryForm.keywords != ''">
                 AND (
-                INSTR(t_dict.dict_name,#{queryForm.keywords})
-                OR INSTR(t_dict.dict_code,#{queryForm.keywords})
-                OR INSTR(t_dict.remark,#{queryForm.keywords})
+                STRPOS(COALESCE(t_dict.dict_name, ''), #{queryForm.keywords}) > 0
+                OR STRPOS(COALESCE(t_dict.dict_code, ''), #{queryForm.keywords}) > 0
+                OR STRPOS(COALESCE(t_dict.remark, ''), #{queryForm.keywords}) > 0
                 )
             </if>
             <!--禁用状态-->

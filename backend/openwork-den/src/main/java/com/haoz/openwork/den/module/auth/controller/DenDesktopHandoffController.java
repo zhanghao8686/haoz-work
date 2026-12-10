@@ -30,12 +30,18 @@ public class DenDesktopHandoffController {
 
     private final DenDesktopHandoffService handoffService;
 
+    /**
+     * 生成一次性桌面回跳授权码（网页登录成功后调用，120 秒内有效、只能用一次）。
+     */
     @PostMapping("/v1/auth/desktop-handoff/create")
     public DenHandoffCreateVO createGrant(@RequestBody(required = false) DenHandoffCreateForm form) {
         String clientType = form != null && form.getClientType() != null ? form.getClientType() : "desktop";
         return handoffService.createGrant(DenRequestContextHolder.require(), clientType);
     }
 
+    /**
+     * 桌面端用一次性授权码换取正式登录令牌（无需登录态，换完即作废）。
+     */
     @PostMapping("/v1/auth/desktop-handoff/exchange")
     public DenHandoffExchangeVO exchangeGrant(@RequestBody DenHandoffExchangeForm form) {
         String grant = form != null ? form.getGrant() : null;

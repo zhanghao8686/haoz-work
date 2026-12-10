@@ -4,7 +4,7 @@ import lombok.Builder;
 import lombok.Data;
 
 /**
- * 组织受管资产修订号响应视图（GET /v1/org/inventory-revision）。
+ * 组织资产版本号返回对象（GET /v1/org/inventory-revision，客户端用于判断要不要重新拉取资源）。
  *
  * @author haoz
  * @date 2026-12-10
@@ -13,7 +13,13 @@ import lombok.Data;
 @Builder
 public class DenInventoryRevisionVO {
 
+    /**
+     * 所属组织 ID
+     */
     private String organizationId;
 
+    /**
+     * 当前资产修订版本号（变化时客户端会触发刷新）
+     */
     private String revision;
 }

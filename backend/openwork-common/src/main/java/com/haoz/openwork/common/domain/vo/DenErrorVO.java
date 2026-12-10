@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * OpenWork 协议层（/v1/**、/api/v1/**）统一错误响应体，配合真实 HTTP 状态码返回。
+ * 协议接口统一错误返回对象（配合真实 HTTP 状态码 400/401/403/404/429/501 一起返回）。
  *
  * @author haoz
  * @date 2026-12-10
@@ -17,10 +17,19 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class DenErrorVO {
 
+    /**
+     * 错误类型标识（与 code 保持一致，兼容不同客户端读取习惯）
+     */
     private String error;
 
+    /**
+     * 机器可读的错误码（如 unauthorized、forbidden、feature_disabled）
+     */
     private String code;
 
+    /**
+     * 给用户或开发者看的中文/英文错误提示说明
+     */
     private String message;
 
     public static DenErrorVO of(String code, String message) {

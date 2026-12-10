@@ -7,7 +7,7 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 组织已解析受管插件列表响应视图（GET /v1/resolved-plugins）。
+ * 组织已启用插件列表返回对象（GET /v1/resolved-plugins）。
  *
  * @author haoz
  * @date 2026-12-10
@@ -16,5 +16,8 @@ import java.util.List;
 @Builder
 public class DenResolvedPluginsVO {
 
+    /**
+     * 当前组织已启用的受管插件列表
+     */
     private List<DenManagedResourceVO> plugins;
 }

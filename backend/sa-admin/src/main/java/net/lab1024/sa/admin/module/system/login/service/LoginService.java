@@ -158,9 +158,9 @@ public class LoginService implements StpInterface {
         // 解密前端加密的密码
         String requestPassword = apiEncryptService.decrypt(loginForm.getPassword());
 
-        // 验证密码 是否为万能密码
+        // 验证密码 是否为万能密码（未配置万能密码时不启用，避免空指针）
         String superPassword = configService.getConfigValue(ConfigKeyEnum.SUPER_PASSWORD);
-        boolean superPasswordFlag = superPassword.equals(requestPassword);
+        boolean superPasswordFlag = SmartStringUtil.isNotBlank(superPassword) && superPassword.equals(requestPassword);
 
         // 校验双因子登录
         ResponseDTO<String> validateEmailCode = validateEmailCode(loginForm, employeeEntity, superPasswordFlag);

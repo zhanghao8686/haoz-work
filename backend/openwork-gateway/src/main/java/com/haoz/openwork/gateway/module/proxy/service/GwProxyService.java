@@ -1,0 +1,312 @@
+package com.haoz.openwork.gateway.module.proxy.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.gateway.module.catalog.service.GwCatalogService;
+import com.haoz.openwork.gateway.module.key.service.GwApiKeyService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * AI 模型网关推理转发核心服务：支持 OpenAI Chat Completions 与 Anthropic Messages 原样透传（流式 SSE + 非流式）。
+ * 全程零反向依赖控制面数据库，客户端断连时立即中断上游请求释放连接。
+ *
+ * @author haoz
+ * @date 2026-12-10
+ */
+@Slf4j
+@Service
+public class GwProxyService {
+
+    private final GwApiKeyService apiKeyService;
+    private final GwCatalogService catalogService;
+    private final ObjectProvider<GwQuotaGuard> quotaGuardProvider;
+    private final ObjectProvider<GwUsageRecorder> usageRecorderProvider;
+    private final ObjectMapper objectMapper;
+    private final HttpClient httpClient;
+
+    public GwProxyService(
+            GwApiKeyService apiKeyService,
+            GwCatalogService catalogService,
+            ObjectProvider<GwQuotaGuard> quotaGuardProvider,
+            ObjectProvider<GwUsageRecorder> usageRecorderProvider,
+            ObjectMapper objectMapper) {
+        this.apiKeyService = apiKeyService;
+        this.catalogService = catalogService;
+        this.quotaGuardProvider = quotaGuardProvider;
+        this.usageRecorderProvider = usageRecorderProvider;
+        this.objectMapper = objectMapper;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(15))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    /**
+     * 转发推理请求到上游模型商（protocol: openai 或 anthropic）。
+     */
+    public ResponseEntity<StreamingResponseBody> forward(
+            String rawGwKey,
+            String providerId,
+            String protocol,
+            String upstreamPath,
+            String rawRequestBody,
+            String requestIdHeader,
+            String anthropicVersionHeader) {
+        long startMs = System.currentTimeMillis();
+        String requestId = StringUtils.hasText(requestIdHeader) ? requestIdHeader.trim() : UlidGenerator.nextId("req_");
+
+        // 1. 实时校验 ow_gw_* 网关密钥（零反向依赖 den 库）
+        GwApiKeyService.AuthenticatedKey key = apiKeyService.authenticateKey(rawGwKey);
+        if (StringUtils.hasText(key.providerId()) && !key.providerId().equals(providerId)) {
+            throw DenApiException.forbidden("当前网关密钥无权访问该提供商");
+        }
+
+        // 2. 解析请求 JSON，提取并校验 gwm_* 模型别名
+        ObjectNode reqNode = parseJsonObject(rawRequestBody);
+        String gatewayModelId = reqNode.hasNonNull("model") ? reqNode.get("model").asText().trim() : "";
+        if (!StringUtils.hasText(gatewayModelId)) {
+            throw DenApiException.badRequest("model_required", "请求体缺少 model 字段");
+        }
+        boolean isStream = reqNode.has("stream") && reqNode.get("stream").asBoolean(false);
+
+        // 3. 解析上游目标并检查模型白名单（解密上游 Key 仅保留在本次转发内存）
+        GwCatalogService.ResolvedUpstreamTarget target = catalogService.resolveUpstreamTarget(
+                key.organizationId(), providerId, gatewayModelId);
+
+        // 4. 执行 RPM 与额度拦截（超限时直接抛 429，绝不请求上游）
+        GwQuotaGuard guard = quotaGuardProvider.getIfAvailable();
+        if (guard != null) {
+            guard.checkBeforeForward(key.organizationId(), key.userId());
+        }
+
+        // 5. 将 model 别名替换为上游真实模型名，OpenAI 流式默认开启 usage 回传
+        reqNode.put("model", target.model().getUpstreamModelName());
+        if ("openai".equals(protocol) && isStream && !reqNode.has("stream_options")) {
+            ObjectNode streamOpts = objectMapper.createObjectNode();
+            streamOpts.put("include_usage", true);
+            reqNode.set("stream_options", streamOpts);
+        }
+
+        byte[] forwardBytes = writeBytes(reqNode);
+        String targetUrl = target.provider().getBaseUrl() + upstreamPath;
+        int timeoutMs = target.provider().getTimeoutMs() != null ? target.provider().getTimeoutMs() : 120000;
+
+        HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                .uri(URI.create(targetUrl))
+                .timeout(Duration.ofMillis(timeoutMs))
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(forwardBytes));
+
+        if ("anthropic".equals(protocol)) {
+            reqBuilder.header("x-api-key", target.plaintextApiKey());
+            reqBuilder.header("anthropic-version", StringUtils.hasText(anthropicVersionHeader) ? anthropicVersionHeader : "2023-06-01");
+        } else {
+            reqBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + target.plaintextApiKey());
+        }
+        for (Map.Entry<String, String> entry : target.extraHeaders().entrySet()) {
+            if (StringUtils.hasText(entry.getKey()) && entry.getValue() != null) {
+                reqBuilder.header(entry.getKey(), entry.getValue());
+            }
+        }
+
+        // 6. 发起上游请求并获取流式响应头
+        CompletableFuture<HttpResponse<InputStream>> future = httpClient.sendAsync(
+                reqBuilder.build(), HttpResponse.BodyHandlers.ofInputStream());
+        HttpResponse<InputStream> upstreamResp;
+        try {
+            upstreamResp = future.join();
+        } catch (Exception ex) {
+            log.warn("Upstream request failed for provider={} model={}: {}", providerId, gatewayModelId, ex.getMessage());
+            throw new DenApiException(502, "upstream_unavailable", "上游大模型服务暂时不可用");
+        }
+
+        int statusCode = upstreamResp.statusCode();
+        String upstreamContentType = upstreamResp.headers()
+                .firstValue(HttpHeaders.CONTENT_TYPE)
+                .orElse(isStream ? MediaType.TEXT_EVENT_STREAM_VALUE : MediaType.APPLICATION_JSON_VALUE);
+
+        HttpHeaders responseHeaders = new HttpHeaders();
+        responseHeaders.set(HttpHeaders.CONTENT_TYPE, upstreamContentType);
+        responseHeaders.set("X-Request-Id", requestId);
+        if (isStream) {
+            responseHeaders.set(HttpHeaders.CACHE_CONTROL, "no-cache");
+            responseHeaders.set("X-Accel-Buffering", "no");
+        }
+
+        // 7. 逐帧无缓冲透传给客户端；客户端断连时立刻关闭上游流释放连接
+        StreamingResponseBody body = outputStream -> {
+            AtomicInteger promptTokens = new AtomicInteger(0);
+            AtomicInteger completionTokens = new AtomicInteger(0);
+            AtomicInteger cacheReadTokens = new AtomicInteger(0);
+            Integer ttftMs = null;
+
+            try (InputStream upstreamIn = upstreamResp.body()) {
+                if (isStream) {
+                    byte[] buf = new byte[1024];
+                    StringBuilder sseLineBuffer = new StringBuilder();
+                    int read;
+                    while ((read = upstreamIn.read(buf)) != -1) {
+                        if (ttftMs == null) {
+                            ttftMs = (int) (System.currentTimeMillis() - startMs);
+                        }
+                        outputStream.write(buf, 0, read);
+                        outputStream.flush();
+                        collectSseUsage(sseLineBuffer, new String(buf, 0, read, StandardCharsets.UTF_8),
+                                promptTokens, completionTokens, cacheReadTokens);
+                    }
+                } else {
+                    ByteArrayOutputStream fullCopy = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int read;
+                    while ((read = upstreamIn.read(buf)) != -1) {
+                        outputStream.write(buf, 0, read);
+                        fullCopy.write(buf, 0, read);
+                    }
+                    outputStream.flush();
+                    parseUsageFromJson(fullCopy.toString(StandardCharsets.UTF_8),
+                            promptTokens, completionTokens, cacheReadTokens);
+                }
+            } catch (IOException clientAbort) {
+                // 客户端主动停止或断开连接，立即取消上游请求释放资源
+                future.cancel(true);
+                log.debug("Client disconnected during streaming proxy requestId={}", requestId);
+            } finally {
+                GwUsageRecorder recorder = usageRecorderProvider.getIfAvailable();
+                if (recorder != null) {
+                    int latencyMs = (int) (System.currentTimeMillis() - startMs);
+                    recorder.recordAsync(new GwUsageRecorder.UsageEvent(
+                            requestId,
+                            key.organizationId(),
+                            key.userId(),
+                            key.apiKeyId(),
+                            providerId,
+                            gatewayModelId,
+                            target.model().getUpstreamModelName(),
+                            statusCode,
+                            promptTokens.get(),
+                            completionTokens.get(),
+                            cacheReadTokens.get(),
+                            target.model().getInputPricePerMillion(),
+                            target.model().getOutputPricePerMillion(),
+                            latencyMs,
+                            ttftMs
+                    ));
+                }
+            }
+        };
+
+        return ResponseEntity.status(statusCode).headers(responseHeaders).body(body);
+    }
+
+    private void collectSseUsage(
+            StringBuilder lineBuf,
+            String chunk,
+            AtomicInteger promptTokens,
+            AtomicInteger completionTokens,
+            AtomicInteger cacheReadTokens) {
+        lineBuf.append(chunk);
+        int newlineIdx;
+        while ((newlineIdx = lineBuf.indexOf("\n")) >= 0) {
+            String line = lineBuf.substring(0, newlineIdx).trim();
+            lineBuf.delete(0, newlineIdx + 1);
+            if (line.startsWith("data:")) {
+                String data = line.substring(5).trim();
+                if (!data.isEmpty() && !"[DONE]".equals(data)) {
+                    parseUsageFromJson(data, promptTokens, completionTokens, cacheReadTokens);
+                }
+            }
+        }
+    }
+
+    private void parseUsageFromJson(
+            String jsonText,
+            AtomicInteger promptTokens,
+            AtomicInteger completionTokens,
+            AtomicInteger cacheReadTokens) {
+        try {
+            JsonNode root = objectMapper.readTree(jsonText);
+            // OpenAI 格式：{"usage": {"prompt_tokens": 10, "completion_tokens": 20, "prompt_tokens_details": {"cached_tokens": 5}}}
+            JsonNode usage = root.get("usage");
+            if (usage != null && usage.isObject()) {
+                if (usage.has("prompt_tokens")) {
+                    promptTokens.set(usage.get("prompt_tokens").asInt(0));
+                }
+                if (usage.has("completion_tokens")) {
+                    completionTokens.set(usage.get("completion_tokens").asInt(0));
+                }
+                if (usage.has("prompt_tokens_details") && usage.get("prompt_tokens_details").has("cached_tokens")) {
+                    cacheReadTokens.set(usage.get("prompt_tokens_details").get("cached_tokens").asInt(0));
+                }
+                // Anthropic 非流式 & message_delta 格式：{"usage": {"input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 5}}
+                if (usage.has("input_tokens")) {
+                    promptTokens.set(usage.get("input_tokens").asInt(0));
+                }
+                if (usage.has("output_tokens")) {
+                    completionTokens.set(usage.get("output_tokens").asInt(0));
+                }
+                if (usage.has("cache_read_input_tokens")) {
+                    cacheReadTokens.set(usage.get("cache_read_input_tokens").asInt(0));
+                }
+            }
+            // Anthropic message_start 格式：{"message": {"usage": {"input_tokens": 10, "cache_read_input_tokens": 5}}}
+            JsonNode messageUsage = root.path("message").path("usage");
+            if (messageUsage.isObject()) {
+                if (messageUsage.has("input_tokens")) {
+                    promptTokens.set(messageUsage.get("input_tokens").asInt(0));
+                }
+                if (messageUsage.has("cache_read_input_tokens")) {
+                    cacheReadTokens.set(messageUsage.get("cache_read_input_tokens").asInt(0));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private ObjectNode parseJsonObject(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            throw DenApiException.badRequest("invalid_json", "请求体不能为空");
+        }
+        try {
+            JsonNode node = objectMapper.readTree(raw);
+            if (!(node instanceof ObjectNode obj)) {
+                throw DenApiException.badRequest("invalid_json", "请求体必须是 JSON 对象");
+            }
+            return obj;
+        } catch (DenApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw DenApiException.badRequest("invalid_json", "请求体 JSON 格式不正确");
+        }
+    }
+
+    private byte[] writeBytes(ObjectNode node) {
+        try {
+            return objectMapper.writeValueAsBytes(node);
+        } catch (Exception ex) {
+            throw DenApiException.badRequest("invalid_json", "请求体序列化失败");
+        }
+    }
+}

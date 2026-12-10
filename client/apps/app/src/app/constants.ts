@@ -146,7 +146,7 @@ export const MCP_QUICK_CONNECT: McpDirectoryInfo[] = [
       try {
         return `${getDenMcpUrl()}/agent`;
       } catch {
-        return "https://api.app.openworklabs.com/mcp/agent";
+        return "http://127.0.0.1:1024/mcp/agent";
       }
     },
     type: "remote",

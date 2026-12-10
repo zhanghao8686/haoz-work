@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.org.dao.DenOrganizationDao;
 import com.haoz.openwork.den.module.policy.dao.DenDesktopPolicyDao;
 import com.haoz.openwork.den.module.policy.domain.entity.DenDesktopPolicyEntity;
@@ -32,6 +33,7 @@ public class DenDesktopPolicyService {
 
     private final DenDesktopPolicyDao policyDao;
     private final DenOrganizationDao organizationDao;
+    private final DenAuditLogService auditLogService;
     private final ObjectMapper objectMapper;
 
     /**
@@ -61,6 +63,13 @@ public class DenDesktopPolicyService {
         entity.setPublishUserId(publishUserId);
         entity.setPublishedAt(LocalDateTime.now());
         policyDao.insert(entity);
+        auditLogService.record(
+                organizationId,
+                publishUserId,
+                "policy.publish",
+                "desktop_policy",
+                entity.getId(),
+                Map.of("version", entity.getVersion(), "sandboxOnly", sandboxOnly, "allowLocalProviderKeys", allowLocalProviderKeys));
         return entity;
     }
 

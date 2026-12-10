@@ -1,0 +1,21 @@
+# Haoz Work 单进程 Java 后端多阶段生产构建镜像
+FROM maven:3.9.9-eclipse-temurin-17 AS builder
+WORKDIR /build
+COPY backend/pom.xml backend/pom.xml
+COPY backend/sa-base/pom.xml backend/sa-base/pom.xml
+COPY backend/openwork-common/pom.xml backend/openwork-common/pom.xml
+COPY backend/openwork-gateway/pom.xml backend/openwork-gateway/pom.xml
+COPY backend/openwork-den/pom.xml backend/openwork-den/pom.xml
+COPY backend/sa-admin/pom.xml backend/sa-admin/pom.xml
+COPY backend /build/backend
+RUN mvn -f /build/backend/pom.xml -DskipTests -Pprod package
+
+FROM eclipse-temurin:17-jre-jammy
+WORKDIR /app
+RUN useradd -r -u 1001 -m haozwork
+COPY --from=builder /build/backend/sa-admin/target/sa-admin-*.jar /app/app.jar
+RUN mkdir -p /app/logs && chown -R haozwork:haozwork /app
+USER haozwork
+EXPOSE 1024
+ENV JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC"
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -DlocalPath=/app -jar /app/app.jar"]

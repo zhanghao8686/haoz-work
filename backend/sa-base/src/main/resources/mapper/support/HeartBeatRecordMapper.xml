@@ -22,13 +22,13 @@
         t_heart_beat_record
         <where>
             <if test="query.startDate != null ">
-                AND DATE_FORMAT(heart_beat_time, '%Y-%m-%d') &gt;= #{query.startDate}
+                AND TO_CHAR(heart_beat_time, 'YYYY-MM-DD') &gt;= #{query.startDate}
             </if>
             <if test="query.endDate != null ">
-                AND DATE_FORMAT(heart_beat_time, '%Y-%m-%d') &lt;= #{query.endDate}
+                AND TO_CHAR(heart_beat_time, 'YYYY-MM-DD') &lt;= #{query.endDate}
             </if>
             <if test="query.keywords != null and query.keywords != ''">
-                AND (INSTR(project_path,#{query.keywords}) or INSTR(server_ip,#{query.keywords}) or INSTR(process_no,#{query.keywords}))
+                AND (STRPOS(COALESCE(project_path, ''), #{query.keywords}) > 0 or STRPOS(COALESCE(server_ip, ''), #{query.keywords}) > 0 or STRPOS(COALESCE(process_no, ''), #{query.keywords}) > 0)
             </if>
         </where>
         order by heart_beat_time desc

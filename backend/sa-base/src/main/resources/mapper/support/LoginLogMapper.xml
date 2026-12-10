@@ -14,16 +14,16 @@
                 AND user_type = #{query.userType}
             </if>
             <if test="query.ip != null and query.ip != ''">
-                AND INSTR(login_ip,#{query.ip})
+                AND STRPOS(COALESCE(login_ip, ''), #{query.ip}) > 0
             </if>
             <if test="query.startDate != null and query.startDate != ''">
-                AND DATE_FORMAT(create_time, '%Y-%m-%d') &gt;= #{query.startDate}
+                AND TO_CHAR(create_time, 'YYYY-MM-DD') &gt;= #{query.startDate}
             </if>
             <if test="query.endDate != null and query.endDate != ''">
-                AND DATE_FORMAT(create_time, '%Y-%m-%d') &lt;= #{query.endDate}
+                AND TO_CHAR(create_time, 'YYYY-MM-DD') &lt;= #{query.endDate}
             </if>
             <if test="query.userName != null and query.userName != ''">
-                AND INSTR(user_name,#{query.userName})
+                AND STRPOS(COALESCE(user_name, ''), #{query.userName}) > 0
             </if>
         </where>
         order by create_time desc

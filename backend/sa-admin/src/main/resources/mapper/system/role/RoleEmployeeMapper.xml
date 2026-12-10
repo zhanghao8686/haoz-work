@@ -40,9 +40,9 @@
         <where>
             <if test="queryForm.keywords != null and queryForm.keywords!= ''">
                 AND (
-                INSTR(t_employee.actual_name,#{queryForm.keywords})
-                OR INSTR(t_employee.phone,#{queryForm.keywords})
-                OR INSTR(t_employee.login_name,#{queryForm.keywords})
+                STRPOS(COALESCE(t_employee.actual_name, ''), #{queryForm.keywords}) > 0
+                OR STRPOS(COALESCE(t_employee.phone, ''), #{queryForm.keywords}) > 0
+                OR STRPOS(COALESCE(t_employee.login_name, ''), #{queryForm.keywords}) > 0
                 )
             </if>
             <if test="queryForm.roleId != null">

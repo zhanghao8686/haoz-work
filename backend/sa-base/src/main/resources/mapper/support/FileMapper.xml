@@ -15,11 +15,11 @@
             </if>
             <!--文件名词-->
             <if test="queryForm.fileName != null and queryForm.fileName != ''">
-                AND INSTR(t_file.file_name,#{queryForm.fileName})
+                AND STRPOS(COALESCE(t_file.file_name, ''), #{queryForm.fileName}) > 0
             </if>
             <!--文件Key-->
             <if test="queryForm.fileKey != null and queryForm.fileKey != ''">
-                AND INSTR(t_file.file_key,#{queryForm.fileKey})
+                AND STRPOS(COALESCE(t_file.file_key, ''), #{queryForm.fileKey}) > 0
             </if>
             <!--文件类型-->
             <if test="queryForm.fileType != null">
@@ -27,14 +27,14 @@
             </if>
             <!--创建人-->
             <if test="queryForm.creatorName != null and queryForm.creatorName != ''">
-                AND INSTR(t_file.creator_name,#{queryForm.creatorName})
+                AND STRPOS(COALESCE(t_file.creator_name, ''), #{queryForm.creatorName}) > 0
             </if>
             <!--创建时间-->
             <if test="queryForm.createTimeBegin != null">
-                AND DATE_FORMAT(t_file.create_time, '%Y-%m-%d') &gt;= #{queryForm.createTimeBegin}
+                AND TO_CHAR(t_file.create_time, 'YYYY-MM-DD') &gt;= #{queryForm.createTimeBegin}
             </if>
             <if test="queryForm.createTimeEnd != null">
-                AND DATE_FORMAT(t_file.create_time, '%Y-%m-%d') &lt;= #{queryForm.createTimeEnd}
+                AND TO_CHAR(t_file.create_time, 'YYYY-MM-DD') &lt;= #{queryForm.createTimeEnd}
             </if>
         </where>
         <if test="queryForm.sortItemList == null or queryForm.sortItemList.size == 0">

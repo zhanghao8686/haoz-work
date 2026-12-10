@@ -39,7 +39,8 @@
         <fast-excel.version>1.2.0</fast-excel.version>
         <poi.version>5.4.1</poi.version>
         <awssdk-s3.version>2.42.6</awssdk-s3.version>
-        <mysql-connector-j.version>9.3.0</mysql-connector-j.version>
+        <postgresql.version>42.7.7</postgresql.version>
+        <flyway.version>11.7.2</flyway.version>
         <hutool.version>5.8.39</hutool.version>
         <velocity-engine-core.version>2.4.1</velocity-engine-core.version>
         <velocity-tools.version>3.1</velocity-tools.version>
@@ -84,9 +85,21 @@
             </dependency>
 
             <dependency>
-                <groupId>com.mysql</groupId>
-                <artifactId>mysql-connector-j</artifactId>
-                <version>${mysql-connector-j.version}</version>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${postgresql.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-core</artifactId>
+                <version>${flyway.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-database-postgresql</artifactId>
+                <version>${flyway.version}</version>
             </dependency>
 
             <dependency>

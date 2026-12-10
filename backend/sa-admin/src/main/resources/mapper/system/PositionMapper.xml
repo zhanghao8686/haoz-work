@@ -11,7 +11,7 @@
             deleted_flag = #{queryForm.deletedFlag}
             <!--关键字查询-->
             <if test="queryForm.keywords != null and queryForm.keywords != ''">
-                AND INSTR(t_position.position_name,#{queryForm.keywords})
+                AND STRPOS(COALESCE(t_position.position_name, ''), #{queryForm.keywords}) > 0
             </if>
         </where>
     </select>

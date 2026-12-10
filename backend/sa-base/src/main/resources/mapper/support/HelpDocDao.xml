@@ -22,17 +22,15 @@
                 AND t_help_doc.help_doc_catalog_id = #{query.helpDocCatalogId}
             </if>
             <if test="query.keywords != null and query.keywords !=''">
-                AND ( INSTR(t_help_doc.title,#{query.keywords})
-                OR INSTR(t_help_doc.author,#{query.keywords})
+                AND ( STRPOS(COALESCE(t_help_doc.title, ''), #{query.keywords}) > 0
+                OR STRPOS(COALESCE(t_help_doc.author, ''), #{query.keywords}) > 0
                 )
             </if>
             <if test="query.createTimeBegin != null">
-                AND DATE_FORMAT(t_help_doc.create_time, '%Y-%m-%d') &gt;= DATE_FORMAT(#{query.createTimeBegin},
-                '%Y-%m-%d')
+                AND TO_CHAR(t_help_doc.create_time, 'YYYY-MM-DD') &gt;= TO_CHAR(#{query.createTimeBegin}, 'YYYY-MM-DD')
             </if>
             <if test="query.createTimeEnd != null">
-                AND DATE_FORMAT(t_help_doc.create_time, '%Y-%m-%d') &lt;= DATE_FORMAT(#{query.createTimeEnd},
-                '%Y-%m-%d')
+                AND TO_CHAR(t_help_doc.create_time, 'YYYY-MM-DD') &lt;= TO_CHAR(#{query.createTimeEnd}, 'YYYY-MM-DD')
             </if>
         </where>
         <if test="query.sortItemList == null or query.sortItemList.size == 0">
@@ -113,11 +111,11 @@
         help_doc_id = #{queryForm.helpDocId}
         <if test="queryForm.keywords != null and queryForm.keywords !=''">
             AND (
-            INSTR(user_name,#{queryForm.keywords})
-            OR INSTR(first_ip,#{queryForm.keywords})
-            OR INSTR(first_user_agent,#{queryForm.keywords})
-            OR INSTR(last_ip,#{queryForm.keywords})
-            OR INSTR(last_user_agent,#{queryForm.keywords})
+            STRPOS(COALESCE(user_name, ''), #{queryForm.keywords}) > 0
+            OR STRPOS(COALESCE(first_ip, ''), #{queryForm.keywords}) > 0
+            OR STRPOS(COALESCE(first_user_agent, ''), #{queryForm.keywords}) > 0
+            OR STRPOS(COALESCE(last_ip, ''), #{queryForm.keywords}) > 0
+            OR STRPOS(COALESCE(last_user_agent, ''), #{queryForm.keywords}) > 0
             )
         </if>
         <if test="queryForm.userId != null ">

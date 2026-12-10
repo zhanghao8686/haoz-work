@@ -7,7 +7,7 @@
         FROM t_config
         <where>
             <if test="query.configKey != null and query.configKey != ''">
-                AND INSTR(config_key,#{query.configKey})
+                AND STRPOS(COALESCE(config_key, ''), #{query.configKey}) > 0
             </if>
         </where>
     </select>

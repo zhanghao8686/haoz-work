@@ -26,7 +26,7 @@
         left join t_code_generator_config on `tables`.table_name = t_code_generator_config.table_name
         where `tables`.table_schema = (select database())
         <if test="queryForm.tableNameKeywords != null and queryForm.tableNameKeywords != ''">
-            AND INSTR(`tables`.table_name,#{queryForm.tableNameKeywords})
+            AND STRPOS(COALESCE(`tables`.table_name, ''), #{queryForm.tableNameKeywords}) > 0
         </if>
     </select>
 </mapper>

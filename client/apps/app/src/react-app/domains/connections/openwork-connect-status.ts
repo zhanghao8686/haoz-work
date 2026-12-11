@@ -53,12 +53,12 @@ export function resolveOpenWorkConnectStateSummary(
 
 export type OpenWorkConnectStatus = {
   state: "checking" | "ready" | "needs_attention";
-  label: "Checking" | "Ready" | "Needs attention";
+  label: string;
   description: string;
 };
 
 export function openWorkConnectAttentionTitle(description: string): string {
-  return `One possible issue: ${description}`;
+  return `发现异常：${description}`;
 }
 
 export function resolveOpenWorkConnectStatus(
@@ -70,33 +70,33 @@ export function resolveOpenWorkConnectStatus(
   if (!maintenance || maintenance.status === "idle") {
     return {
       state: "ready",
-      label: "Ready",
-      description: "Signed in to OpenWork Cloud. Connected service tools will be checked when a workspace is active.",
+      label: "已就绪",
+      description: "已登录企业云端控制面，激活工作区后将自动检查已连接的受管服务工具。",
     };
   }
 
   if (maintenance.status === "ready") {
     return {
       state: "ready",
-      label: "Ready",
-      description: "Connected service tools are available.",
+      label: "已就绪",
+      description: "已连接的受管服务工具可用。",
     };
   }
 
   if (maintenance.status === "failed" || maintenance.status === "skipped") {
     return {
       state: "needs_attention",
-      label: "Needs attention",
+      label: "需要关注",
       description: maintenance.issue?.message
-        ?? "OpenWork Connect could not verify connected service tools. Run diagnostics for details.",
+        ?? "无法验证已连接的受管服务工具，请运行诊断查看详情。",
     };
   }
 
   return {
     state: "checking",
-    label: "Checking",
+    label: "检查中",
     description: maintenance.status === "retrying"
-      ? `Restoring connected service tools (${maintenance.attempt}/${maintenance.maxAttempts}).`
-      : "Checking connected service tools in the background.",
+      ? `正在恢复受管服务工具连接（${maintenance.attempt}/${maintenance.maxAttempts}）。`
+      : "正在后台检查已连接的受管服务工具。",
   };
 }

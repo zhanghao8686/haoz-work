@@ -11,30 +11,30 @@ import { LayoutSection, LayoutSectionHeader, LayoutSectionTitle } from "../setti
 
 export const sessionAccessQueryKey = ["desktop", "remote-session-access"] as const;
 const SESSION_ACCESS_REFRESH_MS = 5_000;
-const HEADING = "What other devices can do on this computer";
-const NOT_CONNECTED = "Available once this computer is connected to your organization.";
+const HEADING = "其他设备可以在这台计算机上做什么";
+const NOT_CONNECTED = "此计算机连接到您的组织后即可使用。";
 
 const CHOICES: ReadonlyArray<{ mode: RemoteSessionAccessMode; title: string; description: string }> = [
-  { mode: "off", title: "Nothing", description: "Your other devices, Workbot and agents can't start or reach anything on this computer." },
-  { mode: "created", title: "Start tasks here", description: "Your other devices, Workbot and agents working for you can start tasks here and follow, continue and answer the ones they started." },
-  { mode: "all", title: "Also open sessions I started here", description: "They can also open sessions you started on this computer, continue them, stop them and answer their questions and permission requests." },
+  { mode: "off", title: "不允许任何操作", description: "您的其他设备、Workbot 和智能体无法在此计算机上启动或访问任何内容。" },
+  { mode: "created", title: "在此启动任务", description: "为您服务的其他设备、Workbot 和智能体可以在此启动任务，并跟进、继续和回复由它们启动的任务。" },
+  { mode: "all", title: "同时可打开我在此启动的会话", description: "它们还可以打开您在此计算机上启动的会话，继续、停止这些会话，并回复其中的问题和权限请求。" },
 ];
 
 export function lockedReason(mode: RemoteSessionAccessMode, state: RemoteSessionAccessState): string | null {
   if (!state.connected) return NOT_CONNECTED;
   if (mode === "off") return null;
-  if (state.ceiling === "off") return "Your organization has turned this off.";
+  if (state.ceiling === "off") return "您的组织已关闭此功能。";
   if (mode === "created") return null;
-  if (!state.supported) return "Sign in again or update OpenWork to use this.";
+  if (!state.supported) return "请重新登录或更新 OpenWork 以使用此功能。";
   if (state.ceiling === null) return NOT_CONNECTED;
-  if (state.ceiling === "created") return "Your organization only allows tasks started remotely.";
+  if (state.ceiling === "created") return "您的组织仅允许远程启动的任务。";
   return null;
 }
 
 function unchosenNote(state: RemoteSessionAccessState): string | null {
   if (!state.connected || state.mode !== null) return null;
-  if (state.optIn) return "You haven't allowed this computer yet, so nothing reaches it.";
-  return state.effective === "created" ? "You haven't chosen. Tasks started from your other devices are allowed, as before." : null;
+  if (state.optIn) return "您尚未授权这台计算机，因此目前无法从外部访问。";
+  return state.effective === "created" ? "您尚未做出选择。此前已默认允许来自您其他设备的任务。" : null;
 }
 
 function describeChoices(state: RemoteSessionAccessState) {
@@ -42,7 +42,7 @@ function describeChoices(state: RemoteSessionAccessState) {
   return CHOICES.map(choice => {
     const reason = lockedReason(choice.mode, state);
     const stored = state.mode === choice.mode;
-    const note = reason === null ? null : stored ? `Not in effect. ${reason}` : reason === written ? null : reason;
+    const note = reason === null ? null : stored ? `未生效。${reason}` : reason === written ? null : reason;
     if (note !== null) written = reason;
     return { ...choice, locked: reason !== null, note };
   });
@@ -79,8 +79,8 @@ function SessionAccessChoices({ read, write }: {
   }
   return <LayoutSection>
     <LayoutSectionHeader><LayoutSectionTitle>{HEADING}</LayoutSectionTitle></LayoutSectionHeader>
-    {query.isPending ? <div aria-label="Checking this computer's choice" className="h-12 animate-pulse rounded bg-muted motion-reduce:animate-none" /> : null}
-    {query.isError && !state ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><span>Couldn't read this computer's choice.</span><Button size="sm" variant="outline" onClick={() => void query.refetch()}>Try again</Button></div> : null}
+    {query.isPending ? <div aria-label="正在检查此计算机的设置" className="h-12 animate-pulse rounded bg-muted motion-reduce:animate-none" /> : null}
+    {query.isError && !state ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><span>无法读取此计算机的设置。</span><Button size="sm" variant="outline" onClick={() => void query.refetch()}>重试</Button></div> : null}
     {state ? <RadioGroup aria-label={HEADING} value={shown ?? ""} onValueChange={next => { if (next === "all") setConfirming(true); else if (next === "off" || next === "created") void choose(next); }}>
       {describeChoices(state).map(choice => <FieldLabel key={choice.mode} htmlFor={`session-access-${choice.mode}`}><Field orientation="horizontal">
         <RadioGroupItem
@@ -97,13 +97,13 @@ function SessionAccessChoices({ read, write }: {
       </Field></FieldLabel>)}
     </RadioGroup> : null}
     {note ? <p role="status" data-testid="session-access-unchosen" className="text-sm text-muted-foreground">{note}</p> : null}
-    {failed ? <p role="alert" className="text-sm text-destructive">Couldn't change this. Try again.</p> : null}
+    {failed ? <p role="alert" className="text-sm text-destructive">无法更改此设置，请重试。</p> : null}
     <ConfirmModal
       open={confirming}
-      title="Let other devices reach all sessions?"
-      message="Your other devices, Workbot and agents working for you will be able to open any session on this computer, continue it, stop it and answer its questions and permission requests. You can turn this off here at any time."
-      confirmLabel="Allow all sessions"
-      cancelLabel="Cancel"
+      title="允许其他设备访问所有会话吗？"
+      message="为您服务的其他设备、Workbot 和智能体将能够打开此计算机上的任何会话，继续或停止任务，并回复其中的问题和权限请求。您可以随时在此关闭该选项。"
+      confirmLabel="允许所有会话"
+      cancelLabel="取消"
       onConfirm={() => void choose("all")}
       onCancel={() => setConfirming(false)}
     />

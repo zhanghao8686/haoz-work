@@ -14,14 +14,14 @@ export type RemoteAccessAskLevel = Exclude<RemoteSessionAccessMode, "off">;
 export type RemoteAccessAskOption = { mode: RemoteAccessAskLevel; label: string; description: string; locked: string | null };
 
 const LEVELS: ReadonlyArray<Omit<RemoteAccessAskOption, "locked">> = [
-  { mode: "all", label: "Allow all tasks", description: "Start tasks here and open, continue, stop and answer any session on this computer, including ones you started." },
-  { mode: "created", label: "Allow starting tasks", description: "Start tasks here and follow, continue and answer only the ones they start." },
+  { mode: "all", label: "允许所有任务", description: "在此启动任务，并打开、继续、停止和回复此计算机上的任何会话（包括您自己启动的会话）。" },
+  { mode: "created", label: "允许启动任务", description: "在此启动任务，并仅可跟进、继续和回复由它们自己启动的任务。" },
 ];
 
 const SAVED: Record<RemoteSessionAccessMode, string> = {
-  all: "All tasks allowed on this computer",
-  created: "Starting tasks allowed on this computer",
-  off: "This computer stays off for other devices",
+  all: "已允许在此计算机上执行所有任务",
+  created: "已允许在此计算机上启动任务",
+  off: "此计算机将继续对其他设备保持关闭",
 };
 
 const ASK_REFRESH_MS = 60_000;
@@ -60,9 +60,9 @@ export function RemoteAccessAskCard({ read, write }: {
     setSaving(true);
     try {
       client.setQueryData(sessionAccessQueryKey, await write(mode));
-      toast.success(`${SAVED[mode]}. Change it in Settings › Devices.`);
+      toast.success(`${SAVED[mode]}。可在“设置 › 设备”中更改。`);
     } catch {
-      toast.error("Couldn't save this choice. Try again.");
+      toast.error("无法保存此选择，请重试。");
     }
     setSaving(false);
   }
@@ -72,13 +72,13 @@ export function RemoteAccessAskCard({ read, write }: {
       <ComposerNoticeCard
         testId="remote-access-ask"
         icon={<Laptop />}
-        title="Let Workbot and your other devices work on this computer?"
+        title="允许 Workbot 和您的其他设备在此计算机上工作吗？"
         actions={<>
-          <Button size="sm" variant="ghost" disabled={saving} onClick={() => void choose("off")}>Keep it off</Button>
+          <Button size="sm" variant="ghost" disabled={saving} onClick={() => void choose("off")}>保持关闭</Button>
           <div className="flex items-center rounded-xl shadow-xs/5">
             <Button size="sm" className="rounded-e-none border-e-0 pe-1.5 shadow-none before:rounded-e-none" disabled={saving} data-testid="remote-access-ask-allow" onClick={() => void choose(level.mode)}>{level.label}</Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button size="sm" className="rounded-s-none border-s-0 pe-2.5 ps-1 shadow-none before:rounded-s-none" disabled={saving} aria-label="Choose what to allow" />}>
+              <DropdownMenuTrigger render={<Button size="sm" className="rounded-s-none border-s-0 pe-2.5 ps-1 shadow-none before:rounded-s-none" disabled={saving} aria-label="选择允许的权限" />}>
                 <Triangle aria-hidden="true" fill="currentColor" strokeWidth={0} className="size-1.5 rotate-180 opacity-55" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-80">

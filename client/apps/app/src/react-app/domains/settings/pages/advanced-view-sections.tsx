@@ -339,7 +339,7 @@ interface AdvancedRuntimeConfigSourcesSectionProps {
 }
 
 function formatKeys(keys: string[]) {
-  return keys.length ? keys.join(", ") : "none";
+  return keys.length ? keys.join(", ") : "无";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -375,29 +375,29 @@ function RuntimeConfigSummary(props: { config: Record<string, unknown> }) {
   const mcps = countRecord(config.mcp);
   const permissions = countRecord(config.permission);
   const disabledProviders = countArray(config.disabled_providers);
-  const defaultAgent = typeof config.default_agent === "string" ? config.default_agent : "not set";
+  const defaultAgent = typeof config.default_agent === "string" ? config.default_agent : "未设置";
 
   return (
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       <div className="rounded-lg border border-gray-6 bg-gray-2/60 p-2">
-        <div className="text-[10px] uppercase tracking-wide text-gray-8">Default agent</div>
+        <div className="text-[10px] uppercase tracking-wide text-gray-8">默认智能体</div>
         <div className="mt-1 truncate font-mono text-[11px] text-gray-12" title={defaultAgent}>{defaultAgent}</div>
       </div>
       <div className="rounded-lg border border-gray-6 bg-gray-2/60 p-2">
-        <div className="text-[10px] uppercase tracking-wide text-gray-8">Providers / models</div>
-        <div className="mt-1 font-mono text-[11px] text-gray-12">{providers} providers, {models} models</div>
+        <div className="text-[10px] uppercase tracking-wide text-gray-8">服务商 / 模型</div>
+        <div className="mt-1 font-mono text-[11px] text-gray-12">{providers} 个服务商，{models} 个模型</div>
       </div>
       <div className="rounded-lg border border-gray-6 bg-gray-2/60 p-2">
-        <div className="text-[10px] uppercase tracking-wide text-gray-8">Agents / plugins</div>
-        <div className="mt-1 font-mono text-[11px] text-gray-12">{agents} agents, {plugins} plugins</div>
+        <div className="text-[10px] uppercase tracking-wide text-gray-8">智能体 / 插件</div>
+        <div className="mt-1 font-mono text-[11px] text-gray-12">{agents} 个智能体，{plugins} 个插件</div>
       </div>
       <div className="rounded-lg border border-gray-6 bg-gray-2/60 p-2">
-        <div className="text-[10px] uppercase tracking-wide text-gray-8">MCP / permissions</div>
-        <div className="mt-1 font-mono text-[11px] text-gray-12">{mcps} MCPs, {permissions} permission keys</div>
+        <div className="text-[10px] uppercase tracking-wide text-gray-8">MCP / 权限</div>
+        <div className="mt-1 font-mono text-[11px] text-gray-12">{mcps} 个 MCP，{permissions} 个权限项</div>
       </div>
       {disabledProviders ? (
         <div className="rounded-lg border border-gray-6 bg-gray-2/60 p-2 sm:col-span-2 lg:col-span-4">
-          <div className="text-[10px] uppercase tracking-wide text-gray-8">Disabled providers</div>
+          <div className="text-[10px] uppercase tracking-wide text-gray-8">已禁用的服务商</div>
           <div className="mt-1 font-mono text-[11px] text-gray-12">{disabledProviders}</div>
         </div>
       ) : null}
@@ -420,12 +420,12 @@ function RuntimeConfigSourceBlock(props: {
         <div className="font-medium text-gray-12">{props.title}</div>
         <div className="text-[11px] text-gray-9">{props.description}</div>
         {props.path ? <div className="mt-1 break-all font-mono text-[11px] text-gray-8">{props.path}</div> : null}
-        {props.exists !== undefined ? <div className="text-[11px] text-gray-9">{props.exists ? "Found" : "Not found"}</div> : null}
-        <div className="text-[11px] text-gray-9">Keys: {formatKeys(props.keys)}</div>
+        {props.exists !== undefined ? <div className="text-[11px] text-gray-9">{props.exists ? "已找到" : "未找到"}</div> : null}
+        <div className="text-[11px] text-gray-9">配置键：{formatKeys(props.keys)}</div>
       </div>
       <RuntimeConfigSummary config={safeConfig} />
       <details className="rounded-lg bg-gray-3 p-2">
-        <summary className="cursor-pointer text-[11px] font-medium text-gray-11">Show raw JSON</summary>
+        <summary className="cursor-pointer text-[11px] font-medium text-gray-11">显示原始 JSON</summary>
         <pre className="mt-2 max-h-56 overflow-auto font-mono text-[11px] text-gray-11">
           {JSON.stringify(safeConfig, null, 2)}
         </pre>
@@ -442,17 +442,17 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
   return (
     <LayoutSection id="advanced-config-sources">
       <LayoutSectionHeader>
-        <LayoutSectionTitle>OpenCode config sources</LayoutSectionTitle>
+        <LayoutSectionTitle>OpenCode 配置来源</LayoutSectionTitle>
         <LayoutSectionDescription>
-          Inspect what OpenWork controls at runtime versus what belongs to your workspace config. This works through the OpenWork server and does not require the OpenCode engine to be healthy.
+          查看 OpenWork 在运行时控制的配置与工作区自身配置的差异。此功能通过 OpenWork 服务器运行，无需 OpenCode 引擎处于正常状态。
         </LayoutSectionDescription>
       </LayoutSectionHeader>
 
       <LayoutSectionItem>
         <LayoutSectionItemHeader>
-          <LayoutSectionItemTitle>Config source snapshot</LayoutSectionItemTitle>
+          <LayoutSectionItemTitle>配置来源快照</LayoutSectionItemTitle>
           <LayoutSectionItemDescription>
-            Shows the OpenWork runtime database, the injected runtime config, and the workspace-owned OpenCode config files.
+            显示 OpenWork 运行时数据库、注入的运行时配置以及工作区所属的 OpenCode 配置文件。
           </LayoutSectionItemDescription>
           <LayoutSectionItemHeaderActions>
             <Button
@@ -463,7 +463,7 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
               disabled={props.busy || props.configStatusBusy || !props.canInspect}
             >
               <RefreshCcw size={14} className={props.configStatusBusy ? "animate-spin" : ""} />
-              Refresh
+              刷新
             </Button>
           </LayoutSectionItemHeaderActions>
         </LayoutSectionItemHeader>
@@ -471,13 +471,13 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
         {props.configStatus ? (
           <div className="space-y-3 rounded-xl border border-gray-6 bg-gray-1/60 p-3 text-xs text-gray-10">
             <div className="space-y-2 rounded-xl border border-blue-6/50 bg-blue-2/40 p-3">
-              <div className="font-medium text-gray-12">Desired OpenWork runtime config</div>
+              <div className="font-medium text-gray-12">目标 OpenWork 运行时配置</div>
               <div className="text-[11px] text-gray-9">
-                This is the OpenWork-built config object requested for the runtime database and injected safely by the server. Sensitive headers are redacted here.
+                这是由 OpenWork 构建并请求写入运行时数据库的配置对象，由服务器安全注入。敏感请求头已在此脱敏处理。
               </div>
               <RuntimeConfigSummary config={effectiveRuntimeConfig ?? {}} />
               <details className="rounded-lg bg-gray-3 p-2">
-                <summary className="cursor-pointer text-[11px] font-medium text-gray-11">Show desired JSON</summary>
+                <summary className="cursor-pointer text-[11px] font-medium text-gray-11">显示目标 JSON</summary>
                 <pre className="mt-2 max-h-72 overflow-auto font-mono text-[11px] text-gray-11">
                   {JSON.stringify(effectiveRuntimeConfig, null, 2)}
                 </pre>
@@ -486,53 +486,53 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
             {props.configStatus.sources ? (
               <div className="space-y-3">
                 <div>
-                  <div className="font-medium text-gray-12">OpenCode source breakdown</div>
+                  <div className="font-medium text-gray-12">OpenCode 配置来源明细</div>
                   <div className="text-[11px] text-gray-9">
-                    OpenCode also reads its own project and global config files. OpenWork injects the runtime config separately; for OpenWork-managed keys, the injected config is the source to inspect.
+                    OpenCode 还会读取自身的项目和全局配置文件。OpenWork 会单独注入运行时配置；对于由 OpenWork 管理的配置项，请以注入的配置为准。
                   </div>
                 </div>
                 <RuntimeConfigSourceBlock
-                  title="Project opencode config"
-                  description="Workspace-level OpenCode config owned by the user/project."
+                  title="项目级 OpenCode 配置"
+                  description="由用户或项目持有的工作区级 OpenCode 配置。"
                   path={props.configStatus.sources.projectOpencode.path}
                   exists={props.configStatus.sources.projectOpencode.exists}
                   keys={props.configStatus.sources.projectOpencode.keys}
                   config={props.configStatus.sources.projectOpencode.config}
                 />
                 <RuntimeConfigSourceBlock
-                  title="Global opencode config"
-                  description="User-level OpenCode config under ~/.config/opencode."
+                  title="全局 OpenCode 配置"
+                  description="位于 ~/.config/opencode 下的用户级 OpenCode 配置。"
                   path={props.configStatus.sources.globalOpencode.path}
                   exists={props.configStatus.sources.globalOpencode.exists}
                   keys={props.configStatus.sources.globalOpencode.keys}
                   config={props.configStatus.sources.globalOpencode.config}
                 />
                 <RuntimeConfigSourceBlock
-                  title="OpenWork runtime DB"
-                  description="OpenWork-managed runtime values stored outside workspace files."
+                  title="OpenWork 运行时数据库"
+                  description="存储在工作区文件之外的 OpenWork 托管运行时配置。"
                   keys={props.configStatus.sources.runtimeDatabase.keys}
                   config={props.configStatus.sources.runtimeDatabase.config}
                 />
                 <RuntimeConfigSourceBlock
-                  title="OpenWork injected config"
-                  description="The object OpenWork injects into OpenCode at runtime."
+                  title="OpenWork 注入配置"
+                  description="OpenWork 在运行时注入到 OpenCode 中的配置对象。"
                   keys={props.configStatus.sources.injected.keys}
                   config={props.configStatus.sources.injected.config}
                 />
               </div>
             ) : null}
             <div>
-              <div className="font-medium text-gray-12">Runtime database</div>
-              <div>Stored keys: {formatKeys(props.configStatus.runtimeKeys)}</div>
+              <div className="font-medium text-gray-12">运行时数据库</div>
+              <div>已存储的配置键：{formatKeys(props.configStatus.runtimeKeys)}</div>
             </div>
             <div>
-              <div className="font-medium text-gray-12">User opencode.jsonc</div>
+              <div className="font-medium text-gray-12">用户 opencode.jsonc</div>
               <div className="break-all">{props.configStatus.userOpencode.path}</div>
-              <div>{props.configStatus.userOpencode.exists ? "Found" : "Not found"}</div>
-              <div>User-owned keys: {formatKeys(props.configStatus.userOpencode.keys)}</div>
+              <div>{props.configStatus.userOpencode.exists ? "已找到" : "未找到"}</div>
+              <div>用户持有的配置键：{formatKeys(props.configStatus.userOpencode.keys)}</div>
             </div>
             <div>
-              <div className="font-medium text-gray-12">Runtime DB JSON</div>
+              <div className="font-medium text-gray-12">运行时数据库 JSON</div>
               <pre className="mt-1 max-h-48 overflow-auto rounded-lg bg-gray-3 p-2 font-mono text-[11px] text-gray-11">
                 {JSON.stringify(runtimeConfig, null, 2)}
               </pre>
@@ -550,19 +550,19 @@ export function AdvancedWorkspaceRunModeSection() {
   return (
     <LayoutSection id="advanced-workspace-run-mode">
       <LayoutSectionHeader>
-        <LayoutSectionTitle>Workspace run mode</LayoutSectionTitle>
-        <LayoutSectionDescription>Experimental approval controls in the composer.</LayoutSectionDescription>
+        <LayoutSectionTitle>工作区运行模式</LayoutSectionTitle>
+        <LayoutSectionDescription>输入框中的实验性审批控制。</LayoutSectionDescription>
       </LayoutSectionHeader>
       <LayoutSectionItem>
         <LayoutSectionItemHeader>
-          <LayoutSectionItemTitle>Show workspace run mode</LayoutSectionItemTitle>
+          <LayoutSectionItemTitle>显示工作区运行模式</LayoutSectionItemTitle>
           <LayoutSectionItemDescription>
-            Choose when OpenWork asks before acting, using the icon beside attachments. Off by default. Available with the standard desktop engine.
+            通过附件旁的图标选择 OpenWork 在执行操作前何时询问。默认关闭，适用于标准桌面引擎。
           </LayoutSectionItemDescription>
           <LayoutSectionItemHeaderActions>
             <Switch
               data-testid="workspace-run-mode-flag"
-              aria-label="Show workspace run mode"
+              aria-label="显示工作区运行模式"
               checked={workspaceRunModeEnabled}
               disabled={restricted || !isDesktopRuntime()}
               onCheckedChange={toggleWorkspaceRunMode}
@@ -570,7 +570,7 @@ export function AdvancedWorkspaceRunModeSection() {
           </LayoutSectionItemHeaderActions>
         </LayoutSectionItemHeader>
         <LayoutSectionItemFootnote>
-          This switch only shows or hides the control. Hiding it does not reset workspace permissions; choose Workspace defaults in the menu first if you want to remove the override.
+          此开关仅控制该选项的显示或隐藏。隐藏不会重置工作区权限；如需移除覆盖设置，请先在菜单中选择“工作区默认设置”。
         </LayoutSectionItemFootnote>
       </LayoutSectionItem>
     </LayoutSection>
@@ -584,24 +584,24 @@ export function AdvancedEngineV2PreviewSection(props: { client: OpenworkServerCl
   const engineNote = engine.blockedReason ?? engine.v1Locked;
   return (
     <LayoutSection id="advanced-experimental-engine">
-      <LayoutSectionHeader><LayoutSectionTitle>OpenCode engine</LayoutSectionTitle></LayoutSectionHeader>
+      <LayoutSectionHeader><LayoutSectionTitle>OpenCode 引擎</LayoutSectionTitle></LayoutSectionHeader>
       <LayoutSectionItem>
         <LayoutSectionItemHeader>
-          <LayoutSectionItemTitle>Chat engine</LayoutSectionItemTitle>
+          <LayoutSectionItemTitle>对话引擎</LayoutSectionItemTitle>
           <LayoutSectionItemHeaderActions>
-            <ToggleGroup aria-label="Chat engine" value={[engine.selected]} variant="outline" disabled={engine.disabled}
+            <ToggleGroup aria-label="对话引擎" value={[engine.selected]} variant="outline" disabled={engine.disabled}
               onValueChange={(value) => { if (value[0] === "v1" || value[0] === "v2") engine.select(value[0]); }}>
               <ToggleGroupItem value="v1" data-engine="v1" disabled={Boolean(engine.v1Locked)}>OpenCode v1</ToggleGroupItem>
-              <ToggleGroupItem value="v2" data-engine="v2">OpenCode v2 (preview)</ToggleGroupItem>
+              <ToggleGroupItem value="v2" data-engine="v2">OpenCode v2（预览版）</ToggleGroupItem>
             </ToggleGroup>
           </LayoutSectionItemHeaderActions>
         </LayoutSectionItemHeader>
         {engineNote ? <p className="text-xs text-muted-foreground">{engineNote}</p> : null}
-        {engine.status?.enabled && !engine.status.running && !engine.status.lastError ? <p role="status" className="text-xs text-muted-foreground">OpenCode v2 is starting…</p> : null}
+        {engine.status?.enabled && !engine.status.running && !engine.status.lastError ? <p role="status" className="text-xs text-muted-foreground">正在启动 OpenCode v2…</p> : null}
         {engine.error || runtimeError ? <p role="alert" className="text-xs text-destructive">{engine.error ?? runtimeError}</p> : null}
       </LayoutSectionItem>
-      <details className="text-xs text-muted-foreground"><summary>Engine details</summary>
-        {engine.status?.running ? <p>OpenCode {engine.status.version} · {engine.status.mirroredProviderIds.length} providers · {engine.status.catalogModelIds.length} models</p> : null}
+      <details className="text-xs text-muted-foreground"><summary>引擎详情</summary>
+        {engine.status?.running ? <p>OpenCode {engine.status.version} · {engine.status.mirroredProviderIds.length} 个服务商 · {engine.status.catalogModelIds.length} 个模型</p> : null}
       </details>
     </LayoutSection>
   );
@@ -720,13 +720,13 @@ function ComputerUseRecordingItem() {
   return (
     <LayoutSectionItem>
       <LayoutSectionItemHeader>
-        <LayoutSectionItemTitle>Show computer use in screen recordings</LayoutSectionItemTitle>
+        <LayoutSectionItemTitle>在屏幕录制中显示桌面操作</LayoutSectionItemTitle>
         <LayoutSectionItemDescription>
-          The agent's cursor, frame and controls appear in screen recordings and screen sharing, for demos. Starts with the next app the agent uses and turns off when OpenWork quits. The agent's own screenshots never include them.
+          在屏幕录制和屏幕共享中显示智能体的光标、边框和控件，适用于演示场景。从智能体使用的下一个应用开始生效，并在 OpenWork 退出时关闭。智能体自身的截图绝不会包含这些元素。
         </LayoutSectionItemDescription>
         <LayoutSectionItemHeaderActions>
           <Switch
-            aria-label="Show computer use in screen recordings"
+            aria-label="在屏幕录制中显示桌面操作"
             data-testid="settings-computer-recordable-overlay"
             checked={enabled === true}
             disabled={enabled === null}

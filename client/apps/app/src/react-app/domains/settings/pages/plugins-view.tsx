@@ -208,7 +208,7 @@ export function PluginsView(props: PluginsViewProps) {
                           ) : null}
                           {step.url ? (
                             <div className="text-xs text-gray-10">
-                              Open:{" "}
+                              打开：
                               <span className="font-mono text-gray-11">
                                 {step.url}
                               </span>
@@ -216,7 +216,7 @@ export function PluginsView(props: PluginsViewProps) {
                           ) : null}
                           {step.path ? (
                             <div className="text-xs text-gray-10">
-                              Path:{" "}
+                              路径：
                               <span className="font-mono text-gray-11">
                                 {step.path}
                               </span>
@@ -251,8 +251,8 @@ export function PluginsView(props: PluginsViewProps) {
                   {!plugin.removable ? (
                     <div className="mt-1 text-xs text-gray-10">
                       {plugin.source === "dir.global"
-                        ? "Discovered from a global plugin folder."
-                        : "Discovered from the workspace plugin folder."}
+                        ? "从全局插件文件夹中发现。"
+                        : "从工作区插件文件夹中发现。"}
                     </div>
                   ) : null}
                 </div>

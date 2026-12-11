@@ -28,21 +28,21 @@ type Busy = "choose" | "reset" | ComputerPermission | null;
 type SummaryState = ComputerStatus["readiness"] | "checking" | "off";
 
 const PERMISSIONS: Array<{ id: ComputerPermission; title: string; purpose: string }> = [
-  { id: "accessibility", title: "Accessibility", purpose: "Use app controls, the mouse and the keyboard in Mac apps." },
-  { id: "screenRecording", title: "Screen Recording", purpose: "See app windows. macOS may call it Screen & System Audio Recording." },
+  { id: "accessibility", title: "辅助功能", purpose: "在 Mac 应用中操作应用控件、鼠标和键盘。" },
+  { id: "screenRecording", title: "屏幕录制", purpose: "查看应用窗口。macOS 中可能显示为“录屏与系统录音”。" },
 ];
 const STUCK_AFTER_MS = 15_000;
 
 const SUMMARY: Record<SummaryState, { icon: LucideIcon; label: string; tile: string }> = {
-  ready: { icon: MonitorCheck, label: "Ready", tile: "bg-green-3 text-green-11" },
-  "setup-required": { icon: MonitorCog, label: "Setup needed", tile: "bg-amber-3 text-amber-11" },
-  unsupported: { icon: MonitorOff, label: "Not supported", tile: "bg-muted text-muted-foreground" },
-  unavailable: { icon: MonitorX, label: "Unavailable", tile: "bg-muted text-muted-foreground" },
-  checking: { icon: Monitor, label: "Checking", tile: "bg-muted text-muted-foreground" },
-  off: { icon: Lock, label: "Not turned on", tile: "bg-muted text-muted-foreground" },
+  ready: { icon: MonitorCheck, label: "就绪", tile: "bg-green-3 text-green-11" },
+  "setup-required": { icon: MonitorCog, label: "需要设置", tile: "bg-amber-3 text-amber-11" },
+  unsupported: { icon: MonitorOff, label: "不支持", tile: "bg-muted text-muted-foreground" },
+  unavailable: { icon: MonitorX, label: "不可用", tile: "bg-muted text-muted-foreground" },
+  checking: { icon: Monitor, label: "正在检查", tile: "bg-muted text-muted-foreground" },
+  off: { icon: Lock, label: "未开启", tile: "bg-muted text-muted-foreground" },
 };
 
-const SEEN = "The agent sees the app window it is using, and its content goes to your AI model provider.";
+const SEEN = "智能体可以看到其正在使用的应用窗口，相关内容会发送至您的 AI 模型提供商。";
 
 const message = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 
@@ -129,13 +129,13 @@ export function ComputerUseSettings({ enabled }: { enabled: boolean }) {
   if (!enabled) {
     return (
       <LayoutStack>
-        <Summary state="off" detail="Computer use isn't turned on in this app." />
+        <Summary state="off" detail="此应用中未开启计算机操作功能。" />
       </LayoutStack>
     );
   }
 
   const targets = status?.targets ?? [];
-  const computer = targets.find((target) => target.id === status?.targetId)?.label ?? "This computer";
+  const computer = targets.find((target) => target.id === status?.targetId)?.label ?? "这台计算机";
   const entry = status?.entry.name ?? "OpenWork";
   const verified = readError ? undefined : status?.permissions;
   const missing = PERMISSIONS.filter((permission) => verified?.[permission.id] !== true);
@@ -143,10 +143,10 @@ export function ComputerUseSettings({ enabled }: { enabled: boolean }) {
   const showPermissions = status?.placement === "local" && isMacPlatform() && !["unsupported", "unavailable"].includes(status.readiness);
   const helper = <span className="font-medium text-foreground" data-testid="settings-computer-entry">{entry}</span>;
   const state: SummaryState = readError ? "unavailable" : status?.readiness ?? "checking";
-  const detail = readError ? `Couldn't check this computer. ${readError}`
+  const detail = readError ? `无法检查此计算机。${readError}`
     : !status ? undefined
-      : status.readiness === "ready" ? `Every chat can use apps on ${status.placement === "local" ? "this computer" : computer}. While the agent works, the chat shows a live view with Take over and Stop.`
-        : showPermissions && status.readiness === "setup-required" ? (missing.length === 1 ? `Turn on ${missing[0].title} below.` : "Turn on both macOS permissions below.")
+      : status.readiness === "ready" ? `每次对话都可以使用${status.placement === "local" ? "这台计算机" : computer}上的应用。智能体工作时，对话界面会显示实时画面，并提供“接管”和“停止”按钮。`
+        : showPermissions && status.readiness === "setup-required" ? (missing.length === 1 ? `请在下方开启“${missing[0].title}”。` : "请在下方开启这两项 macOS 权限。")
           : status.detail;
 
   return (
@@ -161,7 +161,7 @@ export function ComputerUseSettings({ enabled }: { enabled: boolean }) {
               if (value && value !== status?.targetId) void act("choose", () => desktopBridge.computerChoose(value));
             }}
           >
-            <SelectTrigger className="w-44" aria-label="Computer" data-testid="settings-computer-target">
+            <SelectTrigger className="w-44" aria-label="计算机" data-testid="settings-computer-target">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -176,11 +176,11 @@ export function ComputerUseSettings({ enabled }: { enabled: boolean }) {
       {showPermissions ? (
         <LayoutSection>
           <Group
-            title="macOS permissions"
-            count={verified ? `${PERMISSIONS.length - missing.length} of ${PERMISSIONS.length} on` : undefined}
+            title="macOS 权限"
+            count={verified ? `已开启 ${PERMISSIONS.length - missing.length} / ${PERMISSIONS.length} 项` : undefined}
             footnote={missing.length
-              ? <>In System Settings, turn on {helper}, the helper OpenWork uses for computer use. If macOS offers Quit &amp; Reopen, either choice is fine: OpenWork stays open. {SEEN}</>
-              : <>macOS lists both under {helper}, the helper OpenWork uses for computer use. {SEEN}</>}
+              ? <>请在“系统设置”中开启 {helper}，这是 OpenWork 用于计算机操作的辅助组件。如果 macOS 提示“退出并重新打开”，任选其一即可，OpenWork 将保持打开状态。{SEEN}</>
+              : <>macOS 会将这两项权限列在 {helper} 名下，这是 OpenWork 用于计算机操作的辅助组件。{SEEN}</>}
           >
             {PERMISSIONS.map((permission) => {
               const on = verified?.[permission.id] === true;
@@ -198,16 +198,16 @@ export function ComputerUseSettings({ enabled }: { enabled: boolean }) {
                     <LayoutSectionItemTitle>{permission.title}</LayoutSectionItemTitle>
                     <LayoutSectionItemDescription>{permission.purpose}</LayoutSectionItemDescription>
                     {stuck ? (status?.entry.ours
-                      ? <div className="-ml-3 pt-1"><Button size="sm" variant="ghost" disabled={busy !== null} aria-busy={busy === "reset"} data-testid={`settings-computer-reset-${permission.id}`} onClick={() => void act("reset", () => desktopBridge.computerResetPermission(permission.id))}>Already on? Reset and ask again</Button></div>
-                      : <LayoutSectionItemFootnote className="pt-1">Already on? Remove {entry} from the list with the minus button, then add it again.</LayoutSectionItemFootnote>) : null}
+                      ? <div className="-ml-3 pt-1"><Button size="sm" variant="ghost" disabled={busy !== null} aria-busy={busy === "reset"} data-testid={`settings-computer-reset-${permission.id}`} onClick={() => void act("reset", () => desktopBridge.computerResetPermission(permission.id))}>已开启但未生效？重置并重新请求</Button></div>
+                      : <LayoutSectionItemFootnote className="pt-1">已开启但未生效？请点击减号按钮从列表中移除 {entry}，然后重新添加。</LayoutSectionItemFootnote>) : null}
                   </RowText>
                   <div className="ml-auto flex shrink-0 items-center gap-3 self-center">
                     <span className={cn("text-sm", on ? "text-muted-foreground" : waiting ? "text-amber-11" : "sr-only")}>
-                      {on ? "On" : waiting ? "Waiting for macOS" : "Off"}
+                      {on ? "已开启" : waiting ? "正在等待 macOS" : "已关闭"}
                     </span>
                     {!on ? (
                       <Button size="sm" variant={nextPermission === permission.id ? "default" : "outline"} disabled={busy !== null || !verified} aria-busy={busy === permission.id} onClick={() => openPermission(permission.id)}>
-                        Open {permission.title}
+                        打开{permission.title}
                       </Button>
                     ) : null}
                   </div>
@@ -270,10 +270,10 @@ function RowText({ children }: { children: ReactNode }) {
 export type FileSendGrantsClient = Pick<OpenworkServerClient, "listFileSendGrants" | "removeFileSendGrant">;
 
 const FILE_SEND_KINDS: Record<string, string> = {
-  drive_upload_file: "Upload to Google Drive",
-  drive_push_file: "Save files back to their drive",
-  gmail_create_draft_with_attachments: "Attach files to Gmail drafts",
-  outlook_create_draft_with_attachments: "Attach files to Outlook drafts",
+  drive_upload_file: "上传到 Google Drive",
+  drive_push_file: "将文件保存回原云端硬盘",
+  gmail_create_draft_with_attachments: "将文件附加到 Gmail 草稿",
+  outlook_create_draft_with_attachments: "将文件附加到 Outlook 草稿",
 };
 
 export function RememberedFileSends({ client }: { client?: FileSendGrantsClient | null }) {
@@ -290,7 +290,7 @@ export function RememberedFileSends({ client }: { client?: FileSendGrantsClient 
       const next = await client.listFileSendGrants();
       if (current === generation.current) setState(next);
     } catch (cause) {
-      if (current === generation.current) { setState(null); setError(`Couldn't check always-allowed file sends. Try again. ${message(cause)}`); }
+      if (current === generation.current) { setState(null); setError(`无法检查始终允许的文件发送权限，请重试。${message(cause)}`); }
     }
   }
   const readLatest = useEffectEvent(refresh);
@@ -319,7 +319,7 @@ export function RememberedFileSends({ client }: { client?: FileSendGrantsClient 
       const next = await client.removeFileSendGrant(id);
       if (current === generation.current) setState(next);
     } catch (cause) {
-      if (current === generation.current) setError(`Couldn't remove permission. Try again. ${message(cause)}`);
+      if (current === generation.current) setError(`无法移除权限，请重试。${message(cause)}`);
     } finally {
       setRemoving(null);
     }
@@ -329,7 +329,7 @@ export function RememberedFileSends({ client }: { client?: FileSendGrantsClient 
   if (!grants.length && !error) return null;
   return (
     <LayoutSection id="always-allowed-file-sends">
-      <Group title="Always-allowed file sends" count={grants.length ? `${grants.length}` : undefined}>
+      <Group title="始终允许的文件发送" count={grants.length ? `${grants.length}` : undefined}>
         {grants.map((grant) => {
           const kind = FILE_SEND_KINDS[grant.kind] ?? grant.kind;
           return (
@@ -337,17 +337,17 @@ export function RememberedFileSends({ client }: { client?: FileSendGrantsClient 
               <RowText>
                 <LayoutSectionItemTitle className="flex-wrap gap-x-3">{kind}</LayoutSectionItemTitle>
                 <LayoutSectionItemDescription className="break-all text-xs">
-                  Files in <span dir="ltr" className="font-mono">{grant.directory}</span>, with {grant.account === "source" ? "the account each file came from" : <span dir="ltr" className="font-mono">{grant.account}</span>}
+                  <span dir="ltr" className="font-mono">{grant.directory}</span> 中的文件，使用{grant.account === "source" ? "各文件原本所属的账号" : <span dir="ltr" className="font-mono">{grant.account}</span>}
                 </LayoutSectionItemDescription>
               </RowText>
-              <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={removing !== null} aria-busy={removing === grant.id} aria-label={`Remove: ${kind} from ${grant.directory}`} onClick={() => void remove(grant.id)}>Remove</Button>
+              <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={removing !== null} aria-busy={removing === grant.id} aria-label={`移除：从 ${grant.directory} ${kind}`} onClick={() => void remove(grant.id)}>移除</Button>
             </Row>
           );
         })}
         {error ? (
           <Row className="items-center">
             <div role="alert" className="min-w-0 flex-1 basis-64 text-sm text-red-11">{error}</div>
-            <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => void refresh()}>Try again</Button>
+            <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => void refresh()}>重试</Button>
           </Row>
         ) : null}
       </Group>
@@ -371,7 +371,7 @@ export function RememberedFileSharing() {
       const next = await desktopBridge.computerListFileGrants();
       if (current === generation.current) setState(next);
     } catch (cause) {
-      if (current === generation.current) setError(`Couldn't check remembered file sharing. Try again. ${message(cause)}`);
+      if (current === generation.current) setError(`无法检查已记住的文件共享权限，请重试。${message(cause)}`);
     } finally {
       if (current === generation.current) setLoading(false);
     }
@@ -402,10 +402,10 @@ export function RememberedFileSharing() {
     setError("");
     try {
       const result = await desktopBridge.computerRemoveFileGrant(id);
-      if (!result.ok) throw new Error("Permission wasn't removed.");
+      if (!result.ok) throw new Error("未能移除权限。");
       if (current === generation.current) await refresh();
     } catch (cause) {
-      if (current === generation.current) setError(`Couldn't remove permission. Try again. ${message(cause)}`);
+      if (current === generation.current) setError(`无法移除权限，请重试。${message(cause)}`);
     } finally {
       setRemoving(null);
     }
@@ -416,11 +416,11 @@ export function RememberedFileSharing() {
   return (
     <LayoutSection id="remembered-file-sharing">
       <Group
-        title="Remembered file sharing"
-        count={!loading && grants.length ? `${grants.length} ${grants.length === 1 ? "folder" : "folders"}` : undefined}
+        title="已记住的文件共享"
+        count={!loading && grants.length ? `${grants.length} 个文件夹` : undefined}
       >
         {loading ? (
-          <Row aria-label="Checking remembered file sharing" className="items-center">
+          <Row aria-label="正在检查已记住的文件共享" className="items-center">
             <RowText>
               <Skeleton className="my-1 h-3 w-48 rounded-sm motion-reduce:animate-none" />
               <Skeleton className="my-1 h-3 w-72 max-w-full rounded-sm motion-reduce:animate-none" />
@@ -432,22 +432,22 @@ export function RememberedFileSharing() {
             <RowText>
               <LayoutSectionItemTitle className="flex-wrap gap-x-3 break-all">
                 <span dir="ltr" className="font-mono">{grant.origin}</span>
-                {grant.blocked ? <span role="status" className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground"><Lock aria-hidden className="size-3" />Blocked by your organization</span> : null}
+                {grant.blocked ? <span role="status" className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground"><Lock aria-hidden className="size-3" />已被您的组织阻止</span> : null}
               </LayoutSectionItemTitle>
               <LayoutSectionItemDescription className="break-all font-mono text-xs"><span dir="ltr">{grant.folder}</span></LayoutSectionItemDescription>
             </RowText>
-            <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={removing !== null} aria-busy={removing === grant.id} aria-label={`Remove file sharing with ${grant.origin} from ${grant.folder}`} onClick={() => void remove(grant.id)}>Remove</Button>
+            <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={removing !== null} aria-busy={removing === grant.id} aria-label={`移除与 ${grant.origin} 共享的文件夹 ${grant.folder}`} onClick={() => void remove(grant.id)}>移除</Button>
           </Row>
         ))}
         {!loading && !error && state?.enabled && !grants.length ? (
           <Row className="items-center">
-            <LayoutSectionItemDescription>No folders shared automatically. Choose a folder when approving a browser upload to remember it.</LayoutSectionItemDescription>
+            <LayoutSectionItemDescription>尚无自动共享的文件夹。在批准浏览器上传时选择一个文件夹即可将其记住。</LayoutSectionItemDescription>
           </Row>
         ) : null}
         {error ? (
           <Row className="items-center">
             <div role="alert" className="min-w-0 flex-1 basis-64 text-sm text-red-11">{error}</div>
-            <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => void refresh()}>Try again</Button>
+            <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => void refresh()}>重试</Button>
           </Row>
         ) : null}
       </Group>
@@ -458,32 +458,32 @@ export function RememberedFileSharing() {
 const PRIVATE_VALUES_REFRESH_MS = 15_000;
 
 const PRIVATE_VALUE_SWITCHES: Array<{ name: PrivateValueSwitch; title: string; description: string }> = [
-  { name: "commands", title: "Get values from commands", description: "OpenWork runs a command you approve, such as your password manager's, and puts what it prints where it is needed: a website field, a program or a request." },
-  { name: "paste", title: "Paste values into the card", description: "The agent asks, you paste the value into OpenWork's own card, and it goes straight to where it is needed." },
-  { name: "keep", title: "Keep a pasted value for the chat", description: "Offers to keep a value you paste until the chat ends or OpenWork quits, so you paste it once." },
+  { name: "commands", title: "从命令获取私密值", description: "OpenWork 会运行您批准的命令（例如密码管理器命令），并将其输出直接填入所需位置：网站输入框、程序或请求。" },
+  { name: "paste", title: "将私密值粘贴到卡片中", description: "智能体请求时，您将值粘贴到 OpenWork 自己的卡片中，它会直接传递到所需位置。" },
+  { name: "keep", title: "在当前对话中保留已粘贴的值", description: "允许在当前对话结束或 OpenWork 退出前保留您粘贴的值，避免重复粘贴。" },
 ];
 
 const PRIVATE_VALUE_RESULTS: Record<string, string> = {
-  filled: "Filled",
-  declined: "You said no",
-  blocked: "Blocked by your organization",
-  off: "Turned off here",
+  filled: "已填充",
+  declined: "您已拒绝",
+  blocked: "已被您的组织阻止",
+  off: "已在此关闭",
 };
 
 const PRIVATE_VALUE_SOURCES: Record<PrivateValueSettings["recent"][number]["source"], string> = {
-  command: "from a command",
-  paste: "pasted",
-  kept: "kept for the chat",
+  command: "来自命令",
+  paste: "手动粘贴",
+  kept: "保留用于当前对话",
 };
 
-function OrganizationSet({ children = "Set by your organization" }: { children?: ReactNode }) {
+function OrganizationSet({ children = "由您的组织设置" }: { children?: ReactNode }) {
   return <span role="status" className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground"><Lock aria-hidden className="size-3" />{children}</span>;
 }
 
 const PRIVATE_VALUE_APPROVALS: Record<NonNullable<PrivateValueSettings["recent"][number]["approval"]>, string> = {
-  once: "approved once",
-  chat: "Always for the chat",
-  always: "Always, in every chat",
+  once: "单次批准",
+  chat: "当前对话始终允许",
+  always: "所有对话始终允许",
 };
 
 export function PrivateValues() {
@@ -501,7 +501,7 @@ export function PrivateValues() {
   const [failed, setFailed] = useState("");
   const [changing, setChanging] = useState<string | null>(null);
   const state = listed.data;
-  const error = failed || (listed.error ? `Couldn't check private values. Try again. ${message(listed.error)}` : "");
+  const error = failed || (listed.error ? `无法检查私密值，请重试。${message(listed.error)}` : "");
 
   async function refresh() {
     setFailed("");
@@ -513,10 +513,10 @@ export function PrivateValues() {
     setChanging(id);
     setFailed("");
     try {
-      if (!(await action()).ok) throw new Error("Nothing changed.");
+      if (!(await action()).ok) throw new Error("未发生任何更改。");
       await listed.refetch();
     } catch (cause) {
-      setFailed(`${problem} Try again. ${message(cause)}`);
+      setFailed(`${problem} 请重试。${message(cause)}`);
     } finally {
       setChanging(null);
     }
@@ -535,11 +535,11 @@ export function PrivateValues() {
     keep: switches.keep && switches.paste && !locked.keep,
   };
   const notes = [
-    organization.fills === "blocked" ? "Your organization blocks filling private values on websites."
-      : organization.fills === "limited" ? "Your organization limits the websites private values can be filled on."
-      : organization.fills === "ask" ? "Your organization asks you before every fill, so Always isn't offered." : null,
-    organization.runs === "blocked" ? "Your organization blocks giving private values to programs."
-      : organization.runs === "limited" ? "Your organization limits the programs private values can be given to." : null,
+    organization.fills === "blocked" ? "您的组织禁止在网站上填充私密值。"
+      : organization.fills === "limited" ? "您的组织限制了可填充私密值的网站范围。"
+      : organization.fills === "ask" ? "您的组织要求每次填充前都进行询问，因此不提供“始终允许”选项。" : null,
+    organization.runs === "blocked" ? "您的组织禁止向程序传递私密值。"
+      : organization.runs === "limited" ? "您的组织限制了可接收私密值的程序范围。" : null,
   ].filter((note): note is string => note !== null);
   const everywhere = always.filter((grant) => grant.scope === "always");
   const inChat = always.filter((grant) => grant.scope !== "always");
@@ -549,22 +549,22 @@ export function PrivateValues() {
       <RowText>
         <LayoutSectionItemTitle className="flex-wrap gap-x-3 break-all">
           <span dir="ltr" className="font-mono">{grant.site}</span>
-          {grant.blocked ? <OrganizationSet>Blocked by your organization</OrganizationSet> : null}
+          {grant.blocked ? <OrganizationSet>已被您的组织阻止</OrganizationSet> : null}
         </LayoutSectionItemTitle>
         <LayoutSectionItemDescription className="break-all text-xs">
           {grant.command === undefined
-            ? <><span dir="ltr" className="font-mono">{grant.field}</span>, from the value you kept for this chat</>
-            : <>The {grant.field} field, from <span dir="ltr" className="font-mono">{grant.command}</span></>}
+            ? <><span dir="ltr" className="font-mono">{grant.field}</span> 字段，来自您在当前对话中保留的值</>
+            : <>{grant.field} 字段，来自命令 <span dir="ltr" className="font-mono">{grant.command}</span></>}
         </LayoutSectionItemDescription>
       </RowText>
-      <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === grant.id} data-testid="settings-private-values-always-remove" aria-label={`Ask again before using ${grant.command ?? "the value you kept"} for ${grant.site}`} onClick={() => void change(grant.id, "Couldn't remove it.", () => desktopBridge.computerRemovePrivateValue("always", grant.id))}>Remove</Button>
+      <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === grant.id} data-testid="settings-private-values-always-remove" aria-label={`在将 ${grant.command ?? "保留的值"} 用于 ${grant.site} 前再次询问`} onClick={() => void change(grant.id, "无法移除。", () => desktopBridge.computerRemovePrivateValue("always", grant.id))}>移除</Button>
     </Row>
   );
   return (
     <LayoutSection id="private-values">
       <Group
-        title="Private values"
-        footnote={<>Passwords, codes and other values the agent puts into a website, a program or a request without seeing them. You approve each use on a card in the chat: once, for that chat, or always.{notes.length ? <> <span data-testid="settings-private-values-organization">{notes.join(" ")}</span></> : null}</>}
+        title="私密值"
+        footnote={<>密码、验证码及智能体在不可见内容的情况下填入网站、程序或请求的其他值。每次使用前，您都会在对话卡片中批准：单次、当前对话或始终允许。{notes.length ? <> <span data-testid="settings-private-values-organization">{notes.join(" ")}</span></> : null}</>}
       >
         {PRIVATE_VALUE_SWITCHES.map(({ name, title, description }) => (
           <Row key={name} className="items-center" data-testid={`settings-private-values-${name}`}>
@@ -572,7 +572,7 @@ export function PrivateValues() {
               <LayoutSectionItemTitle className="flex-wrap gap-x-3">
                 {title}
                 {locked[name] ? <OrganizationSet />
-                  : name === "commands" && organization.commands === "limited" ? <OrganizationSet>Some commands are set by your organization</OrganizationSet> : null}
+                  : name === "commands" && organization.commands === "limited" ? <OrganizationSet>部分命令由您的组织设置</OrganizationSet> : null}
               </LayoutSectionItemTitle>
               <LayoutSectionItemDescription>{description}</LayoutSectionItemDescription>
             </RowText>
@@ -581,65 +581,65 @@ export function PrivateValues() {
               aria-label={title}
               checked={on[name]}
               disabled={locked[name] || changing !== null || (name === "keep" && !on.paste)}
-              onCheckedChange={(checked) => void change(name, "Couldn't change the setting.", () => desktopBridge.computerSetPrivateValueSwitch(name, checked))}
+              onCheckedChange={(checked) => void change(name, "无法更改此设置。", () => desktopBridge.computerSetPrivateValueSwitch(name, checked))}
             />
           </Row>
         ))}
         {error ? (
           <Row className="items-center">
             <div role="alert" className="min-w-0 flex-1 basis-64 text-sm text-red-11">{error}</div>
-            <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => void refresh()}>Try again</Button>
+            <Button size="sm" variant="outline" className="ml-auto shrink-0" onClick={() => void refresh()}>重试</Button>
           </Row>
         ) : null}
       </Group>
       {everywhere.length ? (
-        <Group title="Always used without asking, in every chat" count={`${everywhere.length} ${everywhere.length === 1 ? "choice" : "choices"}`} footnote="Kept on this computer for your account until you remove it. Each covers exactly the command and the place shown, and nothing else. No value is kept.">
+        <Group title="在所有对话中免询问始终使用" count={`${everywhere.length} 项`} footnote="会为您的账号保留在此计算机上，直到您将其移除。每条记录仅精确对应所显示的命令和位置，不涉及其他内容，且不会保存任何实际值。">
           {everywhere.map(grantRow)}
         </Group>
       ) : null}
       {inChat.length ? (
-        <Group title="Always used without asking, in one chat" count={`${inChat.length} ${inChat.length === 1 ? "choice" : "choices"}`} footnote="Each holds in the chat where you chose Always, until OpenWork quits.">
+        <Group title="在单个对话中免询问始终使用" count={`${inChat.length} 项`} footnote="每条记录仅在您选择“始终允许”的对话中有效，直到 OpenWork 退出。">
           {inChat.map(grantRow)}
         </Group>
       ) : null}
       {remembered.length ? (
-        <Group title="Remembered commands" count={`${remembered.length} ${remembered.length === 1 ? "command" : "commands"}`} footnote="Commands you asked OpenWork to remember as sources. The agent is told they exist so it can name one in a new chat. Remembering approves nothing: you are still asked before each use.">
+        <Group title="已记住的命令" count={`${remembered.length} 条命令`} footnote="您要求 OpenWork 记住作为来源的命令。智能体仅知道这些命令存在，以便在新对话中提及它们。记住命令不代表授予权限：每次使用前仍会向您请求批准。">
           {remembered.map((entry) => (
             <Row key={entry.id} className="items-center" data-testid="settings-private-values-remembered">
               <RowText>
                 <LayoutSectionItemTitle className="flex-wrap gap-x-3 break-all">
                   <span dir="ltr" className="font-mono">{entry.command}</span>
-                  {entry.blocked ? <OrganizationSet>Blocked by your organization</OrganizationSet> : null}
+                  {entry.blocked ? <OrganizationSet>已被您的组织阻止</OrganizationSet> : null}
                 </LayoutSectionItemTitle>
-                <LayoutSectionItemDescription className="break-all text-xs">First used for <span dir="ltr" className="font-mono">{entry.label}</span></LayoutSectionItemDescription>
+                <LayoutSectionItemDescription className="break-all text-xs">首次用于 <span dir="ltr" className="font-mono">{entry.label}</span></LayoutSectionItemDescription>
               </RowText>
-              <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === entry.id} data-testid="settings-private-values-remembered-remove" aria-label={`Forget the command ${entry.command}`} onClick={() => void change(entry.id, "Couldn't forget it.", () => desktopBridge.computerRemovePrivateValue("remembered", entry.id))}>Forget</Button>
+              <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === entry.id} data-testid="settings-private-values-remembered-remove" aria-label={`忘记命令 ${entry.command}`} onClick={() => void change(entry.id, "无法忘记该项。", () => desktopBridge.computerRemovePrivateValue("remembered", entry.id))}>忘记</Button>
             </Row>
           ))}
         </Group>
       ) : null}
       {kept.length ? (
-        <Group title="Kept for a chat" count={`${kept.length} ${kept.length === 1 ? "value" : "values"}`} footnote="Kept in memory only, never on disk, until the chat ends or OpenWork quits.">
+        <Group title="为对话保留的值" count={`${kept.length} 项`} footnote="仅保存在内存中，绝不写入磁盘，直到对话结束或 OpenWork 退出。">
           {kept.map((entry) => (
             <Row key={entry.id} className="items-center" data-testid="settings-private-values-kept">
               <RowText>
                 <LayoutSectionItemTitle className="break-all">{entry.label}</LayoutSectionItemTitle>
                 <LayoutSectionItemDescription className="break-all text-xs">
-                  {entry.program ? <>A key for <span dir="ltr" className="font-mono">{entry.program}</span></> : <span dir="ltr" className="font-mono">{entry.site}</span>}
+                  {entry.program ? <>用于 <span dir="ltr" className="font-mono">{entry.program}</span> 的密钥</> : <span dir="ltr" className="font-mono">{entry.site}</span>}
                 </LayoutSectionItemDescription>
               </RowText>
-              <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === entry.id} aria-label={`Forget ${entry.label}`} onClick={() => void change(entry.id, "Couldn't forget it.", () => desktopBridge.computerRemovePrivateValue("kept", entry.id))}>Forget</Button>
+              <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === entry.id} aria-label={`忘记 ${entry.label}`} onClick={() => void change(entry.id, "无法忘记该项。", () => desktopBridge.computerRemovePrivateValue("kept", entry.id))}>忘记</Button>
             </Row>
           ))}
         </Group>
       ) : null}
       {keptOut ? (
         <Group
-          title="Kept out of the agent's terminal"
-          count={`${keptOut} ${keptOut === 1 ? "entry" : "entries"}`}
+          title="禁止在智能体终端中运行的来源"
+          count={`${keptOut} 项`}
           footnote={terminal.kept
-            ? <>The agent named these as sources of private values, so its own terminal refuses them and it uses the card instead. <span data-testid="settings-private-values-terminal-set">Set by your organization{terminal.setBy ? ` (${terminal.setBy})` : ""}.</span></>
-            : "The agent named these as sources of private values. Your organization lets the agent run them in its own terminal, so none is refused now."}
+            ? <>智能体曾将这些列为私密值来源，因此其自身终端会拒绝直接运行它们，并改用卡片输入。<span data-testid="settings-private-values-terminal-set">由您的组织设置{terminal.setBy ? `（${terminal.setBy}）` : ""}。</span></>
+            : "智能体曾将这些列为私密值来源。由于您的组织允许智能体在其自身终端中运行它们，目前均未被拒绝。"}
         >
           {terminal.programs.map((entry) => (
             <Row key={entry.id} className="items-center" data-testid="settings-private-values-terminal" data-kind="program">
@@ -647,12 +647,12 @@ export function PrivateValues() {
                 <LayoutSectionItemTitle className="break-all"><span dir="ltr" className="font-mono">{entry.program}</span></LayoutSectionItemTitle>
                 <LayoutSectionItemDescription className="text-xs">
                   {entry.general
-                    ? "Not refused. An earlier version recorded this general-purpose program whole. Only an exact command it is named with from now on is refused."
-                    : "Every use of this program is refused."}
+                    ? "未被拒绝。早期版本完整记录了这个通用程序；从现在起，仅精确指定的命令会被拒绝。"
+                    : "此程序的所有使用均会被拒绝。"}
                 </LayoutSectionItemDescription>
               </RowText>
               {entry.removable
-                ? <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === entry.id} data-testid="settings-private-values-terminal-remove" aria-label={`Let the agent run ${entry.program} in its terminal again`} onClick={() => void change(entry.id, "Couldn't remove it.", () => desktopBridge.computerRemovePrivateValue("source", entry.id))}>Remove</Button>
+                ? <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === entry.id} data-testid="settings-private-values-terminal-remove" aria-label={`允许智能体再次在其终端中运行 ${entry.program}`} onClick={() => void change(entry.id, "无法移除。", () => desktopBridge.computerRemovePrivateValue("source", entry.id))}>移除</Button>
                 : <span className="ml-auto shrink-0"><OrganizationSet /></span>}
             </Row>
           ))}
@@ -660,27 +660,27 @@ export function PrivateValues() {
             <Row key={entry.id} className="items-center" data-testid="settings-private-values-terminal" data-kind="command">
               <RowText>
                 <LayoutSectionItemTitle className="break-all"><span dir="ltr" className="font-mono">{entry.command}</span></LayoutSectionItemTitle>
-                <LayoutSectionItemDescription className="text-xs">Only this command, with these arguments, is refused. Other uses of the program are not.</LayoutSectionItemDescription>
+                <LayoutSectionItemDescription className="text-xs">仅拒绝带有这些参数的此命令，该程序的其他用法不受影响。</LayoutSectionItemDescription>
               </RowText>
               {entry.removable
-                ? <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === entry.id} data-testid="settings-private-values-terminal-remove" aria-label={`Let the agent run ${entry.command} in its terminal again`} onClick={() => void change(entry.id, "Couldn't remove it.", () => desktopBridge.computerRemovePrivateValue("source", entry.id))}>Remove</Button>
+                ? <Button size="sm" variant="outline" className="ml-auto shrink-0" disabled={changing !== null} aria-busy={changing === entry.id} data-testid="settings-private-values-terminal-remove" aria-label={`允许智能体再次在其终端中运行 ${entry.command}`} onClick={() => void change(entry.id, "无法移除。", () => desktopBridge.computerRemovePrivateValue("source", entry.id))}>移除</Button>
                 : <span className="ml-auto shrink-0"><OrganizationSet /></span>}
             </Row>
           ))}
         </Group>
       ) : null}
       {recent.length ? (
-        <Group title="Recent fills" footnote="Since OpenWork started. No value is recorded.">
+        <Group title="近期填充记录" footnote="自 OpenWork 本次启动以来。不会记录任何实际值。">
           {recent.map((entry, index) => (
             <Row key={`${entry.at}-${index}`} className="items-center" data-testid="settings-private-values-recent" data-result={entry.result}>
               <RowText>
                 <LayoutSectionItemTitle className="break-all"><span dir="ltr" className="font-mono">{entry.site}</span></LayoutSectionItemTitle>
                 <LayoutSectionItemDescription className="break-all text-xs">
-                  The {entry.field} field, {PRIVATE_VALUE_SOURCES[entry.source]}{entry.program ? <> (<span dir="ltr" className="font-mono">{entry.program}</span>)</> : null}{entry.approval ? <>, {PRIVATE_VALUE_APPROVALS[entry.approval]}</> : null}
+                  {entry.field} 字段，{PRIVATE_VALUE_SOURCES[entry.source]}{entry.program ? <> (<span dir="ltr" className="font-mono">{entry.program}</span>)</> : null}{entry.approval ? <>，{PRIVATE_VALUE_APPROVALS[entry.approval]}</> : null}
                 </LayoutSectionItemDescription>
               </RowText>
               <span className="ml-auto shrink-0 text-sm text-muted-foreground">
-                {PRIVATE_VALUE_RESULTS[entry.result] ?? "Not filled"} · <time dateTime={new Date(entry.at).toISOString()}>{new Date(entry.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>
+                {PRIVATE_VALUE_RESULTS[entry.result] ?? "未填充"} · <time dateTime={new Date(entry.at).toISOString()}>{new Date(entry.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>
               </span>
             </Row>
           ))}

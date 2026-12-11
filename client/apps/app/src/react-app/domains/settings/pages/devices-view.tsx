@@ -34,11 +34,11 @@ import { remoteDevicesContextQueryKey, useComputersQuery, useRemoteDevicesQuery,
 import { LayoutStack, LayoutSection, LayoutSectionHeader, LayoutSectionTitle } from "../settings-layout";
 
 const providers = [
-  { value: "freestyle", label: "Freestyle VM" }, { value: "daytona", label: "Daytona VM" },
-  { value: "mac_host", label: "Mac sandbox" }, { value: "other", label: "Other virtual computer" },
+  { value: "freestyle", label: "Freestyle 虚拟机" }, { value: "daytona", label: "Daytona 虚拟机" },
+  { value: "mac_host", label: "Mac 沙箱" }, { value: "other", label: "其他虚拟计算机" },
 ];
 const platforms = [{ value: "linux", label: "Linux" }, { value: "darwin", label: "macOS" }, { value: "win32", label: "Windows" }];
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Couldn't save this device. Try again.";
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : "无法保存此设备，请重试。";
 const dateLabel = (value: string) => new Date(value).toLocaleString();
 const isOwnRegisteredVm = (device: RemoteDevice) => device.kind === "vm" && device.source === "manual" && device.access === "mine";
 type DeviceAction = { kind: "register" } | { kind: "rename" | "disconnect" | "remove"; device: RemoteDevice };
@@ -62,22 +62,22 @@ export function DevicesContent({ context, computersEnabled, SharingSection, orga
   const begin = (next: DeviceAction) => { setOutcome(null); setAction(next); };
   const computerSharingSection = computersEnabled ? <SharingSection scope={remoteDevicesContextQueryKey(context)} devices={query.data} organizationId={context.organizationId} thisDeviceId={thisDeviceId} /> : null;
   const sessionAccessSection = <SessionAccessSection />;
-  if (!context.ready) return <LayoutStack><p role="status" className="text-sm text-muted-foreground">Sign in and select an organization in Cloud account to see your devices.</p>{computerSharingSection}{sessionAccessSection}</LayoutStack>;
+  if (!context.ready) return <LayoutStack><p role="status" className="text-sm text-muted-foreground">请在“云端账号”中登录并选择组织，以查看您的设备。</p>{computerSharingSection}{sessionAccessSection}</LayoutStack>;
   const devices = query.data ?? [];
   return <LayoutStack>
     {disconnected ? <Alert role="status" data-testid="computer-disconnected" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div className="min-w-0 flex-1"><AlertTitle>This computer was disconnected from {organizationName ?? "your organization"}.</AlertTitle><AlertDescription>Sign out and sign in again to reconnect it.</AlertDescription></div>
-      {onSignOut ? <Button size="sm" variant="outline" onClick={onSignOut}>Sign out</Button> : null}
+      <div className="min-w-0 flex-1"><AlertTitle>此计算机已与{organizationName ?? "您的组织"}断开连接。</AlertTitle><AlertDescription>请退出登录后重新登录以重新连接。</AlertDescription></div>
+      {onSignOut ? <Button size="sm" variant="outline" onClick={onSignOut}>退出登录</Button> : null}
     </Alert> : null}
-    <div className="flex justify-end"><Button size="sm" onClick={() => begin({ kind: "register" })}>Add a computer</Button></div>
+    <div className="flex justify-end"><Button size="sm" onClick={() => begin({ kind: "register" })}>添加计算机</Button></div>
     {outcome ? <p role="status" data-testid="device-outcome" className="text-sm">{outcome}</p> : null}
-    {query.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><span>Couldn't refresh devices. {errorMessage(query.error)}</span><Button size="sm" variant="outline" onClick={() => void query.refetch()}>Try again</Button></div> : null}
-    {query.isPending ? <div aria-label="Checking devices" className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded bg-muted motion-reduce:animate-none" />)}</div> : null}
-    {!query.isPending && !query.isError && devices.length === 0 ? <p className="text-sm text-muted-foreground">Sign in to OpenWork Desktop to add your computer, or register a cloud VM. Registering a VM doesn't grant access or start it.</p> : null}
+    {query.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><span>无法刷新设备。{errorMessage(query.error)}</span><Button size="sm" variant="outline" onClick={() => void query.refetch()}>重试</Button></div> : null}
+    {query.isPending ? <div aria-label="正在检查设备" className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded bg-muted motion-reduce:animate-none" />)}</div> : null}
+    {!query.isPending && !query.isError && devices.length === 0 ? <p className="text-sm text-muted-foreground">登录 OpenWork 桌面端以添加您的计算机，或注册云端虚拟机。注册虚拟机不会授予访问权限或启动它。</p> : null}
     {(["desktop", "vm"] as const).map(kind => <LayoutSection key={kind}>
-      <LayoutSectionHeader><LayoutSectionTitle>{kind === "desktop" ? "Your computers" : "Cloud computers"}</LayoutSectionTitle></LayoutSectionHeader>
+      <LayoutSectionHeader><LayoutSectionTitle>{kind === "desktop" ? "您的计算机" : "云端计算机"}</LayoutSectionTitle></LayoutSectionHeader>
       {devices.filter(device => device.kind === kind).map(device => <DeviceRow key={device.id} device={device} context={context} thisDevice={isThisComputer(device, context.organizationId, thisDeviceId)} computersEnabled={computersEnabled} onAction={begin} />)}
-      {!query.isPending && devices.length > 0 && !devices.some(device => device.kind === kind) ? <p className="text-sm text-muted-foreground">{kind === "desktop" ? "No desktops reported yet." : "No cloud VMs registered yet."}</p> : null}
+      {!query.isPending && devices.length > 0 && !devices.some(device => device.kind === kind) ? <p className="text-sm text-muted-foreground">{kind === "desktop" ? "尚未上报桌面端设备。" : "尚未注册云端虚拟机。"}</p> : null}
     </LayoutSection>)}
     {computerSharingSection}
     {sessionAccessSection}
@@ -101,14 +101,14 @@ function DeviceRow({ device, context, thisDevice, computersEnabled, onAction }: 
   return <div className="border-b border-border py-3" data-testid="device-row">
     <div className="flex items-center gap-3">
       {device.kind === "desktop" ? <Laptop aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} /> : <Cloud aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />}
-      <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{device.label}{thisDevice ? <span className="ml-2 font-normal text-muted-foreground">This computer</span> : null}</div><div className="text-xs text-muted-foreground">{remoteDeviceTypeLabel(device)}{device.access === "shared" ? " — Shared with your organization" : ""}</div></div>
+      <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{device.label}{thisDevice ? <span className="ml-2 font-normal text-muted-foreground">当前计算机</span> : null}</div><div className="text-xs text-muted-foreground">{remoteDeviceTypeLabel(device)}{device.access === "shared" ? " — 已与组织共享" : ""}</div></div>
       <span role="status" className={`flex shrink-0 items-center gap-1.5 text-sm ${disconnected ? "text-muted-foreground" : tone}`}><span aria-hidden className="size-1.5 rounded-full bg-current" />{disconnected ? REMOTE_DEVICE_DISCONNECTED_LABEL : availabilityLabel}</span>
-      <div className="w-8 shrink-0">{device.canRename || canDisconnect || device.canRemove ? <DropdownMenu><DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={`Manage ${device.label}`} />}><MoreHorizontal className="size-4" /></DropdownMenuTrigger><DropdownMenuContent align="end">{device.canRename ? <DropdownMenuItem onClick={() => onAction({ kind: "rename", device })}>{computersEnabled && isOwnRegisteredVm(device) ? t("common.edit") : "Rename"}</DropdownMenuItem> : null}{canDisconnect ? <DropdownMenuItem onClick={() => onAction({ kind: "disconnect", device })}>Disconnect</DropdownMenuItem> : null}{device.canRemove ? <DropdownMenuItem onClick={() => onAction({ kind: "remove", device })}>Remove</DropdownMenuItem> : null}</DropdownMenuContent></DropdownMenu> : null}</div>
+      <div className="w-8 shrink-0">{device.canRename || canDisconnect || device.canRemove ? <DropdownMenu><DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={`管理 ${device.label}`} />}><MoreHorizontal className="size-4" /></DropdownMenuTrigger><DropdownMenuContent align="end">{device.canRename ? <DropdownMenuItem onClick={() => onAction({ kind: "rename", device })}>{computersEnabled && isOwnRegisteredVm(device) ? t("common.edit") : "重命名"}</DropdownMenuItem> : null}{canDisconnect ? <DropdownMenuItem onClick={() => onAction({ kind: "disconnect", device })}>断开连接</DropdownMenuItem> : null}{device.canRemove ? <DropdownMenuItem onClick={() => onAction({ kind: "remove", device })}>移除</DropdownMenuItem> : null}</DropdownMenuContent></DropdownMenu> : null}</div>
     </div>
-    {disconnected ? <p className="mt-1 text-sm text-muted-foreground">Sign in on it again to reconnect.</p> : device.statusDetail ? <p className="mt-1 text-sm text-muted-foreground">{device.statusDetail}</p> : null}
-    <div className="mt-1 text-xs text-muted-foreground">{device.lastSeenAt ? <>Last reported <time dateTime={device.lastSeenAt}>{dateLabel(device.lastSeenAt)}</time></> : "No report received"}{version ? ` — OpenWork ${version}` : ""}</div>
-    <details className="group mt-2" open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary className="flex w-fit cursor-pointer items-center gap-1 text-xs text-muted-foreground"><ChevronRight className="size-3 transition-transform group-open:rotate-90 motion-reduce:transition-none" />Recent events</summary>
-      {open ? <div className="mt-2 space-y-2 text-xs">{detail.isPending ? <div aria-label="Checking recent events" className="h-8 animate-pulse rounded bg-muted motion-reduce:animate-none" /> : null}{detail.isError ? <div role="alert">Couldn't read recent events. <Button size="sm" variant="ghost" onClick={() => void detail.refetch()}>Try again</Button></div> : null}{detail.data?.events.map(event => <div key={event.id} className="flex flex-wrap justify-between gap-x-4"><span>{event.message}</span><time className="text-muted-foreground" dateTime={event.createdAt}>{dateLabel(event.createdAt)}</time></div>)}{detail.data?.events.length === 0 ? <p className="text-muted-foreground">No recent events.</p> : null}</div> : null}
+    {disconnected ? <p className="mt-1 text-sm text-muted-foreground">请在该设备上重新登录以恢复连接。</p> : device.statusDetail ? <p className="mt-1 text-sm text-muted-foreground">{device.statusDetail}</p> : null}
+    <div className="mt-1 text-xs text-muted-foreground">{device.lastSeenAt ? <>上次上报：<time dateTime={device.lastSeenAt}>{dateLabel(device.lastSeenAt)}</time></> : "尚未收到上报"}{version ? ` — OpenWork ${version}` : ""}</div>
+    <details className="group mt-2" open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary className="flex w-fit cursor-pointer items-center gap-1 text-xs text-muted-foreground"><ChevronRight className="size-3 transition-transform group-open:rotate-90 motion-reduce:transition-none" />近期事件</summary>
+      {open ? <div className="mt-2 space-y-2 text-xs">{detail.isPending ? <div aria-label="正在检查近期事件" className="h-8 animate-pulse rounded bg-muted motion-reduce:animate-none" /> : null}{detail.isError ? <div role="alert">无法读取近期事件。<Button size="sm" variant="ghost" onClick={() => void detail.refetch()}>重试</Button></div> : null}{detail.data?.events.map(event => <div key={event.id} className="flex flex-wrap justify-between gap-x-4"><span>{event.message}</span><time className="text-muted-foreground" dateTime={event.createdAt}>{dateLabel(event.createdAt)}</time></div>)}{detail.data?.events.length === 0 ? <p className="text-muted-foreground">暂无近期事件。</p> : null}</div> : null}
     </details>
   </div>;
 }
@@ -137,7 +137,7 @@ function DeviceDialog({ action, context, computersEnabled, onClose }: { action: 
   const [accessError, setAccessError] = useState("");
   const busy = mutations.register.isPending || mutations.rename.isPending || mutations.disconnect.isPending || mutations.remove.isPending || setComputerAccess.isPending;
   const confirming = action.kind === "disconnect" || action.kind === "remove";
-  const title = action.kind === "register" ? "Add computer" : action.kind === "rename" ? editAccess ? t("settings.devices.edit_computer") : "Rename computer" : action.kind === "disconnect" ? `Disconnect ${action.device.label}?` : `Remove ${action.device.label}?`;
+  const title = action.kind === "register" ? "添加计算机" : action.kind === "rename" ? editAccess ? t("settings.devices.edit_computer") : "重命名计算机" : action.kind === "disconnect" ? `要断开 ${action.device.label} 的连接吗？` : `要移除 ${action.device.label} 吗？`;
   async function saveAccess() {
     if (action.kind !== "rename" || busy || !access || locked || !accessChanged) return;
     const setting: ComputerAccessSetting = choice === "allow"
@@ -160,31 +160,31 @@ function DeviceDialog({ action, context, computersEnabled, onClose }: { action: 
     try {
       if (action.kind === "register") {
         const parsed = remoteDeviceRegisterRequestSchema.safeParse({ label, provider, platform, externalId, shared });
-        if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "Check the VM details."); return; }
+        if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "请检查虚拟机信息。"); return; }
         await mutations.register.mutateAsync(parsed.data);
       } else if (action.kind === "rename") {
-        if (!label.trim() || label.trim().length > 80) { setError("Use a name between 1 and 80 characters."); return; }
+        if (!label.trim() || label.trim().length > 80) { setError("名称长度需为 1 到 80 个字符。"); return; }
         await mutations.rename.mutateAsync({ deviceId: action.device.id, label: label.trim() });
       } else if (action.kind === "disconnect") {
         const { signedOut } = await mutations.disconnect.mutateAsync(action.device.id);
-        onClose(signedOut ? "Disconnected. OpenWork was signed out on that computer." : "Disconnected. It can't act as a computer until someone signs in on it again.");
+        onClose(signedOut ? "已断开连接。该计算机上的 OpenWork 已退出登录。" : "已断开连接。在有人重新登录之前，它无法作为计算机使用。");
         return;
       } else await mutations.remove.mutateAsync(action.device.id);
       onClose();
     } catch (cause) { setError(errorMessage(cause)); }
   }
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}><DialogContent showCloseButton={!busy}>
-    <DialogHeader><DialogTitle>{title}</DialogTitle>{action.kind === "disconnect" ? <DialogDescription>OpenWork on that computer is signed out and it stops taking tasks and sharing sessions. Sign in on it again to reconnect it.</DialogDescription> : action.kind === "remove" ? <DialogDescription>Remove it from this organization's list. This won't stop or delete the computer. {action.device.disconnectedAt ? "It appears again if someone signs in on it." : "A desktop can appear again when it next reports."}</DialogDescription> : null}</DialogHeader>
+    <DialogHeader><DialogTitle>{title}</DialogTitle>{action.kind === "disconnect" ? <DialogDescription>该计算机上的 OpenWork 将退出登录，并停止接收任务和共享会话。重新登录即可恢复连接。</DialogDescription> : action.kind === "remove" ? <DialogDescription>从当前组织列表中移除它，此操作不会停止或删除该计算机。{action.device.disconnectedAt ? "如果有人在该设备上登录，它将重新出现在列表中。" : "桌面端设备在下次上报时会重新出现在列表中。"}</DialogDescription> : null}</DialogHeader>
     <form onSubmit={event => void save(event)} className="grid gap-4">
-      {!confirming ? <div className="grid gap-2"><Label htmlFor="device-label">Name</Label><Input id="device-label" value={label} onChange={event => setLabel(event.target.value)} required maxLength={80} disabled={busy} /></div> : null}
+      {!confirming ? <div className="grid gap-2"><Label htmlFor="device-label">名称</Label><Input id="device-label" value={label} onChange={event => setLabel(event.target.value)} required maxLength={80} disabled={busy} /></div> : null}
       {action.kind === "register" ? <>
-        <div className="grid gap-2"><Label htmlFor="device-provider">Provider</Label><Select items={providers} value={provider} disabled={busy} onValueChange={value => { if (value) { setProvider(value); if (value === "mac_host") setPlatform("darwin"); else if (value !== "other") setPlatform("linux"); } }}><SelectTrigger id="device-provider" aria-label="Provider"><SelectValue /></SelectTrigger><SelectContent>{providers.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>
-        <div className="grid gap-2"><Label htmlFor="device-external-id">ID from the provider</Label><Input id="device-external-id" value={externalId} onChange={event => setExternalId(event.target.value)} required maxLength={160} disabled={busy} autoComplete="off" /></div>
-        <div className="grid gap-2"><Label htmlFor="device-platform">Platform</Label><Select items={platforms} value={platform} disabled={busy} onValueChange={value => { if (value) setPlatform(value); }}><SelectTrigger id="device-platform" aria-label="Platform"><SelectValue /></SelectTrigger><SelectContent>{platforms.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>
-        <div className="grid gap-2"><Label className="flex items-center gap-2"><Checkbox checked={shared} disabled={busy} onCheckedChange={setShared} />Share with organization</Label><p className="text-xs text-muted-foreground">Sharing requires the Manage desktop policies permission. Registration doesn't grant access to the VM.</p></div>
+        <div className="grid gap-2"><Label htmlFor="device-provider">提供商</Label><Select items={providers} value={provider} disabled={busy} onValueChange={value => { if (value) { setProvider(value); if (value === "mac_host") setPlatform("darwin"); else if (value !== "other") setPlatform("linux"); } }}><SelectTrigger id="device-provider" aria-label="提供商"><SelectValue /></SelectTrigger><SelectContent>{providers.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>
+        <div className="grid gap-2"><Label htmlFor="device-external-id">提供商分配的 ID</Label><Input id="device-external-id" value={externalId} onChange={event => setExternalId(event.target.value)} required maxLength={160} disabled={busy} autoComplete="off" /></div>
+        <div className="grid gap-2"><Label htmlFor="device-platform">平台</Label><Select items={platforms} value={platform} disabled={busy} onValueChange={value => { if (value) setPlatform(value); }}><SelectTrigger id="device-platform" aria-label="平台"><SelectValue /></SelectTrigger><SelectContent>{platforms.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>
+        <div className="grid gap-2"><Label className="flex items-center gap-2"><Checkbox checked={shared} disabled={busy} onCheckedChange={setShared} />与组织共享</Label><p className="text-xs text-muted-foreground">共享需要“管理桌面策略”权限。仅注册不会授予对该虚拟机的访问权限。</p></div>
       </> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => onClose()}>Cancel</Button><Button type="submit" variant={confirming ? "destructive" : "default"} disabled={busy} aria-busy={busy}>{action.kind === "register" ? "Add computer" : action.kind === "rename" ? editAccess ? t("settings.devices.save_name") : "Save changes" : action.kind === "disconnect" ? "Disconnect" : "Remove device"}</Button></DialogFooter>
+      <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => onClose()}>取消</Button><Button type="submit" variant={confirming ? "destructive" : "default"} disabled={busy} aria-busy={busy}>{action.kind === "register" ? "添加计算机" : action.kind === "rename" ? editAccess ? t("settings.devices.save_name") : "保存更改" : action.kind === "disconnect" ? "断开连接" : "移除设备"}</Button></DialogFooter>
     </form>
       {editAccess && access ? <div className="grid gap-4 border-t border-border pt-4">
         <div className="grid gap-2">

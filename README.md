@@ -1,33 +1,233 @@
-# haoz-work
+<div align="center">
 
-企业级 AI 协同工作台（商用合规单仓）：基于纯 MIT 客户端壳 + 自研 Java 17 企业控制面（多租户/身份/桌面策略/受管资源）与 AI 模型网关计量。
+# Haoz Work
 
-## 目录结构
+**基于 OpenWork（MIT 客户端）与 SmartAdmin 3.x（MIT 后台底座）深度改造的企业级 AI 协同工作台**
 
-| 目录 | 说明 | 技术栈 / 包名 |
+[![Java](https://img.shields.io/badge/Java-17-orange?logo=openjdk)](https://openjdk.org/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.4-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
+[![Vue 3](https://img.shields.io/badge/Admin%20Web-Vue%203%20%2B%20AntDV%204-42b883?logo=vuedotjs)](https://vuejs.org/)
+[![Electron](https://img.shields.io/badge/Client-React%20%2B%20Electron-47848F?logo=electron)](https://www.electronjs.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql)](https://www.postgresql.org/)
+[![License](https://img.shields.io/badge/License-MIT-blue.svg)](#开源合规与致谢)
+
+**简体中文** · [English](./README.en.md)
+
+<br />
+
+<img src="./docs/images/client-home.png" width="820" alt="Haoz Work 全中文桌面工作台与企业模型选择器" />
+
+</div>
+
+---
+
+## 项目简介
+
+**Haoz Work** 是面向国内企业私有化部署场景打造的企业级 AI 协同工作台，由两个成熟的 MIT 开源项目深度融合与洁净室重构而成：
+
+- **客户端侧（源自 [`different-ai/openwork`](https://github.com/different-ai/openwork) 纯 MIT 部分）**：物理剥离原仓库中受商业协议约束的 `ee/` 目录，对桌面端（Electron）与 Web 端界面进行 **100% 简体中文深度汉化**，并完整打通自研控制面认证、模型目录同步、受控网关密钥签发与实时用量看板。
+- **服务端与运营台侧（源自 [`lab1024/smart-admin`](https://github.com/1024-lab/smart-admin) 3.x MIT 底座）**：以 **Java 17 + Spring Boot 3.5 + MyBatis-Plus + PostgreSQL 17 + Redis** 洁净室独立实现了完整的**企业控制面（`openwork-den`）**与**企业 AI 模型网关（`openwork-gateway`）**，并原生融入 SmartAdmin 3.x（Vue 3 + Ant Design Vue 4）权限与运营管理体系。
+
+> 一句话定位：让企业员工无需自备 API Key、零门槛用上公司统一采购的大模型、MCP 工具与内部插件；同时让企业 IT 管理员在一个后台里管住**身份、策略、模型权限、成本账单与安全审计**。
+
+---
+
+## 为什么基于 OpenWork + SmartAdmin 改造？
+
+| 对比维度 | 官方 OpenWork EE | Haoz Work（本项目） |
 |---|---|---|
-| `backend/` | 企业级 Java 后端（`openwork-parent`，`groupId: com.haoz.openwork`） | Java 17 · Spring Boot 3.5.4 · MyBatis-Plus 3.5.12 · PostgreSQL 17 · Redis |
-| `admin-web/` | 企业管理后台前端（组织、策略、模型目录、额度与账单报表） | Vue 3 · TypeScript · Vite · Ant Design Vue 4 |
-| `client/` | 纯 MIT 客户端（Web UI + Electron 桌面壳 + 本地 Server；已物理移除 `ee/`） | TypeScript · pnpm workspace |
-| `sql/` | PostgreSQL 17 Flyway 迁移脚本（`smart_admin/`、`den/`、`gateway/`） | PostgreSQL 17 |
-| `deploy/` | 本地与生产 Docker Compose 编排配置 | Docker Compose |
+| **开源与商用合规** | `ee/` 采用非 MIT 商业许可，超 5 人生产使用需订阅 | **全仓 100% MIT 合规**，物理移除 `ee/`，内置合规门禁脚本自动扫描 |
+| **后端技术栈** | TypeScript / Node 控制面 | **Java 17 + Spring Boot 3.5 + PostgreSQL 17 + Redis**，契合国内企业研发与运维栈 |
+| **管理后台体系** | 独立 Den Web 控制台 | **原生融合 SmartAdmin 3.x**，自带组织架构、RBAC 菜单权限、参数配置与日志审计 |
+| **中文体验** | 默认英文，中文词条缺失 70%+ 且大量页面硬编码英文 | **默认简体中文**，全量补齐 3,095+ 国际化词条与主界面/设置页硬编码汉化 |
+| **AI 网关能力** | 托管式网关 | **私有化全协议网关**：OpenAI Chat/Responses、Anthropic、Gemini 流式透传 + 主备降级 + 密钥轮换 |
 
-## 开源合规基线
+---
 
-- `backend/` 管理底座与 `admin-web/` 源自 `lab1024/smart-admin@1bfb879a`（MIT）。
-- `client/` 源自 `different-ai/openwork@07ef05a5` 纯 MIT 部分，已物理移除 `ee/` 与 `LicenseRef-OpenWork-EE.txt`，可通过 `node client/scripts/check-mit-compliance.mjs` 验证零 EE 引用。
-- 新增企业控制面与 AI 网关模块（`com.haoz.openwork.*`）遵循洁净室原则独立设计与实现。
+## 核心功能全景
 
-## 环境变量配置
+### 1. 企业控制面（`openwork-den`）
 
-复制 `.env.example` 为 `.env`（不入 Git）并填入本地 PostgreSQL / Redis 与主加密密钥配置。
+- **多租户组织与成员管理**：组织创建/席位控制、成员邀请、角色权限（`owner` / `admin` / `member`）、密码重置与一键吊销。
+- **多种企业登录方式**：账号密码登录、桌面/Web 授权回跳与一次性授权码（`ow_hnd_*`）、Redis 邮箱 6 位 OTP 验证码登录（带防刷限频）、**通用 OIDC 企业单点登录**（按邮箱域名自动发现、PKCE 校验与首次登录自动建号入组）。
+- **桌面安全策略下发**：多版本发布「强制仅沙箱模式」「禁止员工自填个人模型 Key」「自定义客户端品牌名」。
+- **企业受管 MCP 连接**：预设模板、一键能力探测（内置 SSRF 防护，阻断云元数据内网地址）、连通性检测、组织共享 AES-256-GCM 加密凭据与成员个人 OAuth2 PKCE 授权。
+- **企业插件市场与资料库同步**：企业插件发布/归档/恢复、绑定受管 MCP、按角色或指定成员细粒度授权、内部市场分发，以及员工个人资料库云端同步（`/v1/me/library`）。
+- **合规治理**：高危工具调用集中审批队列（待审/通过/驳回）与全量控制面操作审计日志。
 
-## 常用验证命令
+<p align="center">
+  <img src="./docs/images/admin-policy.png" width="760" alt="SmartAdmin 桌面安全策略管理页面" />
+</p>
+
+---
+
+### 2. 企业 AI 模型网关（`openwork-gateway`）
+
+- **四大协议原生流式透传**：OpenAI Chat Completions、OpenAI Responses API (`/responses`)、Anthropic Messages、Google Gemini 原生协议（`:generateContent` / `:streamGenerateContent`），全链路 SSE 无缓冲透传。
+- **上游密钥隔离与一键拉取模型**：真实上游 API Key 强制 AES-256-GCM 加密存库、绝不回显；支持在后台**一键从上游拉取可用模型列表**并勾选批量导入为企业统一别名（`gwm_*`）；员工端仅签发受控网关密钥（`ow_gw_*`）。
+- **细粒度模型权限与成员个人 OAuth**：每个模型支持按「指定成员 > 角色 > 全组织」控制可见与调用范围（越权请求网关实时拦截 403）；上游提供商同时支持「组织托管密钥」和「成员个人 OAuth 凭据」两种模式。
+- **高可用与安全运维**：支持**多上游主备自动降级（Fallback）**（首字节前遇超时/连接失败或 HTTP 5xx/429 自动无感切备用上游），支持**全库 6 张密文表主密钥在线轮换**。
+- **实时计量、限流与提额审批**：RPM 限流、日/月 Token 与费用上限拦截、全协议异步 Token 计量、员工客户端实时查看用量并提交提额申请、管理员后台一键审批。
+
+<p align="center">
+  <img src="./docs/images/admin-gateway.png" width="820" alt="SmartAdmin 上游模型与目录管理页面" />
+</p>
+
+<p align="center">
+  <img src="./docs/images/client-usage.png" width="820" alt="客户端全中文用量与额度实时看板" />
+</p>
+
+---
+
+## 系统架构与仓库结构
+
+```mermaid
+flowchart LR
+    Admin["企业管理员\nadmin-web (Vue 3 / 8081)"] -->|"组织 / 策略 / 模型 / MCP / 插件 / 审批"| Backend["sa-admin (Spring Boot 3.5 / 1024)\nopenwork-den 控制面 + openwork-gateway 网关"]
+    Client["员工工作台\nElectron 桌面端 / Web (5173)"] -->|"1. 账号/OIDC 登录 & 策略/模型同步"| Backend
+    Client -->|"2. 持 ow_gw_* 发起流式推理"| Backend
+    Backend -->|"3. 权限/限流/计费/主备降级\n内存解密真实 Key 转发"| Upstream["上游大模型\nOpenAI / DeepSeek / Claude / Gemini"]
+    Backend --> PG[("PostgreSQL 17\nsmart_admin / den / gateway")]
+    Backend --> Redis[("Redis\n会话 / OTP / PKCE / 限流")]
+```
+
+| 目录 | 模块定位 | 核心技术栈 |
+|---|---|---|
+| `backend/sa-base` | SmartAdmin 公共基础能力与 PG JSONB 处理器 | Java 17 · Spring Boot 3.5.4 · MyBatis-Plus 3.5.12 |
+| `backend/openwork-common` | 多版本 AES-256-GCM 加密、ULID 生成、统一上下文与异常 | Java 17 |
+| `backend/openwork-den` | 企业控制面（组织、认证/OIDC、策略、MCP、插件、审批、审计） | Spring Boot · PostgreSQL (`den` schema) · Redis |
+| `backend/openwork-gateway` | AI 模型网关（全协议流式代理、模型权限、主备路由、限流计量） | Spring Boot · `HttpClient` · PostgreSQL (`gateway` schema) |
+| `backend/sa-admin` | 统一运行入口与运营后台管理接口（`ResponseDTO` + Sa-Token） | Spring Boot 可执行 JAR |
+| `admin-web/` | 企业运营管理后台（含 10 个企业 AI 工作台专属页面） | Vue 3 · TypeScript · Vite · Ant Design Vue 4 |
+| `client/` | 纯 MIT 客户端（React UI + Electron 桌面壳 + 本地 `openwork-server`） | React · TypeScript · Electron · pnpm workspace |
+| `sql/postgresql/` | 幂等数据库迁移脚本（`smart_admin/`、`den/`、`gateway/`） | PostgreSQL 17（零跨 schema 外键） |
+| `deploy/` | Docker Compose 部署编排模板 | Docker Compose |
+
+---
+
+## 快速开始（安装与本地运行）
+
+### 1. 环境准备
+
+| 依赖 | 最低版本 | 用途 |
+|---|---|---|
+| **JDK** | 17+（推荐 17 或 21） | 编译与运行 Java 后端 |
+| **Maven** | 3.9+ | 后端多模块构建与测试 |
+| **PostgreSQL** | 17（15+ 兼容） | 存储 `smart_admin`、`den`、`gateway` 三个 schema |
+| **Redis** | 6+ | 会话、OTP 验证码、OAuth PKCE 与 RPM 限流 |
+| **Node.js & pnpm** | Node 22+ · pnpm 10/11 | 构建运行 `admin-web` 与 `client` |
+| **Bun** | 1.2+（仅运行 Electron 桌面端需要） | 编译桌面端内置 `openwork-server` |
+
+### 2. 克隆仓库并配置环境变量
 
 ```bash
-# 1. MIT 合规门禁检查
+git clone https://github.com/zhanghao8686/haoz-work.git
+cd haoz-work
+
+# 复制环境变量模板（.env 已被 .gitignore 忽略，请勿提交真实密钥）
+cp .env.example .env
+```
+
+按你本机的 PostgreSQL、Redis 连接信息编辑 `.env`，并生成一个 32 字节 Base64 主加密密钥填入 `OPENWORK_MASTER_KEY_V1`：
+
+```bash
+openssl rand -base64 32
+```
+
+### 3. 初始化 PostgreSQL 数据库
+
+在 PostgreSQL 中创建数据库（如 `haoz_work`）与业务角色 `openwork_app`，然后按顺序执行幂等迁移脚本：
+
+```bash
+# 1) SmartAdmin 底座表与菜单
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V1__smart_admin_core.sql
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V2__openwork_admin_menus.sql
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V3__smart_admin_support_tables.sql
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V4__smart_admin_system_menus.sql
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V5__openwork_full_parity_menus.sql
+
+# 2) 企业控制面（den schema）
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/den/V1__den_core.sql
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/den/V2__den_full_parity.sql
+
+# 3) AI 模型网关（gateway schema）
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/gateway/V1__gateway_core.sql
+psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/gateway/V2__gateway_full_parity.sql
+```
+
+### 4. 启动后端服务（端口 `1024`）
+
+```bash
+set -a && source .env && set +a
+mvn -f backend/pom.xml -DskipTests package
+
+# 启动时可自动初始化一个演示组织与管理员账号（幂等，已存在则跳过）
+OPENWORK_BOOTSTRAP_ORG_SLUG=haoz-demo \
+OPENWORK_BOOTSTRAP_ORG_NAME="Haoz Work Demo" \
+OPENWORK_BOOTSTRAP_OWNER_EMAIL=demo@haoz.work \
+OPENWORK_BOOTSTRAP_OWNER_PASSWORD="YourDemoPassword123!" \
+java -jar backend/sa-admin/target/sa-admin-dev-1.0.0-SNAPSHOT.jar
+```
+
+启动完成后可访问 Swagger / Knife4j 接口文档：`http://localhost:1024/doc.html`
+
+### 5. 启动管理后台 `admin-web`（端口 `8081`）
+
+```bash
+cd admin-web
+pnpm install
+pnpm run dev
+```
+
+打开 `http://localhost:8081`，使用 `.env` 中配置的 `ADMIN_INIT_USERNAME` / `ADMIN_INIT_PASSWORD` 登录。进入左侧 **企业 AI 工作台 → 上游模型与目录**，添加任意上游大模型（如 DeepSeek / OpenAI / Anthropic / Gemini），点击**「从上游拉取模型」**即可一键导入组织可用模型。
+
+### 6. 启动工作台客户端（Web 预览或 Electron 桌面端）
+
+```bash
+# 方式 A：启动前端开发服务器（端口 5173，用于 Web 预览与热更新）
+cd client
+pnpm install
+pnpm --dir apps/app run dev
+
+# 方式 B：启动完整 Electron 桌面端（支持选择本地文件夹工作区与真实 Agent 执行）
+cd client/apps/desktop
+OPENWORK_DEN_BASE_URL=http://127.0.0.1:1024 \
+OPENWORK_ELECTRON_START_URL=http://localhost:5173 \
+pnpm run dev
+```
+
+> 提示：在 Electron 开发模式下（未打包安装 `.app`/`.exe`），系统尚未注册 `openwork://` 协议；在浏览器完成登录后，复制登录页生成的 `ow_hnd_*` 授权码，点击桌面端**「粘贴登录码」**即可完成登录。
+
+---
+
+## 验证与合规门禁
+
+```bash
+# 1. MIT 开源合规扫描（验证零 ee/ 目录、零 @openwork-ee/ 引用、零默认官方外联）
 node client/scripts/check-mit-compliance.mjs
 
-# 2. Java 后端编译与测试
-mvn -f backend/pom.xml test-compile
+# 2. 后端全量 6 模块自动化测试（31 个单元与集成测试）
+set -a && source .env && set +a
+mvn -f backend/pom.xml test
+
+# 3. 管理后台生产构建检查
+cd admin-web && pnpm run build:prod
 ```
+
+---
+
+## 路线图（Roadmap）
+
+- [x] **V1 · 企业控制面（块 ①）**：多租户组织、密码/OTP/OIDC SSO 登录、桌面安全策略、受管 MCP 连接（探测/SSRF 防护/共享与个人 OAuth 凭据）、企业插件市场与授权、个人资料库同步、高危工具审批、全量审计日志。
+- [x] **V1 · 企业 AI 模型网关（块 ②）**：OpenAI Chat/Responses、Anthropic、Gemini 流式透传、上游一键拉取模型、细粒度模型可见权限、成员个人 OAuth 上游凭据、多上游主备自动降级（Fallback）、全库主密钥在线轮换、RPM/日/月额度控制与提额审批。
+- [x] **V1 · 客户端中文深度本地化**：默认简体中文，覆盖 3,095+ 词条与核心界面/设置页硬编码汉化。
+- [ ] **V2 · 云端运行时与远程协作（块 ③，规划中）**：云端容器沙箱工作区、云端定时自动化任务、多设备远程控制与唤醒。
+
+---
+
+## 开源合规与致谢
+
+本项目遵循 **MIT License** 开源，严格执行洁净室改造边界：
+
+- 致谢 [**different-ai/openwork**](https://github.com/different-ai/openwork)（MIT）：提供优秀的桌面端 AI Agent 工作台前端与本地引擎架构。本项目仅使用其纯 MIT 客户端部分，已物理移除全部 `ee/` 商业代码。
+- 致谢 [**1024-lab/smart-admin**](https://github.com/1024-lab/smart-admin)（MIT）：提供清晰规范的 Java 17 + Spring Boot 3 + Vue 3 企业级管理后台底座。

@@ -53,6 +53,7 @@ import { favoriteModelShortcutLabel } from "@/react-app/shell/favorite-model-sho
 import { fastModeShortcutLabel } from "@/react-app/shell/fast-mode-shortcut";
 import { resolveThinkingModeShortcutOs, thinkingModeShortcutLabel } from "@/react-app/shell/thinking-mode-shortcut";
 
+import { t } from "@/i18n";
 import { LayoutSection, LayoutStack } from "../settings-layout";
 
 type CatalogModel = ModelRef & {
@@ -400,7 +401,7 @@ function KeyRecorder(props: {
           stop();
         }}
       >
-        {recording ? "Press keys…" : props.keys ? formatChord(props.keys, props.os) : "Set key"}
+        {recording ? t("shortcuts.press_keys") : props.keys ? formatChord(props.keys, props.os) : t("shortcuts.set_key")}
       </button>
     </span>
   );
@@ -424,14 +425,14 @@ function SkillPicker(props: { client: Client | null; directory: string; taken: S
     <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery(""); }}>
       <PopoverTrigger render={<Button size="sm" disabled={!props.client} />}>
         <Plus data-icon="inline-start" />
-        Add skill shortcut
+        {t("shortcuts.add_skill_shortcut")}
       </PopoverTrigger>
       <PopoverContent align="end" className="flex max-h-[min(var(--available-height),24rem)] w-80 flex-col gap-1 overflow-hidden rounded-xl p-1.5">
-        <Input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search skills" aria-label="Search skills" className="h-8" />
-        <ul aria-label="Skills" className="flex min-h-0 flex-col overflow-y-auto">
-          {commandsQuery.isPending ? <li className="px-2 py-3 text-sm text-dls-secondary">Loading skills…</li> : null}
+        <Input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("shortcuts.search_skills")} aria-label={t("shortcuts.search_skills")} className="h-8" />
+        <ul aria-label={t("shortcuts.skills")} className="flex min-h-0 flex-col overflow-y-auto">
+          {commandsQuery.isPending ? <li className="px-2 py-3 text-sm text-dls-secondary">{t("shortcuts.loading_skills")}</li> : null}
           {!commandsQuery.isPending && options.length === 0 ? (
-            <li className="px-2 py-3 text-sm text-dls-secondary">{needle ? "No matching skills." : "No skills in this workspace yet."}</li>
+            <li className="px-2 py-3 text-sm text-dls-secondary">{needle ? t("shortcuts.no_matching_skills") : t("shortcuts.no_workspace_skills")}</li>
           ) : null}
           {options.map((command) => (
             <li key={command.id}>
@@ -491,28 +492,29 @@ function ActionShortcutsSection(props: {
     <>
       <LayoutSection>
         <div className="flex flex-col">
-          <h2 className="pb-1.5 text-sm font-semibold text-dls-text">Actions</h2>
-          <ul aria-label="Action shortcuts" className="flex flex-col border-t border-dls-border">
+          <h2 className="pb-1.5 text-sm font-semibold text-dls-text">{t("shortcuts.actions")}</h2>
+          <ul aria-label={t("shortcuts.actions")} className="flex flex-col border-t border-dls-border">
             {APP_ACTIONS.map((definition) => {
               const keys = actionKeys(state, definition.id);
               const overridden = definition.id in overrides;
+              const actionLabel = t(`shortcuts.action.${definition.id}`);
               return (
                 <li key={definition.id} data-testid="action-shortcut-row" data-action={definition.id} className="flex min-h-11 items-center gap-3 border-b border-dls-border px-1">
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm text-dls-text">{definition.label}</span>
+                    <span className="truncate text-sm text-dls-text">{actionLabel}</span>
                     {overridden && definition.defaultKeys ? (
-                      <span className="text-xs text-dls-secondary">Default {formatChord(definition.defaultKeys, os)}</span>
+                      <span className="text-xs text-dls-secondary">{t("shortcuts.default_key", { keys: formatChord(definition.defaultKeys, os) })}</span>
                     ) : null}
                   </span>
                   {definition.fixedKeys ? (
-                    <span className="shrink-0 text-xs text-dls-secondary" title={`${definition.fixedKeys.source} key, always on`}>
-                      {formatChord(definition.fixedKeys.chord, os)} · {definition.fixedKeys.source}
+                    <span className="shrink-0 text-xs text-dls-secondary" title={`${t("shortcuts.app_menu")}`}>
+                      {formatChord(definition.fixedKeys.chord, os)} · {t("shortcuts.app_menu")}
                     </span>
                   ) : null}
                   <KeyRecorder
                     keys={keys}
                     os={os}
-                    label={definition.label}
+                    label={actionLabel}
                     onRecord={(chord) => {
                       const problem = problemFor(chord, { actionId: definition.id });
                       if (!problem) setActionKeys(definition.id, chord);
@@ -521,12 +523,12 @@ function ActionShortcutsSection(props: {
                   />
                   <span className="flex w-16 shrink-0 justify-end gap-1">
                     {overridden && definition.defaultKeys ? (
-                      <Button variant="ghost" size="icon-xs" aria-label={`Reset ${definition.label} to ${formatChord(definition.defaultKeys, os)}`} title="Reset to default" onClick={() => resetAction(definition.id)}>
+                      <Button variant="ghost" size="icon-xs" aria-label={t("shortcuts.reset_to_default")} title={t("shortcuts.reset_to_default")} onClick={() => resetAction(definition.id)}>
                         <RotateCcw />
                       </Button>
                     ) : null}
                     {keys ? (
-                      <Button variant="ghost" size="icon-xs" aria-label={`Clear key for ${definition.label}`} title="Clear key" onClick={() => clearAction(definition, keys)}>
+                      <Button variant="ghost" size="icon-xs" aria-label={t("shortcuts.clear_key")} title={t("shortcuts.clear_key")} onClick={() => clearAction(definition, keys)}>
                         <X />
                       </Button>
                     ) : null}
@@ -542,8 +544,8 @@ function ActionShortcutsSection(props: {
         <div className="flex flex-col">
           <div className="flex min-h-9 items-center justify-between gap-3 pb-1.5">
             <div className="flex items-baseline gap-2">
-              <h2 className="text-sm font-semibold text-dls-text">Skills</h2>
-              <span className="text-xs text-dls-secondary">Puts the skill in the message box</span>
+              <h2 className="text-sm font-semibold text-dls-text">{t("shortcuts.skills")}</h2>
+              <span className="text-xs text-dls-secondary">{t("shortcuts.skills_hint")}</span>
             </div>
             <SkillPicker
               client={props.client}
@@ -552,9 +554,9 @@ function ActionShortcutsSection(props: {
               onPick={setPendingSkill}
             />
           </div>
-          <ul aria-label="Skill shortcuts" className="flex flex-col border-t border-dls-border">
+          <ul aria-label={t("shortcuts.skills")} className="flex flex-col border-t border-dls-border">
             {skills.length === 0 && !pendingSkill ? (
-              <li className="py-4 text-sm text-dls-secondary">No skill shortcuts yet. Add one to start a skill with a key.</li>
+              <li className="py-4 text-sm text-dls-secondary">{t("shortcuts.no_skill_shortcuts")}</li>
             ) : null}
             {skills.map((skill) => (
               <li key={skill.id} data-testid="skill-shortcut-row" className="flex min-h-11 items-center gap-3 border-b border-dls-border px-1">
@@ -672,9 +674,9 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
   };
 
   const chatShortcuts = [
-    { label: "Next saved model", keys: os === "macos" ? "⌃⇧M" : favoriteModelShortcutLabel },
-    { label: "Cycle reasoning", keys: thinkingModeShortcutLabel(thinkingOs) },
-    { label: "Toggle Fast", keys: fastModeShortcutLabel(thinkingOs) },
+    { label: t("shortcuts.chat_next_saved_model"), keys: os === "macos" ? "⌃⇧M" : favoriteModelShortcutLabel },
+    { label: t("shortcuts.chat_cycle_reasoning"), keys: thinkingModeShortcutLabel(thinkingOs) },
+    { label: t("shortcuts.chat_toggle_fast"), keys: fastModeShortcutLabel(thinkingOs) },
   ];
 
   return (
@@ -683,12 +685,12 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
         <div className="flex flex-col">
           <div className="flex min-h-9 items-center justify-between gap-3 pb-1.5">
             <div className="flex items-baseline gap-2">
-              <h2 className="text-sm font-semibold text-dls-text">Model shortcuts</h2>
-              <span className="text-xs text-dls-secondary">{shortcuts.length} of 9 keys set</span>
+              <h2 className="text-sm font-semibold text-dls-text">{t("shortcuts.model_shortcuts")}</h2>
+              <span className="text-xs text-dls-secondary">{t("shortcuts.keys_set_count", { count: shortcuts.length })}</span>
             </div>
             <Button size="sm" onClick={() => setEditor({ shortcut: null, model: null })} disabled={editor !== null && editor.shortcut === null && editor.model === null}>
               <Plus data-icon="inline-start" />
-              Add model shortcut
+              {t("shortcuts.add_model_shortcut")}
             </Button>
           </div>
 
@@ -698,10 +700,10 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
             </div>
           ) : null}
 
-          <ul aria-label="Model shortcuts" className="flex flex-col border-t border-dls-border">
+          <ul aria-label={t("shortcuts.model_shortcuts")} className="flex flex-col border-t border-dls-border">
             {shortcuts.length === 0 && unassigned.length === 0 ? (
               <li className="py-4 text-sm text-dls-secondary">
-                No model shortcuts yet. Add one to switch models with a key.
+                {t("shortcuts.no_model_shortcuts")}
               </li>
             ) : null}
             {shortcuts.map((shortcut) => {
@@ -769,7 +771,7 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
                     <ProviderIcon providerId={favorite.providerID} providerName={model?.providerName} size={16} />
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-dls-text">{title}</span>
-                  <span className="flex w-24 shrink-0 text-xs text-dls-secondary">Unassigned</span>
+                  <span className="flex w-24 shrink-0 text-xs text-dls-secondary">{t("shortcuts.unassigned")}</span>
                   <span className="flex w-16 shrink-0 justify-end">
                     <Button variant="ghost" size="icon-xs" aria-label={`Set a key for ${title}`} onClick={() => setEditor({ shortcut: null, model: favorite })}>
                       <Pencil />
@@ -786,8 +788,8 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
 
       <LayoutSection>
         <div className="flex flex-col">
-          <h2 className="pb-1.5 text-sm font-semibold text-dls-text">Chat</h2>
-          <ul aria-label="Chat shortcuts" className="flex flex-col border-t border-dls-border">
+          <h2 className="pb-1.5 text-sm font-semibold text-dls-text">{t("shortcuts.chat")}</h2>
+          <ul aria-label={t("shortcuts.chat")} className="flex flex-col border-t border-dls-border">
             {chatShortcuts.map((entry) => (
               <li key={entry.label} className="flex min-h-11 items-center gap-3 border-b border-dls-border px-1">
                 <span className="flex-1 text-sm text-dls-text">{entry.label}</span>

@@ -7,6 +7,8 @@ import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.gateway.module.catalog.service.GwCatalogService;
 import com.haoz.openwork.gateway.module.key.service.GwApiKeyService;
+import com.haoz.openwork.gateway.module.route.domain.entity.GwModelRouteEntity;
+import com.haoz.openwork.gateway.module.route.service.GwModelRouteService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
@@ -25,7 +27,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -42,6 +48,7 @@ public class GwProxyService {
 
     private final GwApiKeyService apiKeyService;
     private final GwCatalogService catalogService;
+    private final GwModelRouteService modelRouteService;
     private final ObjectProvider<GwQuotaGuard> quotaGuardProvider;
     private final ObjectProvider<GwUsageRecorder> usageRecorderProvider;
     private final ObjectMapper objectMapper;
@@ -50,11 +57,13 @@ public class GwProxyService {
     public GwProxyService(
             GwApiKeyService apiKeyService,
             GwCatalogService catalogService,
+            GwModelRouteService modelRouteService,
             ObjectProvider<GwQuotaGuard> quotaGuardProvider,
             ObjectProvider<GwUsageRecorder> usageRecorderProvider,
             ObjectMapper objectMapper) {
         this.apiKeyService = apiKeyService;
         this.catalogService = catalogService;
+        this.modelRouteService = modelRouteService;
         this.quotaGuardProvider = quotaGuardProvider;
         this.usageRecorderProvider = usageRecorderProvider;
         this.objectMapper = objectMapper;
@@ -102,16 +111,22 @@ public class GwProxyService {
             guard.checkBeforeForward(key.organizationId(), key.userId());
         }
 
-        // 5. 将 model 别名替换为上游真实模型名，OpenAI 流式默认开启 usage 回传
-        reqNode.put("model", target.model().getUpstreamModelName());
+        // 5. OpenAI 流式默认开启 usage 回传，并构建主上游 + 备用 Fallback 候选链
         if ("openai".equals(protocol) && isStream && !reqNode.has("stream_options")) {
             ObjectNode streamOpts = objectMapper.createObjectNode();
             streamOpts.put("include_usage", true);
             reqNode.set("stream_options", streamOpts);
         }
 
-        return executeForward(key, providerId, protocol, gatewayModelId, target, isStream,
-                target.provider().getBaseUrl() + upstreamPath, writeBytes(reqNode), requestId, anthropicVersionHeader, startMs);
+        List<CandidateTarget> candidates = buildCandidates(key.organizationId(), key.userId(), gatewayModelId, target);
+        return executeForwardWithFallback(key, protocol, gatewayModelId, target, candidates, isStream,
+                candidate -> candidate.target().provider().getBaseUrl() + upstreamPath,
+                candidate -> {
+                    ObjectNode copy = reqNode.deepCopy();
+                    copy.put("model", candidate.upstreamModelName());
+                    return writeBytes(copy);
+                },
+                requestId, anthropicVersionHeader, startMs);
     }
 
     /**
@@ -149,59 +164,135 @@ public class GwProxyService {
             guard.checkBeforeForward(key.organizationId(), key.userId());
         }
 
-        String suffix = "/v1beta/models/" + target.model().getUpstreamModelName() + ":" + action + (isStream ? "?alt=sse" : "");
-        return executeForward(key, providerId, "gemini", gatewayModelId, target, isStream,
-                target.provider().getBaseUrl() + suffix,
-                rawRequestBody.getBytes(StandardCharsets.UTF_8), requestId, null, startMs);
+        byte[] rawBytes = rawRequestBody.getBytes(StandardCharsets.UTF_8);
+        List<CandidateTarget> candidates = buildCandidates(key.organizationId(), key.userId(), gatewayModelId, target);
+        return executeForwardWithFallback(key, "gemini", gatewayModelId, target, candidates, isStream,
+                candidate -> candidate.target().provider().getBaseUrl()
+                        + "/v1beta/models/" + candidate.upstreamModelName() + ":" + action + (isStream ? "?alt=sse" : ""),
+                candidate -> rawBytes,
+                requestId, null, startMs);
     }
 
-    private ResponseEntity<StreamingResponseBody> executeForward(
+    /**
+     * 组装主上游与 gw_model_route 启用的备用路由有序候选链（去重）。
+     */
+    private List<CandidateTarget> buildCandidates(
+            String organizationId,
+            String userId,
+            String gatewayModelId,
+            GwCatalogService.ResolvedUpstreamTarget primary) {
+        List<CandidateTarget> list = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+
+        int primaryTimeout = primary.provider().getTimeoutMs() != null ? primary.provider().getTimeoutMs() : 120000;
+        list.add(new CandidateTarget(primary, primary.model().getUpstreamModelName(), primaryTimeout));
+        seen.add(primary.provider().getId() + "::" + primary.model().getUpstreamModelName());
+
+        List<GwModelRouteEntity> routes = modelRouteService.listEnabledRoutes(organizationId, gatewayModelId);
+        for (GwModelRouteEntity route : routes) {
+            String dedupKey = route.getProviderId() + "::" + route.getUpstreamModelId();
+            if (!seen.add(dedupKey)) {
+                continue;
+            }
+            try {
+                GwCatalogService.ResolvedUpstreamTarget fb = catalogService.resolveFallbackProvider(
+                        organizationId, route.getProviderId(), primary.model(), userId);
+                if (fb != null) {
+                    int timeout = route.getTimeoutMs() != null && route.getTimeoutMs() > 0 ? route.getTimeoutMs() : 30000;
+                    list.add(new CandidateTarget(fb, route.getUpstreamModelId(), timeout));
+                }
+            } catch (Exception ex) {
+                log.warn("Skip unavailable fallback route id={} provider={}: {}", route.getId(), route.getProviderId(), ex.getMessage());
+            }
+        }
+        return list;
+    }
+
+    /**
+     * 按候选顺序尝试上游转发：在首字节写入客户端前，若遇到连接失败/超时或 5xx/429 则自动无缝切换下一个备用上游。
+     */
+    private ResponseEntity<StreamingResponseBody> executeForwardWithFallback(
             GwApiKeyService.AuthenticatedKey key,
-            String providerId,
             String protocol,
             String gatewayModelId,
-            GwCatalogService.ResolvedUpstreamTarget target,
+            GwCatalogService.ResolvedUpstreamTarget primaryTarget,
+            List<CandidateTarget> candidates,
             boolean isStream,
-            String targetUrl,
-            byte[] forwardBytes,
+            java.util.function.Function<CandidateTarget, String> urlBuilder,
+            java.util.function.Function<CandidateTarget, byte[]> bodyBuilder,
             String requestId,
             String anthropicVersionHeader,
             long startMs) {
-        int timeoutMs = target.provider().getTimeoutMs() != null ? target.provider().getTimeoutMs() : 120000;
+        CompletableFuture<HttpResponse<InputStream>> winningFuture = null;
+        HttpResponse<InputStream> winningResp = null;
+        CandidateTarget winningCandidate = null;
 
-        HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
-                .uri(URI.create(targetUrl))
-                .timeout(Duration.ofMillis(timeoutMs))
-                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(forwardBytes));
+        for (int i = 0; i < candidates.size(); i++) {
+            CandidateTarget candidate = candidates.get(i);
+            boolean hasNext = i < candidates.size() - 1;
+            String targetUrl = urlBuilder.apply(candidate);
+            byte[] forwardBytes = bodyBuilder.apply(candidate);
 
-        if ("anthropic".equals(protocol)) {
-            reqBuilder.header("x-api-key", target.plaintextApiKey());
-            reqBuilder.header("anthropic-version", StringUtils.hasText(anthropicVersionHeader) ? anthropicVersionHeader : "2023-06-01");
-        } else if ("gemini".equals(protocol)) {
-            reqBuilder.header("x-goog-api-key", target.plaintextApiKey());
-        } else {
-            reqBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + target.plaintextApiKey());
-        }
-        for (Map.Entry<String, String> entry : target.extraHeaders().entrySet()) {
-            if (StringUtils.hasText(entry.getKey()) && entry.getValue() != null) {
-                reqBuilder.header(entry.getKey(), entry.getValue());
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                    .uri(URI.create(targetUrl))
+                    .timeout(Duration.ofMillis(candidate.timeoutMs()))
+                    .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(forwardBytes));
+
+            if ("anthropic".equals(protocol)) {
+                reqBuilder.header("x-api-key", candidate.target().plaintextApiKey());
+                reqBuilder.header("anthropic-version", StringUtils.hasText(anthropicVersionHeader) ? anthropicVersionHeader : "2023-06-01");
+            } else if ("gemini".equals(protocol)) {
+                reqBuilder.header("x-goog-api-key", candidate.target().plaintextApiKey());
+            } else {
+                reqBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + candidate.target().plaintextApiKey());
             }
+            for (Map.Entry<String, String> entry : candidate.target().extraHeaders().entrySet()) {
+                if (StringUtils.hasText(entry.getKey()) && entry.getValue() != null) {
+                    reqBuilder.header(entry.getKey(), entry.getValue());
+                }
+            }
+
+            CompletableFuture<HttpResponse<InputStream>> future = httpClient.sendAsync(
+                    reqBuilder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> upstreamResp;
+            try {
+                upstreamResp = future.join();
+            } catch (Exception ex) {
+                log.warn("Upstream request failed for provider={} model={} (hasFallback={}): {}",
+                        candidate.target().provider().getId(), candidate.upstreamModelName(), hasNext, ex.getMessage());
+                if (hasNext) {
+                    continue;
+                }
+                throw new DenApiException(502, "upstream_unavailable", "上游大模型服务暂时不可用");
+            }
+
+            int statusCode = upstreamResp.statusCode();
+            if (hasNext && (statusCode >= 500 || statusCode == 429)) {
+                log.warn("Upstream returned HTTP {} for provider={} model={}, switching to fallback route",
+                        statusCode, candidate.target().provider().getId(), candidate.upstreamModelName());
+                try {
+                    upstreamResp.body().close();
+                } catch (IOException ignored) {
+                }
+                continue;
+            }
+
+            winningFuture = future;
+            winningResp = upstreamResp;
+            winningCandidate = candidate;
+            break;
         }
 
-        // 6. 发起上游请求并获取流式响应头
-        CompletableFuture<HttpResponse<InputStream>> future = httpClient.sendAsync(
-                reqBuilder.build(), HttpResponse.BodyHandlers.ofInputStream());
-        HttpResponse<InputStream> upstreamResp;
-        try {
-            upstreamResp = future.join();
-        } catch (Exception ex) {
-            log.warn("Upstream request failed for provider={} model={}: {}", providerId, gatewayModelId, ex.getMessage());
+        if (winningResp == null || winningCandidate == null) {
             throw new DenApiException(502, "upstream_unavailable", "上游大模型服务暂时不可用");
         }
 
-        int statusCode = upstreamResp.statusCode();
-        String upstreamContentType = upstreamResp.headers()
+        final CompletableFuture<HttpResponse<InputStream>> finalFuture = winningFuture;
+        final HttpResponse<InputStream> finalResp = winningResp;
+        final CandidateTarget finalCandidate = winningCandidate;
+        final int statusCode = finalResp.statusCode();
+        String upstreamContentType = finalResp.headers()
                 .firstValue(HttpHeaders.CONTENT_TYPE)
                 .orElse(isStream ? "text/event-stream;charset=UTF-8" : MediaType.APPLICATION_JSON_VALUE);
         if (isStream && upstreamContentType.toLowerCase().startsWith("text/event-stream")
@@ -212,6 +303,7 @@ public class GwProxyService {
         HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.set(HttpHeaders.CONTENT_TYPE, upstreamContentType);
         responseHeaders.set("X-Request-Id", requestId);
+        responseHeaders.set("X-Gateway-Provider-Id", finalCandidate.target().provider().getId());
         if (isStream) {
             responseHeaders.set(HttpHeaders.CACHE_CONTROL, "no-cache");
             responseHeaders.set("X-Accel-Buffering", "no");
@@ -224,7 +316,7 @@ public class GwProxyService {
             AtomicInteger cacheReadTokens = new AtomicInteger(0);
             Integer ttftMs = null;
 
-            try (InputStream upstreamIn = upstreamResp.body()) {
+            try (InputStream upstreamIn = finalResp.body()) {
                 if (isStream) {
                     byte[] buf = new byte[1024];
                     StringBuilder sseLineBuffer = new StringBuilder();
@@ -252,7 +344,7 @@ public class GwProxyService {
                 }
             } catch (IOException clientAbort) {
                 // 客户端主动停止或断开连接，立即取消上游请求释放资源
-                future.cancel(true);
+                finalFuture.cancel(true);
                 log.debug("Client disconnected during streaming proxy requestId={}", requestId);
             } finally {
                 GwUsageRecorder recorder = usageRecorderProvider.getIfAvailable();
@@ -263,15 +355,15 @@ public class GwProxyService {
                             key.organizationId(),
                             key.userId(),
                             key.apiKeyId(),
-                            providerId,
+                            finalCandidate.target().provider().getId(),
                             gatewayModelId,
-                            target.model().getUpstreamModelName(),
+                            finalCandidate.upstreamModelName(),
                             statusCode,
                             promptTokens.get(),
                             completionTokens.get(),
                             cacheReadTokens.get(),
-                            target.model().getInputPricePerMillion(),
-                            target.model().getOutputPricePerMillion(),
+                            primaryTarget.model().getInputPricePerMillion(),
+                            primaryTarget.model().getOutputPricePerMillion(),
                             latencyMs,
                             ttftMs
                     ));
@@ -281,6 +373,11 @@ public class GwProxyService {
 
         return ResponseEntity.status(statusCode).headers(responseHeaders).body(body);
     }
+
+    private record CandidateTarget(
+            GwCatalogService.ResolvedUpstreamTarget target,
+            String upstreamModelName,
+            int timeoutMs) {}
 
     private void collectSseUsage(
             StringBuilder lineBuf,

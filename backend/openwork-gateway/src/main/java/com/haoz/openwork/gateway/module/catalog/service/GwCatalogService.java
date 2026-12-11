@@ -252,6 +252,24 @@ public class GwCatalogService implements GwCatalogFacade {
         return new ResolvedUpstreamTarget(provider, model, plaintextApiKey, parseHeaders(provider.getExtraHeadersJson()));
     }
 
+    /**
+     * 供多上游 Fallback 路由直接解析备用提供商连接与凭据（不要求模型重复挂载到备用提供商目录）。
+     */
+    public ResolvedUpstreamTarget resolveFallbackProvider(
+            String organizationId, String providerId, GwModelCatalogEntity primaryModel, String userId) {
+        GwUpstreamProviderEntity provider = providerDao.selectById(providerId);
+        if (provider == null || !organizationId.equals(provider.getOrganizationId()) || !Boolean.TRUE.equals(provider.getEnabledFlag())) {
+            return null;
+        }
+        String plaintextApiKey;
+        if ("member_oauth".equalsIgnoreCase(provider.getAuthMode())) {
+            plaintextApiKey = memberCredentialService.decryptAccessToken(organizationId, providerId, userId);
+        } else {
+            plaintextApiKey = cryptoService.decrypt(provider.getApiKeyEnc());
+        }
+        return new ResolvedUpstreamTarget(provider, primaryModel, plaintextApiKey, parseHeaders(provider.getExtraHeadersJson()));
+    }
+
     private GwUpstreamProviderVO toProviderVO(GwUpstreamProviderEntity entity, List<GwModelCatalogVO> models) {
         return GwUpstreamProviderVO.builder()
                 .id(entity.getId())

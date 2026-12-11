@@ -90,6 +90,37 @@ public class DenGatewaySyncController {
                 credentialStatus = "org_credential_missing";
             }
 
+            String effectiveCredSetId = credentialSetId != null
+                    ? credentialSetId
+                    : "gcs_" + (p.getId().startsWith("ipr_") ? p.getId().substring(4) : p.getId());
+            String groupId = "gmg_" + (p.getId().startsWith("ipr_") ? p.getId().substring(4) : p.getId());
+            List<DenLlmProvidersVO.DenProviderModelVO> mappedModels = allowedModels.stream()
+                    .map(m -> {
+                        String modelAlias = m.getGatewayModelId();
+                        String displayName = m.getDisplayName() != null && !m.getDisplayName().isBlank()
+                                ? m.getDisplayName()
+                                : modelAlias;
+                        return DenLlmProvidersVO.DenProviderModelVO.builder()
+                                .id(modelAlias)
+                                .name(displayName)
+                                .config(Map.of("id", modelAlias, "name", displayName))
+                                .upstreamModelId(m.getUpstreamModelName())
+                                .modelGroupId(groupId)
+                                .modelGroupName(p.getName())
+                                .credentialSetId(effectiveCredSetId)
+                                .credentialSetName(p.getName())
+                                .gatewayModelId(modelAlias)
+                                .upstreamModelName(m.getUpstreamModelName())
+                                .displayName(displayName)
+                                .providerId(m.getProviderId())
+                                .inputPricePerMillion(m.getInputPricePerMillion())
+                                .outputPricePerMillion(m.getOutputPricePerMillion())
+                                .isDefault(m.getIsDefault())
+                                .enabled(m.getEnabled())
+                                .build();
+                    })
+                    .toList();
+
             items.add(DenLlmProvidersVO.DenProviderItemVO.builder()
                     .id(p.getId())
                     .providerId(p.getId())
@@ -101,7 +132,7 @@ public class DenGatewaySyncController {
                     .protocolFamily(p.getProtocolFamily())
                     .gatewayBaseUrl(origin + "/api/v1/providers/" + p.getId())
                     .updatedAt(java.time.Instant.now().toString())
-                    .models(allowedModels)
+                    .models(mappedModels)
                     .build());
         }
         return DenLlmProvidersVO.builder()

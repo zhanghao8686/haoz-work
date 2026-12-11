@@ -1,6 +1,7 @@
 import type { GatewayUsableModel } from "@openwork/types/den/gateway";
 
 const GATEWAY_MODEL_ID = /^gwm_[0-7][0-9a-hjkmnp-tv-z]{25}_[0-7][0-9a-hjkmnp-tv-z]{25}_[0-7][0-9a-hjkmnp-tv-z]{25}$/;
+const SELF_HOSTED_GATEWAY_MODEL_ID = /^gwm_[a-zA-Z0-9._-]+$/;
 
 export function gatewayModelCredentialSetId(modelId: unknown): string | undefined {
   if (typeof modelId !== "string" || !GATEWAY_MODEL_ID.test(modelId)) return undefined;
@@ -18,9 +19,16 @@ export function parseGatewayUsableModel(value: unknown, credentialSetId?: unknow
     || !("modelGroupName" in value) || typeof value.modelGroupName !== "string"
     || !("credentialSetId" in value) || typeof value.credentialSetId !== "string"
     || (credentialSetId !== undefined && value.credentialSetId !== credentialSetId)
-    || gatewayModelCredentialSetId(value.id) !== value.credentialSetId
-    || value.id.split("_")[1] !== value.modelGroupId.slice(4)
     || !("credentialSetName" in value) || typeof value.credentialSetName !== "string") return null;
+
+  const isCompositeId = GATEWAY_MODEL_ID.test(value.id);
+  if (isCompositeId) {
+    if (gatewayModelCredentialSetId(value.id) !== value.credentialSetId
+      || value.id.split("_")[1] !== value.modelGroupId.slice(4)) return null;
+  } else if (!SELF_HOSTED_GATEWAY_MODEL_ID.test(value.id)) {
+    return null;
+  }
+
   return {
     id: value.id, name: value.name, config: { ...value.config, id: value.id },
     upstreamModelId: value.upstreamModelId, modelGroupId: value.modelGroupId, modelGroupName: value.modelGroupName,

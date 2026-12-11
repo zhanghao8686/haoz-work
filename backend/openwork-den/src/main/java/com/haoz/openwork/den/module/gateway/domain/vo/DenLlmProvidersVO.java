@@ -4,7 +4,9 @@ import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
 import lombok.Builder;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 客户端拉取组织可用模型提供商列表的返回对象（GET /v1/llm-providers、/v1/inference-providers）。
@@ -122,8 +124,96 @@ public class DenLlmProvidersVO {
         private String updatedAt;
 
         /**
-         * 该提供商下开放给员工使用的模型列表（gwm_*）
+         * 该提供商下开放给员工使用的模型列表（gwm_*，同时兼容客户端 GatewayUsableModel 与内部字段）
          */
-        private List<GwModelCatalogVO> models;
+        private List<DenProviderModelVO> models;
+    }
+
+    /**
+     * 客户端网关可用模型返回项（完整对齐客户端 parseGatewayUsableModel 契约）。
+     */
+    @Data
+    @Builder
+    public static class DenProviderModelVO {
+
+        /**
+         * 模型唯一标识（即对外网关别名 gwm_*）
+         */
+        private String id;
+
+        /**
+         * 前端展示名称
+         */
+        private String name;
+
+        /**
+         * 客户端模型配置对象（至少包含 id 与 name）
+         */
+        private Map<String, Object> config;
+
+        /**
+         * 上游真实模型标识
+         */
+        private String upstreamModelId;
+
+        /**
+         * 所属模型分组 ID（gmg_*）
+         */
+        private String modelGroupId;
+
+        /**
+         * 所属模型分组名称
+         */
+        private String modelGroupName;
+
+        /**
+         * 关联凭据集 ID（gcs_*）
+         */
+        private String credentialSetId;
+
+        /**
+         * 关联凭据集名称
+         */
+        private String credentialSetName;
+
+        /**
+         * 兼容字段：网关模型别名（与 id 一致）
+         */
+        private String gatewayModelId;
+
+        /**
+         * 兼容字段：上游真实模型名（与 upstreamModelId 一致）
+         */
+        private String upstreamModelName;
+
+        /**
+         * 兼容字段：前端展示名（与 name 一致）
+         */
+        private String displayName;
+
+        /**
+         * 兼容字段：所属上游提供商 ID
+         */
+        private String providerId;
+
+        /**
+         * 输入单价（每百万 Token）
+         */
+        private BigDecimal inputPricePerMillion;
+
+        /**
+         * 输出单价（每百万 Token）
+         */
+        private BigDecimal outputPricePerMillion;
+
+        /**
+         * 是否为组织默认模型
+         */
+        private Boolean isDefault;
+
+        /**
+         * 是否启用
+         */
+        private Boolean enabled;
     }
 }

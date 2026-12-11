@@ -54,6 +54,15 @@ export const openworkAdminApi = {
   revokePluginAccess: (orgId: string, pluginId: string, grantId: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/plugins/${pluginId}/access/${grantId}/revoke`, {}),
 
+  // ========== SSO 单点登录与工具审批 ==========
+  listSsoProviders: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/sso/providers`),
+  saveSsoProvider: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/sso/providers/save`, form),
+  listToolApprovals: (orgId: string, status?: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/tool-approvals`, status ? { status } : undefined),
+  decideToolApproval: (orgId: string, approvalId: string, form: { decision: string; note?: string }) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/tool-approvals/${approvalId}/decision`, form),
+
   // ========== AI 模型网关与目录 ==========
   listProviders: (orgId: string) => getRequest(`/admin/openwork/gateway/org/${orgId}/providers`),
   createProvider: (orgId: string, form: Record<string, any>) =>

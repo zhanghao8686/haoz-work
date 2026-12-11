@@ -107,19 +107,6 @@ public class DenCompatController {
     }
 
     /**
-     * 组织已启用 MCP 连接列表。
-     */
-    @GetMapping("/v1/mcp-connections")
-    public DenMcpConnectionsVO listMcpConnections() {
-        DenRequestContext ctx = DenRequestContextHolder.require();
-        List<DenManagedResourceVO> connections = resourceService.listEnabledByOrg(ctx.getOrganizationId(), "mcp")
-                .stream()
-                .map(resourceService::toSafeView)
-                .toList();
-        return DenMcpConnectionsVO.builder().connections(connections).build();
-    }
-
-    /**
      * 组织受管市场列表（首期返回空列表）。
      */
     @GetMapping("/v1/marketplaces")

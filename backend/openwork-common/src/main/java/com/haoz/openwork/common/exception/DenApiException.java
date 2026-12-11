@@ -46,4 +46,8 @@ public class DenApiException extends RuntimeException {
     public static DenApiException conflict(String code, String message) {
         return new DenApiException(409, code, message);
     }
+
+    public static DenApiException tooManyRequests(String code, String message) {
+        return new DenApiException(429, code, message);
+    }
 }

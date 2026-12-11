@@ -109,6 +109,50 @@ public class DenAuthService implements DenSessionResolver {
     }
 
     /**
+     * 邮箱已通过验证码或单点登录核验后直接签发长期会话令牌。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public DenLoginVO loginByVerifiedEmail(String email, String clientType) {
+        String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
+        DenUserEntity user = userDao.selectOne(new LambdaQueryWrapper<DenUserEntity>()
+                .eq(DenUserEntity::getEmail, normalizedEmail));
+        if (user == null || !"active".equals(user.getStatus())) {
+            throw DenApiException.unauthorized("账号不存在或已停用");
+        }
+        List<DenOrganizationEntity> orgs = organizationService.listActiveOrganizationsForUser(user.getId());
+        String resolvedOrgId = resolveActiveOrgId(user.getActiveOrgId(), orgs);
+
+        user.setActiveOrgId(resolvedOrgId);
+        user.setLastLoginAt(LocalDateTime.now());
+        userDao.updateById(user);
+
+        String rawToken = issueSession(user.getId(), resolvedOrgId, StringUtils.isBlank(clientType) ? "web" : clientType.trim());
+        DenOrganizationEntity activeOrg = resolvedOrgId != null ? organizationDao.selectById(resolvedOrgId) : null;
+
+        return DenLoginVO.builder()
+                .token(rawToken)
+                .user(buildUserVO(user))
+                .activeOrgId(resolvedOrgId)
+                .organization(activeOrg != null ? buildOrgVO(activeOrg, findActiveRole(activeOrg.getId(), user.getId())) : null)
+                .build();
+    }
+
+    /**
+     * 按明文 Bearer 令牌吊销对应会话（用于 /api/auth/sign-out 兼容退出登录）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void revokeSessionByRawToken(String rawToken) {
+        if (StringUtils.isBlank(rawToken)) {
+            return;
+        }
+        String tokenHash = TokenHashUtil.sha256Hex(rawToken.trim());
+        sessionDao.update(null, new LambdaUpdateWrapper<DenClientSessionEntity>()
+                .eq(DenClientSessionEntity::getTokenHash, tokenHash)
+                .isNull(DenClientSessionEntity::getRevokedAt)
+                .set(DenClientSessionEntity::getRevokedAt, LocalDateTime.now()));
+    }
+
+    /**
      * 吊销指定会话。
      */
     @Transactional(rollbackFor = Exception.class)

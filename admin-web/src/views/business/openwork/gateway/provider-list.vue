@@ -94,7 +94,17 @@
     <!-- 模型目录管理抽屉 -->
     <a-drawer v-model:open="modelDrawerVisible" :title="`模型目录 - ${currentProvider?.name || ''}`" width="840">
       <div style="margin-bottom: 12px">
-        <a-button type="primary" @click="modelModalVisible = true">添加 gwm_* 模型</a-button>
+        <a-space>
+          <a-button
+            v-if="currentProvider?.authMode !== 'member_oauth'"
+            type="primary"
+            :loading="discovering"
+            @click="onDiscoverModels"
+          >
+            从上游拉取模型
+          </a-button>
+          <a-button @click="modelModalVisible = true">手动添加 gwm_* 模型</a-button>
+        </a-space>
       </div>
       <a-table
         size="small"
@@ -117,6 +127,53 @@
         </template>
       </a-table>
     </a-drawer>
+
+    <!-- 从上游拉取模型批量导入弹窗 -->
+    <a-modal
+      v-model:open="discoverModalVisible"
+      :title="`从上游拉取模型 - ${currentProvider?.name || ''}`"
+      width="820px"
+      :confirm-loading="batchImporting"
+      ok-text="导入选中模型"
+      @ok="submitBatchImport"
+    >
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px">
+        <a-input-search
+          v-model:value="discoverKeyword"
+          placeholder="搜索上游模型名..."
+          style="width: 280px"
+          allow-clear
+        />
+        <span style="color: #888">共拉取 {{ discoveredModels.length }} 个模型，已勾选 {{ selectedModelKeys.length }} 个</span>
+      </div>
+      <a-table
+        size="small"
+        :data-source="filteredDiscoveredModels"
+        :columns="discoverColumns"
+        row-key="upstreamModelName"
+        :row-selection="{
+          selectedRowKeys: selectedModelKeys,
+          onChange: (keys: any[]) => (selectedModelKeys = keys),
+          getCheckboxProps: (record: any) => ({ disabled: record.alreadyAdded }),
+        }"
+        :pagination="{ pageSize: 10 }"
+        bordered
+      >
+        <template #bodyCell="{ record, column }">
+          <template v-if="column.dataIndex === 'suggestedGatewayModelId'">
+            <a-input v-model:value="record.suggestedGatewayModelId" size="small" :disabled="record.alreadyAdded" />
+          </template>
+          <template v-if="column.dataIndex === 'displayName'">
+            <a-input v-model:value="record.displayName" size="small" :disabled="record.alreadyAdded" />
+          </template>
+          <template v-if="column.dataIndex === 'alreadyAdded'">
+            <a-tag :color="record.alreadyAdded ? 'green' : 'default'">
+              {{ record.alreadyAdded ? '已导入' : '待导入' }}
+            </a-tag>
+          </template>
+        </template>
+      </a-table>
+    </a-modal>
 
     <!-- 添加模型弹窗 -->
     <a-modal v-model:open="modelModalVisible" title="添加组织可用模型（gwm_*）" @ok="submitAddModel">
@@ -207,7 +264,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { message } from 'ant-design-vue';
 import { openworkAdminApi } from '/@/api/business/openwork/openwork-admin-api';
 
@@ -306,6 +363,80 @@ async function onTestConnectivity(record: any) {
 const modelDrawerVisible = ref(false);
 const currentProvider = ref<any>(null);
 const modelModalVisible = ref(false);
+const discovering = ref(false);
+const discoverModalVisible = ref(false);
+const batchImporting = ref(false);
+const discoverKeyword = ref('');
+const discoveredModels = ref<any[]>([]);
+const selectedModelKeys = ref<string[]>([]);
+
+const discoverColumns = [
+  { title: '上游真实模型名', dataIndex: 'upstreamModelName', width: 220 },
+  { title: '网关别名 (gwm_*)', dataIndex: 'suggestedGatewayModelId', width: 210 },
+  { title: '前端展示名', dataIndex: 'displayName' },
+  { title: '状态', dataIndex: 'alreadyAdded', width: 90 },
+];
+
+const filteredDiscoveredModels = computed(() => {
+  const kw = discoverKeyword.value.trim().toLowerCase();
+  if (!kw) return discoveredModels.value;
+  return discoveredModels.value.filter(
+    (m) =>
+      m.upstreamModelName?.toLowerCase().includes(kw) ||
+      m.displayName?.toLowerCase().includes(kw),
+  );
+});
+
+async function onDiscoverModels() {
+  if (!currentProvider.value) return;
+  discovering.value = true;
+  try {
+    const res = await openworkAdminApi.discoverUpstreamModels(selectedOrgId.value, currentProvider.value.id);
+    discoveredModels.value = (res.data || []).map((item: any) => ({ ...item }));
+    selectedModelKeys.value = discoveredModels.value
+      .filter((m) => !m.alreadyAdded)
+      .slice(0, 10)
+      .map((m) => m.upstreamModelName);
+    discoverKeyword.value = '';
+    discoverModalVisible.value = true;
+    if (discoveredModels.value.length === 0) {
+      message.warning('上游接口返回了空模型列表，你也可以选择手动添加');
+    }
+  } finally {
+    discovering.value = false;
+  }
+}
+
+async function submitBatchImport() {
+  if (selectedModelKeys.value.length === 0) {
+    message.warning('请至少勾选一个要导入的模型');
+    return;
+  }
+  const picked = discoveredModels.value
+    .filter((m) => selectedModelKeys.value.includes(m.upstreamModelName) && !m.alreadyAdded)
+    .map((m) => ({
+      gatewayModelId: m.suggestedGatewayModelId,
+      upstreamModelName: m.upstreamModelName,
+      displayName: m.displayName || m.upstreamModelName,
+      inputPricePerMillion: 0,
+      outputPricePerMillion: 0,
+      isDefault: false,
+    }));
+  if (picked.length === 0) {
+    discoverModalVisible.value = false;
+    return;
+  }
+  batchImporting.value = true;
+  try {
+    const res = await openworkAdminApi.batchAddModels(selectedOrgId.value, currentProvider.value.id, picked);
+    const count = Array.isArray(res.data) ? res.data.length : picked.length;
+    message.success(`成功导入 ${count} 个模型到组织目录`);
+    discoverModalVisible.value = false;
+    await loadProviders();
+  } finally {
+    batchImporting.value = false;
+  }
+}
 const modelForm = reactive({
   gatewayModelId: 'gwm_',
   upstreamModelName: '',

@@ -253,17 +253,17 @@ function RequestRow({ bucket, providerName, asking, onAsk, onCancel, onSubmit, p
 function TechnicalDetails({ status }: { status: GatewayUsageStatus }) {
   const { coverage } = status;
   const rows: [string, ReactNode][] = [];
-  if (coverage.trackingStartedAt) rows.push(["Counting since", new Date(coverage.trackingStartedAt).toLocaleString()]);
-  if (coverage.historicalCoverage === "unknown" || coverage.historicalUnknownReason != null) rows.push(["Spend before that", "Not counted"]);
-  if (coverage.unpricedRequests > 0) rows.push(["Requests without a price yet", String(coverage.unpricedRequests)]);
-  if ((coverage.incompleteRequests ?? 0) > 0) rows.push(["Requests still being counted", String(coverage.incompleteRequests)]);
-  if (typeof coverage.pendingRequests === "number" && coverage.pendingRequests > 0) rows.push(["Waiting to be counted", String(coverage.pendingRequests)]);
-  rows.push(["Chats still running", "Added when they finish"]);
-  if (coverage.lastSettlementAt) rows.push(["Last updated", new Date(coverage.lastSettlementAt).toLocaleString()]);
+  if (coverage.trackingStartedAt) rows.push(["开始计量时间", new Date(coverage.trackingStartedAt).toLocaleString()]);
+  if (coverage.historicalCoverage === "unknown" || coverage.historicalUnknownReason != null) rows.push(["此前历史消耗", "未计入"]);
+  if (coverage.unpricedRequests > 0) rows.push(["未配置单价请求数", String(coverage.unpricedRequests)]);
+  if ((coverage.incompleteRequests ?? 0) > 0) rows.push(["仍在计量中的请求", String(coverage.incompleteRequests)]);
+  if (typeof coverage.pendingRequests === "number" && coverage.pendingRequests > 0) rows.push(["等待入账请求数", String(coverage.pendingRequests)]);
+  rows.push(["进行中的对话", "对话结束后自动入账"]);
+  if (coverage.lastSettlementAt) rows.push(["最近更新时间", new Date(coverage.lastSettlementAt).toLocaleString()]);
   return (
     <details className="group text-xs" data-testid="gateway-usage-technical-details">
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-muted-foreground [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="size-3.5 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />Technical details
+        <ChevronRight className="size-3.5 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />技术明细
       </summary>
       <dl className="flex max-w-sm flex-col gap-2 ps-5 pt-3">
         {rows.map(([label, value]) => (

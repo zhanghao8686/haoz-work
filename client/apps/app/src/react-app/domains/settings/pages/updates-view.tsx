@@ -30,8 +30,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 
 const RELEASE_CHANNEL_OPTIONS: { label: string; value: ReleaseChannel }[] = [
-  { label: "Stable", value: "stable" },
-  { label: "Alpha", value: "alpha" },
+  { label: "稳定版", value: "stable" },
+  { label: "Alpha 版", value: "alpha" },
 ];
 
 type UpdateDownloadProgressProps = {
@@ -267,9 +267,9 @@ export function UpdatesView(props: UpdatesViewProps) {
           {props.alphaChannelSupported && props.releaseChannel ? (
             <LayoutSectionItem>
               <LayoutSectionItemHeader>
-                <LayoutSectionItemTitle>Release channel</LayoutSectionItemTitle>
+                <LayoutSectionItemTitle>发布通道</LayoutSectionItemTitle>
                 <LayoutSectionItemDescription>
-                  Stable gets fully tested releases. Alpha includes the very latest changes but may be less polished (macOS only).
+                  稳定版提供经过完整测试的发布版本；Alpha 版包含最新变更，但稳定性可能略低（仅限 macOS）。
                 </LayoutSectionItemDescription>
                 <LayoutSectionItemHeaderActions>
                   <Select
@@ -282,7 +282,7 @@ export function UpdatesView(props: UpdatesViewProps) {
                     }}
                     disabled={!props.onReleaseChannelChange}
                   >
-                    <SelectTrigger aria-label="Release channel" className="w-48">
+                    <SelectTrigger aria-label="发布通道" className="w-48">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

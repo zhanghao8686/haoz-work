@@ -126,15 +126,15 @@ export function AdvancedView(props: AdvancedViewProps) {
   })();
 
   const clientDetailLines = props.clientConnected
-    ? ["Chat and task creation can use the OpenCode engine for this workspace."]
+    ? ["此工作区的对话和任务创建可使用 OpenCode 引擎。"]
     : [
-        "Chat and task creation may fail until OpenCode restarts.",
-        "OpenWork server config sources below can still be inspected.",
+        "在 OpenCode 重启之前，对话和任务创建可能会失败。",
+        "仍可检查下方的 OpenWork 服务器配置来源。",
       ];
 
   const openworkDetailLines = props.openworkServerStatus === "connected"
-    ? ["Runtime DB, workspace config, and migration diagnostics are available."]
-    : ["Runtime config diagnostics need the OpenWork server connection."];
+    ? ["运行时数据库、工作区配置和迁移诊断均已可用。"]
+    : ["运行时配置诊断需要连接 OpenWork 服务器。"];
 
   const submitDebugDeepLink = async () => {
     const rawUrl = debugDeepLinkInput.trim();
@@ -167,7 +167,7 @@ export function AdvancedView(props: AdvancedViewProps) {
     try {
       setConfigStatus(await props.getRuntimeConfigStatus());
     } catch (error) {
-      setConfigStatusError(error instanceof Error ? error.message : "Failed to load runtime config status.");
+      setConfigStatusError(error instanceof Error ? error.message : "加载运行时配置状态失败。");
     } finally {
       setConfigStatusBusy(false);
     }

@@ -37,9 +37,9 @@ import type { OrganizationShareEmptyState } from "@/react-app/domains/settings/p
 
 export function providerAccessLabel(access: DenOrgLlmProviderAccess | undefined): string | null {
   if (!access) return null;
-  if (access.allMembers) return "Everyone";
+  if (access.allMembers) return "所有成员";
   if (access.teamNames.length) return access.teamNames.join(", ");
-  if (access.memberCount) return access.memberCount === 1 ? "1 member" : `${access.memberCount} members`;
+  if (access.memberCount) return `${access.memberCount} 名成员`;
   return null;
 }
 
@@ -158,8 +158,8 @@ export function CloudProvidersView({
         reloadPending: serverSync?.reloadPending === true,
       });
       const providerDetail = provider.source === "openwork"
-        ? `Organization credential · ${provider.models.length ? `${provider.models.length} models` : "All models"}`
-        : `${imported?.source === "openwork_gateway" ? "AI Gateway" : "Organization credential"} · ${provider.credentialMode === "per_member" ? "Each member signs in" : "Shared org key"}`;
+        ? `组织凭据 · ${provider.models.length ? `${provider.models.length} 个模型` : "全部模型"}`
+        : `${imported?.source === "openwork_gateway" ? "AI 网关" : "组织凭据"} · ${provider.credentialMode === "per_member" ? "每位成员各自登录" : "组织共享密钥"}`;
       const detail = status === "blocked"
         ? t("den.cloud_provider_blocked")
         : status === "unavailable"
@@ -218,10 +218,10 @@ export function CloudProvidersView({
           name: provider.name,
           status,
           detail: status === "blocked" ? t("den.cloud_provider_blocked") : isGateway
-            ? `AI Gateway · ${formatGatewayModelPreview(modelNames) ?? "Organization credential"}`
-            : "Managed in Den",
+            ? `AI 网关 · ${formatGatewayModelPreview(modelNames) ?? "组织凭据"}`
+            : "在 Den 中管理",
           metaId: cleanProviderSlug(sourceProviderId),
-          modelCountLabel: modelCount > 0 ? (modelCount === 1 ? "1 model" : `${modelCount} models`) : null,
+          modelCountLabel: modelCount > 0 ? `${modelCount} 个模型` : null,
           credentialReady: !isGateway || provider.modelIds.length > 0,
         };
       });
@@ -247,7 +247,7 @@ export function CloudProvidersView({
         status: allowed ? "needs_credential" : "blocked",
         sourceProviderId: provider.sourceProviderId,
         metaId: cleanProviderSlug(provider.sourceProviderId),
-        detail: allowed ? "AI Gateway · Waiting on admin setup" : t("den.cloud_provider_blocked"),
+        detail: allowed ? "AI 网关 · 等待管理员配置" : t("den.cloud_provider_blocked"),
         credentialReady: false,
       });
     }
@@ -256,7 +256,7 @@ export function CloudProvidersView({
       .map<CloudProviderRow>((row) => {
         if (row.status === "blocked" || (liveGatewayProviders !== null && row.imported?.source === "openwork_gateway")) return row;
         return serverSync?.lastRun?.status === "failed"
-          ? { ...row, status: "unavailable", detail: "Could not verify with Den. Sync again to check access." }
+          ? { ...row, status: "unavailable", detail: "无法通过 Den 验证，请重新同步以检查访问权限。" }
           : row;
       });
     return { rows, waitingRows };
@@ -279,7 +279,7 @@ export function CloudProvidersView({
     let current = true;
     setBusy(true);
     void refreshCloudOrgProviders().catch(() => {
-      if (current) setActionError("Could not verify organization providers. Sync again to retry.");
+      if (current) setActionError("无法验证组织提供商，请重新同步以重试。");
     }).finally(() => { if (current) setBusy(false); });
     return () => { current = false; };
   }, [activeOrganization?.id, isSignedIn, refreshCloudOrgProviders]);
@@ -291,7 +291,7 @@ export function CloudProvidersView({
     try {
       await Promise.all([refreshCloudOrgProviders({ force: true }), runCloudProviderSync("manual")]);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("den.sync_provider_failed", { name: "Cloud providers" }));
+      setActionError(error instanceof Error ? error.message : t("den.sync_provider_failed", { name: "云端提供商" }));
     } finally {
       setBusy(false);
     }
@@ -304,7 +304,7 @@ export function CloudProvidersView({
     try {
       await connectCloudProvider(cloudProviderId);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : t("den.sync_provider_failed", { name: "Cloud provider" }));
+      setActionError(error instanceof Error ? error.message : t("den.sync_provider_failed", { name: "云端提供商" }));
     } finally {
       setActionId(null);
     }
@@ -314,8 +314,8 @@ export function CloudProvidersView({
     const notice = (
       <section className="flex flex-col gap-3" aria-labelledby="ai-providers-organization">
         <div className="space-y-1">
-          <h2 id="ai-providers-organization" className="text-base font-medium text-dls-text">From your organization</h2>
-          <p className="text-sm text-muted-foreground">Providers your team pays for, delivered through the OpenWork Gateway. Nothing to set up on this device.</p>
+          <h2 id="ai-providers-organization" className="text-base font-medium text-dls-text">来自您的组织</h2>
+          <p className="text-sm text-muted-foreground">由您的团队付费并通过 OpenWork Gateway 提供的提供商，无需在此设备上配置。</p>
         </div>
         <div className="flex flex-col gap-4 rounded-2xl border border-dashed border-dls-border px-5 py-5 sm:flex-row sm:items-center">
           <div className="flex shrink-0 items-center -space-x-2" aria-hidden>
@@ -323,10 +323,10 @@ export function CloudProvidersView({
             <span className="flex size-8 items-center justify-center rounded-full border border-dls-border bg-dls-hover text-[11px] font-medium text-muted-foreground">+2</span>
           </div>
           <div className="min-w-0 flex-1 space-y-0.5">
-            <h3 className="text-sm font-medium text-dls-text">No organization yet</h3>
-            <p className="text-sm text-muted-foreground">Sign in to see what your organization already provides. Your keys on this device keep working either way.</p>
+            <h3 className="text-sm font-medium text-dls-text">尚未加入组织</h3>
+            <p className="text-sm text-muted-foreground">登录以查看您的组织已提供的服务。无论是否登录，您在此设备上的密钥仍可正常使用。</p>
           </div>
-          <Button variant="outline" className="shrink-0 self-start sm:self-center" onClick={onOpenAccount}>Sign in to OpenWork</Button>
+          <Button variant="outline" className="shrink-0 self-start sm:self-center" onClick={onOpenAccount}>登录 OpenWork</Button>
         </div>
       </section>
     );
@@ -342,7 +342,7 @@ export function CloudProvidersView({
     && (liveGatewayProviders === null || rows.some((row) => row.status !== "blocked" && row.imported?.source !== "openwork_gateway"));
   const section = (
     <CloudProvidersSection
-      actionError={actionError ?? (hasLegacyServerFailure ? "Could not verify providers with Den. Sync again to retry." : null)}
+      actionError={actionError ?? (hasLegacyServerFailure ? "无法通过 Den 验证提供商，请重新同步以重试。" : null)}
       actionId={actionId}
       busy={busy}
       rows={rows}

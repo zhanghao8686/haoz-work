@@ -101,14 +101,14 @@ function FastTag({ offered }: { offered: boolean }) {
     <span
       data-testid="fast-tag"
       data-offered={offered ? "true" : "false"}
-      title={offered ? "Fast when switching" : "Fast isn't offered for this model right now"}
+      title={offered ? "切换时启用极速模式" : "该模型暂不支持极速模式"}
       className={cn(
         "inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-[11px] font-medium",
         offered ? "border-dls-border text-dls-text" : "border-dls-border text-dls-secondary line-through",
       )}
     >
       <Zap className="size-3" fill="currentColor" aria-hidden />
-      Fast
+      极速
     </span>
   );
 }
@@ -119,16 +119,16 @@ function RowState({ state, onOpenProviders }: { state: ShortcutRowState; onOpenP
       return (
         <span className="flex items-center gap-1.5 text-xs text-dls-secondary">
           <Lock className="size-3" aria-hidden />
-          Blocked by your organization
+          已被组织禁用
         </span>
       );
     case "provider_disconnected":
       return (
         <span className="flex items-center gap-1.5 text-xs text-dls-secondary">
           <span aria-hidden className="size-1.5 rounded-full bg-amber-9" />
-          {state.providerName ?? "Provider"} disconnected
+          {state.providerName ?? "提供商"} 已断开连接
           <button type="button" className="font-medium text-dls-text underline underline-offset-2" onClick={onOpenProviders}>
-            Reconnect
+            重新连接
           </button>
         </span>
       );
@@ -136,7 +136,7 @@ function RowState({ state, onOpenProviders }: { state: ShortcutRowState; onOpenP
       return (
         <span className="flex items-center gap-1.5 text-xs text-dls-secondary">
           <span aria-hidden className="size-1.5 rounded-full bg-red-9" />
-          No longer offered
+          已不再提供
         </span>
       );
     default:
@@ -207,16 +207,16 @@ function ShortcutEditor(props: {
     if (!chord) return;
     const problem = chordProblem(chord, os);
     if (problem?.kind === "needs_modifier") {
-      setRecordError(os === "macos" ? "Use ⌘ or ⌃ with ⌥ or ⇧, like ⌥⌘1." : "Use Ctrl with Alt or Shift, like Ctrl+Alt+1.");
+      setRecordError(os === "macos" ? "请组合使用 ⌘ 或 ⌃ 与 ⌥ 或 ⇧，例如 ⌥⌘1。" : "请组合使用 Ctrl 与 Alt 或 Shift，例如 Ctrl+Alt+1。");
       return;
     }
     if (problem?.kind === "built_in") {
-      setRecordError(`${formatChord(chord, os)} is used for ${problem.label.toLowerCase()}.`);
+      setRecordError(`${formatChord(chord, os)} 已被用于「${problem.label}」。`);
       return;
     }
     const action = props.actionChords.find((entry) => entry.chord === chord);
     if (action) {
-      setRecordError(`${formatChord(chord, os)} is used for ${action.label.toLowerCase()}.`);
+      setRecordError(`${formatChord(chord, os)} 已被用于「${action.label}」。`);
       return;
     }
     setKeys(chord);
@@ -253,12 +253,12 @@ function ShortcutEditor(props: {
       }}
     >
       <div className="flex min-h-10 items-center gap-3">
-        <span className="w-24 shrink-0 text-sm text-dls-secondary">Model</span>
+        <span className="w-24 shrink-0 text-sm text-dls-secondary">模型</span>
         <Popover open={pickerOpen} onOpenChange={(open) => { setPickerOpen(open); if (!open) setPickerQuery(""); }}>
-          <PopoverTrigger render={<Button variant="outline" className="min-w-0 flex-1 justify-between font-normal" aria-label="Model" />}>
+          <PopoverTrigger render={<Button variant="outline" className="min-w-0 flex-1 justify-between font-normal" aria-label="模型" />}>
             <span className="flex min-w-0 items-center gap-2">
               {modelRef ? <ProviderIcon providerId={modelRef.providerID} providerName={model?.providerName} size={16} /> : null}
-              <span className={cn("truncate", !modelLabel && "text-dls-secondary")}>{modelLabel ?? "Choose a model"}</span>
+              <span className={cn("truncate", !modelLabel && "text-dls-secondary")}>{modelLabel ?? "选择模型"}</span>
             </span>
             <ChevronDown className="size-4 shrink-0 text-dls-secondary" />
           </PopoverTrigger>
@@ -272,9 +272,9 @@ function ShortcutEditor(props: {
       </div>
 
       <div className="flex min-h-10 items-center gap-3">
-        <span className="w-24 shrink-0 text-sm text-dls-secondary">Reasoning</span>
+        <span className="w-24 shrink-0 text-sm text-dls-secondary">推理强度</span>
         {efforts.length > 1 ? (
-          <div role="group" aria-label="Reasoning" className="flex flex-wrap gap-0.5 rounded-lg bg-dls-hover p-0.5">
+          <div role="group" aria-label="推理强度" className="flex flex-wrap gap-0.5 rounded-lg bg-dls-hover p-0.5">
             {efforts.map((option) => (
               <button
                 key={option.value ?? "default"}
@@ -291,18 +291,18 @@ function ShortcutEditor(props: {
             ))}
           </div>
         ) : (
-          <span className="text-xs text-dls-secondary">Default</span>
+          <span className="text-xs text-dls-secondary">默认</span>
         )}
       </div>
 
       <div className="flex min-h-10 items-center gap-3">
-        <label htmlFor="model-shortcut-fast" className="w-24 shrink-0 text-sm text-dls-secondary">Fast</label>
+        <label htmlFor="model-shortcut-fast" className="w-24 shrink-0 text-sm text-dls-secondary">极速模式</label>
         <span className="flex-1 text-xs text-dls-secondary">
-          {fastOffered ? "Higher pricing" : "Not offered for this model"}
+          {fastOffered ? "费率更高" : "该模型暂不支持"}
         </span>
         <Switch
           id="model-shortcut-fast"
-          aria-label="Fast"
+          aria-label="极速模式"
           size="sm"
           checked={fastOffered && fast}
           disabled={!fastOffered}
@@ -311,11 +311,11 @@ function ShortcutEditor(props: {
       </div>
 
       <div className="flex min-h-10 items-center gap-3">
-        <span className="w-24 shrink-0 text-sm text-dls-secondary">Key</span>
+        <span className="w-24 shrink-0 text-sm text-dls-secondary">快捷键</span>
         <button
           type="button"
           {...{ [SHORTCUT_RECORDER_ATTRIBUTE]: recording ? "recording" : "idle" }}
-          aria-label={recording ? "Press the new key" : keys ? `Key ${formatChord(keys, os)}. Change key` : "Record a key"}
+          aria-label={recording ? "请按下新快捷键" : keys ? `当前快捷键 ${formatChord(keys, os)}，点击更改` : "录制快捷键"}
           className={cn(
             "inline-flex h-8 min-w-24 items-center justify-center gap-1 rounded-lg border px-2 font-mono text-xs transition-colors",
             recording ? "border-dls-accent ring-2 ring-dls-accent/15 text-dls-secondary" : "border-dls-border text-dls-text hover:bg-dls-hover",
@@ -324,17 +324,17 @@ function ShortcutEditor(props: {
           onKeyDown={handleRecordKey}
           onBlur={() => setRecording(false)}
         >
-          {recording ? "Press keys…" : keys ? formatChord(keys, os) : "Record key"}
+          {recording ? "请按键…" : keys ? formatChord(keys, os) : "录制按键"}
         </button>
         <span role="status" className="min-w-0 flex-1 truncate text-xs text-dls-secondary">
-          {recordError ?? (conflictTitle && keys ? `${formatChord(keys, os)} opens ${conflictTitle}` : "")}
+          {recordError ?? (conflictTitle && keys ? `${formatChord(keys, os)} 当前打开 ${conflictTitle}` : "")}
         </span>
       </div>
 
       <div className="flex items-center justify-end gap-2 pt-1">
-        <Button variant="ghost" size="sm" onClick={props.onCancel}>Cancel</Button>
+        <Button variant="ghost" size="sm" onClick={props.onCancel}>取消</Button>
         <Button size="sm" disabled={!canSave} onClick={save}>
-          {conflict ? "Reassign" : "Save shortcut"}
+          {conflict ? "重新分配" : "保存快捷键"}
         </Button>
       </div>
     </div>
@@ -385,7 +385,7 @@ function KeyRecorder(props: {
         type="button"
         autoFocus={props.autoRecord}
         {...{ [SHORTCUT_RECORDER_ATTRIBUTE]: recording ? "recording" : "idle" }}
-        aria-label={recording ? `Press the new key for ${props.label}` : props.keys ? `${props.label}: ${formatChord(props.keys, props.os)}. Change key` : `Set a key for ${props.label}`}
+        aria-label={recording ? `请为${props.label}按下新快捷键` : props.keys ? `${props.label}：${formatChord(props.keys, props.os)}，点击更改` : `为${props.label}设置快捷键`}
         className={cn(
           "inline-flex h-7 min-w-20 shrink-0 items-center justify-center rounded-md border px-2 font-mono text-xs transition-colors",
           recording
@@ -476,15 +476,15 @@ function ActionShortcutsSection(props: {
   const clearAction = (definition: AppActionDefinition, previous: string) => {
     const wasOverridden = definition.id in overrides;
     setActionKeys(definition.id, null);
-    toast(`Removed ${formatChord(previous, os)} from ${definition.label}`, {
-      action: { label: "Undo", onClick: () => (wasOverridden ? setActionKeys(definition.id, previous) : resetAction(definition.id)) },
+    toast(`已移除「${t(`shortcuts.action.${definition.id}`)}」的快捷键 ${formatChord(previous, os)}`, {
+      action: { label: "撤销", onClick: () => (wasOverridden ? setActionKeys(definition.id, previous) : resetAction(definition.id)) },
     });
   };
 
   const removeSkillShortcut = (skill: SkillShortcut) => {
     removeSkill(skill.id);
-    toast(`Removed ${formatChord(skill.keys, os)} from /${skill.name}`, {
-      action: { label: "Undo", onClick: () => saveSkill(skill) },
+    toast(`已移除 /${skill.name} 的快捷键 ${formatChord(skill.keys, os)}`, {
+      action: { label: "撤销", onClick: () => saveSkill(skill) },
     });
   };
 
@@ -572,7 +572,7 @@ function ActionShortcutsSection(props: {
                   }}
                 />
                 <span className="flex w-16 shrink-0 justify-end">
-                  <Button variant="ghost" size="icon-xs" aria-label={`Remove shortcut for /${skill.name}`} onClick={() => removeSkillShortcut(skill)}>
+                  <Button variant="ghost" size="icon-xs" aria-label={`移除 /${skill.name} 的快捷键`} onClick={() => removeSkillShortcut(skill)}>
                     <Trash2 />
                   </Button>
                 </span>
@@ -596,7 +596,7 @@ function ActionShortcutsSection(props: {
                   }}
                 />
                 <span className="flex w-16 shrink-0 justify-end">
-                  <Button variant="ghost" size="icon-xs" aria-label="Cancel" onClick={() => setPendingSkill(null)}>
+                  <Button variant="ghost" size="icon-xs" aria-label="取消" onClick={() => setPendingSkill(null)}>
                     <X />
                   </Button>
                 </span>
@@ -628,8 +628,8 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
       ...APP_ACTIONS.flatMap((definition) => {
         const keys = actionKeys(state, definition.id);
         return [
-          ...(keys && keys !== definition.defaultKeys ? [{ chord: keys, label: definition.label }] : []),
-          ...(definition.fixedKeys ? [{ chord: definition.fixedKeys.chord, label: definition.label }] : []),
+          ...(keys && keys !== definition.defaultKeys ? [{ chord: keys, label: t(`shortcuts.action.${definition.id}`) }] : []),
+          ...(definition.fixedKeys ? [{ chord: definition.fixedKeys.chord, label: t(`shortcuts.action.${definition.id}`) }] : []),
         ];
       }),
       ...skillShortcuts.map((skill) => ({ chord: skill.keys, label: `/${skill.name}` })),
@@ -668,8 +668,8 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
   };
   const handleRemove = (shortcut: Shortcut) => {
     removeShortcut(shortcut.id);
-    toast(`Removed ${formatChord(shortcut.keys, os)}`, {
-      action: { label: "Undo", onClick: () => saveShortcut(shortcut) },
+    toast(`已移除快捷键 ${formatChord(shortcut.keys, os)}`, {
+      action: { label: "撤销", onClick: () => saveShortcut(shortcut) },
     });
   };
 
@@ -737,7 +737,7 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
                   </span>
                   <span className="flex min-w-0 flex-1 items-center gap-2">
                     <span className={cn("truncate text-sm font-medium", available ? "text-dls-text" : "text-dls-secondary")}>{title}</span>
-                    <span className="shrink-0 text-xs text-dls-secondary">{effort ? `${effort} reasoning` : "Default"}</span>
+                    <span className="shrink-0 text-xs text-dls-secondary">{effort ? `推理强度：${effort}` : "默认"}</span>
                     {shortcut.action.fast ? <FastTag offered={!model || offersFast(model)} /> : null}
                   </span>
                   <RowState state={state} onOpenProviders={props.onOpenProviders} />
@@ -745,10 +745,10 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
                     <Kbd muted={!available}>{formatChord(shortcut.keys, os)}</Kbd>
                   </span>
                   <span className="flex w-16 shrink-0 justify-end gap-1">
-                    <Button variant="ghost" size="icon-xs" aria-label={`Edit shortcut for ${title}`} onClick={() => setEditor({ shortcut, model: ref })}>
+                    <Button variant="ghost" size="icon-xs" aria-label={`编辑 ${title} 的快捷键`} onClick={() => setEditor({ shortcut, model: ref })}>
                       <Pencil />
                     </Button>
-                    <Button variant="ghost" size="icon-xs" aria-label={`Remove shortcut for ${title}`} onClick={() => handleRemove(shortcut)}>
+                    <Button variant="ghost" size="icon-xs" aria-label={`移除 ${title} 的快捷键`} onClick={() => handleRemove(shortcut)}>
                       <Trash2 />
                     </Button>
                   </span>
@@ -773,7 +773,7 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-dls-text">{title}</span>
                   <span className="flex w-24 shrink-0 text-xs text-dls-secondary">{t("shortcuts.unassigned")}</span>
                   <span className="flex w-16 shrink-0 justify-end">
-                    <Button variant="ghost" size="icon-xs" aria-label={`Set a key for ${title}`} onClick={() => setEditor({ shortcut: null, model: favorite })}>
+                    <Button variant="ghost" size="icon-xs" aria-label={`为 ${title} 设置快捷键`} onClick={() => setEditor({ shortcut: null, model: favorite })}>
                       <Pencil />
                     </Button>
                   </span>

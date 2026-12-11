@@ -115,14 +115,14 @@ function ConnectorLogoCue({ cue }: { cue: LibraryConnectorCue }) {
       {iconUrl ? (
         <img
           src={iconUrl}
-          alt={`${cue.name} logo`}
+          alt={`${cue.name} 图标`}
           className="size-full object-contain"
           loading="eager"
           decoding="async"
           onError={() => setFailed((current) => current + 1)}
         />
       ) : (
-        <span aria-label={`${cue.name} logo`} className="text-[10px] font-semibold uppercase text-slate-700">
+        <span aria-label={`${cue.name} 图标`} className="text-[10px] font-semibold uppercase text-slate-700">
           {cue.name.slice(0, 1)}
         </span>
       )}

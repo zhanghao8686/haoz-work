@@ -110,8 +110,63 @@ public class GwProxyService {
             reqNode.set("stream_options", streamOpts);
         }
 
-        byte[] forwardBytes = writeBytes(reqNode);
-        String targetUrl = target.provider().getBaseUrl() + upstreamPath;
+        return executeForward(key, providerId, protocol, gatewayModelId, target, isStream,
+                target.provider().getBaseUrl() + upstreamPath, writeBytes(reqNode), requestId, anthropicVersionHeader, startMs);
+    }
+
+    /**
+     * 转发 Gemini 原生协议推理请求（:generateContent / :streamGenerateContent）。
+     */
+    public ResponseEntity<StreamingResponseBody> forwardGemini(
+            String rawGwKey,
+            String providerId,
+            String modelAction,
+            String rawRequestBody,
+            String requestIdHeader) {
+        long startMs = System.currentTimeMillis();
+        String requestId = StringUtils.hasText(requestIdHeader) ? requestIdHeader.trim() : UlidGenerator.nextId("req_");
+
+        GwApiKeyService.AuthenticatedKey key = apiKeyService.authenticateKey(rawGwKey);
+        if (StringUtils.hasText(key.providerId()) && !key.providerId().equals(providerId)) {
+            throw DenApiException.forbidden("当前网关密钥无权访问该提供商");
+        }
+        int colonIdx = modelAction != null ? modelAction.lastIndexOf(':') : -1;
+        if (colonIdx <= 0 || colonIdx == modelAction.length() - 1) {
+            throw DenApiException.badRequest("invalid_gemini_path", "Gemini 路径格式应为 /models/{gwm_model}:generateContent 或 :streamGenerateContent");
+        }
+        String gatewayModelId = modelAction.substring(0, colonIdx).trim();
+        String action = modelAction.substring(colonIdx + 1).trim();
+        if (!"generateContent".equals(action) && !"streamGenerateContent".equals(action)) {
+            throw DenApiException.badRequest("unsupported_gemini_action", "仅支持 generateContent 或 streamGenerateContent");
+        }
+        boolean isStream = "streamGenerateContent".equals(action);
+
+        GwCatalogService.ResolvedUpstreamTarget target = catalogService.resolveUpstreamTarget(
+                key.organizationId(), providerId, gatewayModelId);
+
+        GwQuotaGuard guard = quotaGuardProvider.getIfAvailable();
+        if (guard != null) {
+            guard.checkBeforeForward(key.organizationId(), key.userId());
+        }
+
+        String suffix = "/v1beta/models/" + target.model().getUpstreamModelName() + ":" + action + (isStream ? "?alt=sse" : "");
+        return executeForward(key, providerId, "gemini", gatewayModelId, target, isStream,
+                target.provider().getBaseUrl() + suffix,
+                rawRequestBody.getBytes(StandardCharsets.UTF_8), requestId, null, startMs);
+    }
+
+    private ResponseEntity<StreamingResponseBody> executeForward(
+            GwApiKeyService.AuthenticatedKey key,
+            String providerId,
+            String protocol,
+            String gatewayModelId,
+            GwCatalogService.ResolvedUpstreamTarget target,
+            boolean isStream,
+            String targetUrl,
+            byte[] forwardBytes,
+            String requestId,
+            String anthropicVersionHeader,
+            long startMs) {
         int timeoutMs = target.provider().getTimeoutMs() != null ? target.provider().getTimeoutMs() : 120000;
 
         HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
@@ -123,6 +178,8 @@ public class GwProxyService {
         if ("anthropic".equals(protocol)) {
             reqBuilder.header("x-api-key", target.plaintextApiKey());
             reqBuilder.header("anthropic-version", StringUtils.hasText(anthropicVersionHeader) ? anthropicVersionHeader : "2023-06-01");
+        } else if ("gemini".equals(protocol)) {
+            reqBuilder.header("x-goog-api-key", target.plaintextApiKey());
         } else {
             reqBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer " + target.plaintextApiKey());
         }
@@ -283,6 +340,32 @@ public class GwProxyService {
                 }
                 if (messageUsage.has("cache_read_input_tokens")) {
                     cacheReadTokens.set(messageUsage.get("cache_read_input_tokens").asInt(0));
+                }
+            }
+            // OpenAI Responses API 流式末尾：{"response":{"usage":{"input_tokens":10,"output_tokens":20,"input_tokens_details":{"cached_tokens":4}}}}
+            JsonNode responseUsage = root.path("response").path("usage");
+            if (responseUsage.isObject()) {
+                if (responseUsage.has("input_tokens")) {
+                    promptTokens.set(responseUsage.get("input_tokens").asInt(0));
+                }
+                if (responseUsage.has("output_tokens")) {
+                    completionTokens.set(responseUsage.get("output_tokens").asInt(0));
+                }
+                if (responseUsage.has("input_tokens_details") && responseUsage.get("input_tokens_details").has("cached_tokens")) {
+                    cacheReadTokens.set(responseUsage.get("input_tokens_details").get("cached_tokens").asInt(0));
+                }
+            }
+            // Gemini 原生格式：{"usageMetadata":{"promptTokenCount":12,"candidatesTokenCount":34,"cachedContentTokenCount":2}}
+            JsonNode geminiUsage = root.path("usageMetadata");
+            if (geminiUsage.isObject()) {
+                if (geminiUsage.has("promptTokenCount")) {
+                    promptTokens.set(geminiUsage.get("promptTokenCount").asInt(0));
+                }
+                if (geminiUsage.has("candidatesTokenCount")) {
+                    completionTokens.set(geminiUsage.get("candidatesTokenCount").asInt(0));
+                }
+                if (geminiUsage.has("cachedContentTokenCount")) {
+                    cacheReadTokens.set(geminiUsage.get("cachedContentTokenCount").asInt(0));
                 }
             }
         } catch (Exception ignored) {

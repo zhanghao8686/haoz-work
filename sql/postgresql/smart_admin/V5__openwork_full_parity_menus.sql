@@ -1,0 +1,22 @@
+-- 块 ① 与块 ② 全量对标运营后台新增菜单种子（幂等可重复执行）
+-- 归属一级目录 9000（企业 AI 工作台）
+
+INSERT INTO smart_admin.t_menu (
+    menu_id, menu_name, menu_type, parent_id, sort, path, component,
+    perms_type, api_perms, web_perms, icon, visible_flag, disabled_flag, deleted_flag, create_user_id
+) VALUES
+    -- 二级菜单 5：受管资源中心（Skills / Plugins / MCP / Prompts）
+    (9500, '受管资源中心', 2, 9000, 5, '/openwork/resources', '/business/openwork/resource/resource-list.vue',
+     1, 'openwork:resource:query', 'openwork:resource:query', 'AppstoreOutlined', 1, 0, 0, 1),
+    (9501, '保存受管资源', 3, 9500, 1, NULL, NULL,
+     1, 'openwork:resource:save', 'openwork:resource:save', NULL, 1, 0, 0, 1),
+
+    -- 二级菜单 6：控制面审计日志
+    (9600, '控制面审计日志', 2, 9000, 6, '/openwork/audit-logs', '/business/openwork/audit/audit-log-list.vue',
+     1, 'openwork:audit:query', 'openwork:audit:query', 'AuditOutlined', 1, 0, 0, 1)
+ON CONFLICT (menu_id) DO NOTHING;
+
+SELECT setval(
+    pg_get_serial_sequence('smart_admin.t_menu', 'menu_id'),
+    GREATEST((SELECT COALESCE(MAX(menu_id), 1) FROM smart_admin.t_menu), 10000)
+);

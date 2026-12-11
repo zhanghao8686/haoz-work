@@ -789,39 +789,39 @@ export function ResourceSelectionPage({ autoContinue = false, previousOrgId = ""
         <PageTitlebarRegion />
         <PageContainer>
           <PageHeader>
-            <PageTitle>Workspace identity is ready</PageTitle>
+            <PageTitle>企业工作区身份已就绪</PageTitle>
             <PageDescription>
-              Restart OpenWork once to finish applying {orgName || "your workspace"}&apos;s name and app icon everywhere.
+              重启一次客户端即可在全系统应用「{orgName || "当前工作区"}」的品牌名称与图标。
             </PageDescription>
             {brandingRestart.updateReady ? (
               <div className="mx-auto flex w-fit items-center gap-2 rounded-full border border-green-6/30 bg-green-2/30 px-3 py-1 text-xs font-semibold text-green-11">
                 <CheckCircle2 className="size-3.5" />
-                Application update downloaded
+                应用更新包已下载就绪
               </div>
             ) : null}
             {brandingRestart.warning ? (
               <Alert>
                 <CircleAlert />
                 <AlertDescription>
-                  {brandingRestart.warning} You can still continue to the workspace.
+                  本地开发模式未配置在线更新信息，不影响使用，你可以直接进入工作区。
                 </AlertDescription>
               </Alert>
             ) : null}
           </PageHeader>
           <PageContent>
             <details className="mx-auto w-full max-w-md rounded-xl border border-dls-border bg-dls-surface px-4 py-3 text-sm">
-              <summary className="cursor-pointer font-medium">Why restart?</summary>
+              <summary className="cursor-pointer font-medium">为什么需要重启？</summary>
               <p className="mt-2 text-muted-foreground">
-                Restarting refreshes the workspace name and icon across your operating system and installs the prepared application update.
+                重启后会刷新系统菜单栏与窗口中的企业名称和图标，并应用已准备好的客户端更新。
               </p>
             </details>
           </PageContent>
           <PageFooter>
             <Button type="button" variant="outline" onClick={continueWithoutRestart}>
-              Continue without restarting
+              暂不重启，直接进入
             </Button>
             <Button type="button" size="lg" onClick={() => void restartWithBranding()}>
-              Restart OpenWork
+              立即重启客户端
               <ArrowRight data-icon="inline-end" />
             </Button>
           </PageFooter>
@@ -837,12 +837,12 @@ export function ResourceSelectionPage({ autoContinue = false, previousOrgId = ""
         <PageTitlebarRegion />
         <PageContainer>
           <PageHeader>
-            <PageTitle>{orgName || "Your organization"}</PageTitle>
+            <PageTitle>{orgName || "你的企业组织"}</PageTitle>
           </PageHeader>
           <PageContent>
             <PageLoading>
               <PageLoadingSpinner />
-              <PageLoadingDescription>Loading available resources...</PageLoadingDescription>
+              <PageLoadingDescription>正在加载组织可用资源…</PageLoadingDescription>
             </PageLoading>
           </PageContent>
         </PageContainer>

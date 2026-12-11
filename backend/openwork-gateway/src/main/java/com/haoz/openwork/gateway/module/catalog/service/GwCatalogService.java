@@ -394,6 +394,16 @@ public class GwCatalogService implements GwCatalogFacade {
                 .eq(GwModelCatalogEntity::getProviderId, providerId)
                 .eq(GwModelCatalogEntity::getGatewayModelId, gatewayModelId)
                 .eq(GwModelCatalogEntity::getEnabledFlag, true));
+        if (model == null && gatewayModelId != null && gatewayModelId.startsWith("gwm_")) {
+            String[] parts = gatewayModelId.split("_");
+            if (parts.length == 4 && parts[3].length() == 26) {
+                model = modelCatalogDao.selectOne(new LambdaQueryWrapper<GwModelCatalogEntity>()
+                        .eq(GwModelCatalogEntity::getOrganizationId, organizationId)
+                        .eq(GwModelCatalogEntity::getProviderId, providerId)
+                        .eq(GwModelCatalogEntity::getId, "mdl_" + parts[3])
+                        .eq(GwModelCatalogEntity::getEnabledFlag, true));
+            }
+        }
         if (model == null) {
             throw DenApiException.forbidden("模型未在当前组织开放白名单中: " + gatewayModelId);
         }

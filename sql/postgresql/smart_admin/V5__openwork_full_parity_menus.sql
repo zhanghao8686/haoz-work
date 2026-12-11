@@ -25,7 +25,19 @@ INSERT INTO smart_admin.t_menu (
     (9800, '企业插件与市场', 2, 9000, 8, '/openwork/plugins', '/business/openwork/plugin/plugin-market.vue',
      1, 'openwork:plugin:query', 'openwork:plugin:query', 'ShopOutlined', 1, 0, 0, 1),
     (9801, '管理插件与授权', 3, 9800, 1, NULL, NULL,
-     1, 'openwork:plugin:manage', 'openwork:plugin:manage', NULL, 1, 0, 0, 1)
+     1, 'openwork:plugin:manage', 'openwork:plugin:manage', NULL, 1, 0, 0, 1),
+
+    -- 二级菜单 9：SSO 单点登录配置
+    (9850, 'SSO 单点登录', 2, 9000, 9, '/openwork/sso', '/business/openwork/sso/sso-config.vue',
+     1, 'openwork:sso:query', 'openwork:sso:query', 'KeyOutlined', 1, 0, 0, 1),
+    (9851, '管理 SSO 配置', 3, 9850, 1, NULL, NULL,
+     1, 'openwork:sso:manage', 'openwork:sso:manage', NULL, 1, 0, 0, 1),
+
+    -- 二级菜单 10：工具审批队列
+    (9900, '工具审批队列', 2, 9000, 10, '/openwork/tool-approvals', '/business/openwork/approval/tool-approval-list.vue',
+     1, 'openwork:approval:query', 'openwork:approval:query', 'CheckSquareOutlined', 1, 0, 0, 1),
+    (9901, '审批高危工具', 3, 9900, 1, NULL, NULL,
+     1, 'openwork:approval:review', 'openwork:approval:review', NULL, 1, 0, 0, 1)
 ON CONFLICT (menu_id) DO NOTHING;
 
 SELECT setval(

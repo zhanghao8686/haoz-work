@@ -13,6 +13,12 @@ import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpDiscoverVO;
 import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpPresetVO;
 import com.haoz.openwork.den.module.mcp.service.DenMcpConnectionService;
 import com.haoz.openwork.den.module.mcp.service.DenMcpCredentialService;
+import com.haoz.openwork.den.module.approval.domain.form.DenToolApprovalDecisionForm;
+import com.haoz.openwork.den.module.approval.domain.vo.DenToolApprovalVO;
+import com.haoz.openwork.den.module.approval.service.DenToolApprovalService;
+import com.haoz.openwork.den.module.sso.domain.form.DenSsoProviderSaveForm;
+import com.haoz.openwork.den.module.sso.domain.vo.DenSsoProviderVO;
+import com.haoz.openwork.den.module.sso.service.DenSsoService;
 import com.haoz.openwork.den.module.plugin.domain.form.DenMarketplaceSaveForm;
 import com.haoz.openwork.den.module.plugin.domain.form.DenPluginAccessGrantForm;
 import com.haoz.openwork.den.module.plugin.domain.form.DenPluginSaveForm;
@@ -75,6 +81,8 @@ public class AdminOpenworkDenController {
     private final DenMcpConnectionService mcpConnectionService;
     private final DenMcpCredentialService mcpCredentialService;
     private final DenPluginService pluginService;
+    private final DenSsoService ssoService;
+    private final DenToolApprovalService toolApprovalService;
 
     /**
      * 将控制面业务异常转换为 SmartAdmin 标准 ResponseDTO 错误提示，方便 admin-web 统一弹窗展示。
@@ -450,6 +458,53 @@ public class AdminOpenworkDenController {
             @PathVariable("grantId") String grantId) {
         pluginService.revokeAccess(orgId, pluginId, grantId, currentAdminActor());
         return ResponseDTO.ok("已撤销授权");
+    }
+
+    /**
+     * 查询组织的 SSO 单点登录配置列表（零明文 Secret）。
+     */
+    @Operation(summary = "查询组织 SSO 配置列表")
+    @GetMapping("/org/{orgId}/sso/providers")
+    @SaCheckPermission("openwork:sso:query")
+    public ResponseDTO<List<DenSsoProviderVO>> listSsoProviders(@PathVariable("orgId") String orgId) {
+        return ResponseDTO.ok(ssoService.listProviders(orgId));
+    }
+
+    /**
+     * 新增或更新组织的 OIDC/SAML 单点登录配置。
+     */
+    @Operation(summary = "保存组织 SSO 配置")
+    @PostMapping("/org/{orgId}/sso/providers/save")
+    @SaCheckPermission("openwork:sso:manage")
+    public ResponseDTO<DenSsoProviderVO> saveSsoProvider(
+            @PathVariable("orgId") String orgId,
+            @RequestBody DenSsoProviderSaveForm form) {
+        return ResponseDTO.ok(ssoService.saveProvider(orgId, form, currentAdminActor()));
+    }
+
+    /**
+     * 查询组织的高危工具调用审批队列。
+     */
+    @Operation(summary = "查询工具审批队列")
+    @GetMapping("/org/{orgId}/tool-approvals")
+    @SaCheckPermission("openwork:approval:query")
+    public ResponseDTO<List<DenToolApprovalVO>> listToolApprovals(
+            @PathVariable("orgId") String orgId,
+            @RequestParam(value = "status", required = false) String status) {
+        return ResponseDTO.ok(toolApprovalService.listApprovals(orgId, null, true, status));
+    }
+
+    /**
+     * 审批通过或驳回员工发起的高危工具调用申请。
+     */
+    @Operation(summary = "审批高危工具调用")
+    @PostMapping("/org/{orgId}/tool-approvals/{approvalId}/decision")
+    @SaCheckPermission("openwork:approval:review")
+    public ResponseDTO<DenToolApprovalVO> decideToolApproval(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("approvalId") String approvalId,
+            @RequestBody DenToolApprovalDecisionForm form) {
+        return ResponseDTO.ok(toolApprovalService.decide(orgId, approvalId, form, currentAdminActor()));
     }
 
     private AdminOrgVO toOrgVO(DenOrganizationEntity org) {

@@ -42,6 +42,17 @@ public class GwUpstreamProviderEntity {
 
     private Boolean enabledFlag;
 
+    /**
+     * 鉴权模式：org_api_key（组织托管密钥）或 member_oauth（成员个人 OAuth 凭据）
+     */
+    private String authMode;
+
+    /**
+     * 成员 OAuth 上游授权元数据 JSON
+     */
+    @TableField(typeHandler = PgJsonbTypeHandler.class)
+    private String oauthConfigJson;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
 

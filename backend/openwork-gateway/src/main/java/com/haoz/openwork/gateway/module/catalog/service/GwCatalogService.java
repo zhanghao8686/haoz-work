@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.crypto.AesGcmCryptoService;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.gateway.module.access.service.GwModelAccessService;
 import com.haoz.openwork.gateway.module.catalog.dao.GwModelCatalogDao;
 import com.haoz.openwork.gateway.module.catalog.dao.GwUpstreamProviderDao;
 import com.haoz.openwork.gateway.module.catalog.domain.entity.GwModelCatalogEntity;
@@ -16,6 +17,7 @@ import com.haoz.openwork.gateway.module.catalog.domain.form.GwProviderCreateForm
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwConnectivityTestVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
+import com.haoz.openwork.gateway.module.credential.service.GwMemberProviderCredentialService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,10 +42,13 @@ import java.util.stream.Collectors;
 public class GwCatalogService implements GwCatalogFacade {
 
     private static final Set<String> ALLOWED_PROTOCOLS = Set.of("openai", "anthropic", "gemini", "openai_compat");
+    private static final Set<String> ALLOWED_AUTH_MODES = Set.of("org_api_key", "member_oauth");
     private static final TypeReference<Map<String, String>> HEADER_MAP_TYPE = new TypeReference<>() {};
 
     private final GwUpstreamProviderDao providerDao;
     private final GwModelCatalogDao modelCatalogDao;
+    private final GwModelAccessService modelAccessService;
+    private final GwMemberProviderCredentialService memberCredentialService;
     private final AesGcmCryptoService cryptoService;
     private final ObjectMapper objectMapper;
 
@@ -53,8 +58,14 @@ public class GwCatalogService implements GwCatalogFacade {
         if (!StringUtils.hasText(organizationId)) {
             throw DenApiException.badRequest("org_required", "组织 ID 不能为空");
         }
+        String authMode = form != null && StringUtils.hasText(form.getAuthMode())
+                ? form.getAuthMode().trim().toLowerCase(Locale.ROOT)
+                : "org_api_key";
+        if (!ALLOWED_AUTH_MODES.contains(authMode)) {
+            throw DenApiException.badRequest("invalid_auth_mode", "不支持的鉴权模式: " + authMode);
+        }
         if (form == null || !StringUtils.hasText(form.getName()) || !StringUtils.hasText(form.getBaseUrl())
-                || !StringUtils.hasText(form.getApiKey())) {
+                || ("org_api_key".equals(authMode) && !StringUtils.hasText(form.getApiKey()))) {
             throw DenApiException.badRequest("invalid_provider", "提供商名称、基础地址与 API Key 不能为空");
         }
         String protocol = form.getProtocolFamily() != null ? form.getProtocolFamily().trim().toLowerCase(Locale.ROOT) : "";
@@ -62,8 +73,8 @@ public class GwCatalogService implements GwCatalogFacade {
             throw DenApiException.badRequest("invalid_protocol_family", "不支持的协议族: " + form.getProtocolFamily());
         }
 
-        String encryptedKey = cryptoService.encrypt(form.getApiKey().trim());
-        int keyVersion = extractKeyVersion(encryptedKey);
+        String encryptedKey = StringUtils.hasText(form.getApiKey()) ? cryptoService.encrypt(form.getApiKey().trim()) : "";
+        int keyVersion = StringUtils.hasText(encryptedKey) ? extractKeyVersion(encryptedKey) : cryptoService.getCurrentVersion();
 
         GwUpstreamProviderEntity entity = new GwUpstreamProviderEntity();
         entity.setId(UlidGenerator.nextId("ipr_"));
@@ -76,6 +87,8 @@ public class GwCatalogService implements GwCatalogFacade {
         entity.setExtraHeadersJson(serializeHeaders(form.getExtraHeaders()));
         entity.setTimeoutMs(form.getTimeoutMs() != null && form.getTimeoutMs() > 0 ? form.getTimeoutMs() : 120000);
         entity.setEnabledFlag(form.getEnabled() == null || form.getEnabled());
+        entity.setAuthMode(authMode);
+        entity.setOauthConfigJson(serializeJsonObject(form.getOauthConfig()));
         entity.setCreateTime(LocalDateTime.now());
         entity.setUpdateTime(LocalDateTime.now());
         providerDao.insert(entity);
@@ -207,6 +220,14 @@ public class GwCatalogService implements GwCatalogFacade {
      * 供网关推理代理内部解析上游目标与解密 API Key（绝不对外接口暴露）。
      */
     public ResolvedUpstreamTarget resolveUpstreamTarget(String organizationId, String providerId, String gatewayModelId) {
+        return resolveUpstreamTarget(organizationId, providerId, gatewayModelId, null);
+    }
+
+    /**
+     * 供网关推理代理内部解析上游目标、校验模型细粒度访问权限并按需解密组织或成员个人 OAuth 凭据。
+     */
+    public ResolvedUpstreamTarget resolveUpstreamTarget(
+            String organizationId, String providerId, String gatewayModelId, String userId) {
         GwUpstreamProviderEntity provider = providerDao.selectById(providerId);
         if (provider == null || !organizationId.equals(provider.getOrganizationId()) || !Boolean.TRUE.equals(provider.getEnabledFlag())) {
             throw DenApiException.notFound("上游提供商不可用或不属于当前组织");
@@ -219,7 +240,15 @@ public class GwCatalogService implements GwCatalogFacade {
         if (model == null) {
             throw DenApiException.forbidden("模型未在当前组织开放白名单中: " + gatewayModelId);
         }
-        String plaintextApiKey = cryptoService.decrypt(provider.getApiKeyEnc());
+        if (!modelAccessService.isModelAllowedForMember(organizationId, model.getId(), userId, null)) {
+            throw DenApiException.forbidden("当前成员无权调用该模型: " + gatewayModelId);
+        }
+        String plaintextApiKey;
+        if ("member_oauth".equalsIgnoreCase(provider.getAuthMode())) {
+            plaintextApiKey = memberCredentialService.decryptAccessToken(organizationId, providerId, userId);
+        } else {
+            plaintextApiKey = cryptoService.decrypt(provider.getApiKeyEnc());
+        }
         return new ResolvedUpstreamTarget(provider, model, plaintextApiKey, parseHeaders(provider.getExtraHeadersJson()));
     }
 
@@ -234,6 +263,7 @@ public class GwCatalogService implements GwCatalogFacade {
                 .keyVersion(entity.getKeyVersion())
                 .timeoutMs(entity.getTimeoutMs())
                 .enabled(entity.getEnabledFlag())
+                .authMode(StringUtils.hasText(entity.getAuthMode()) ? entity.getAuthMode() : "org_api_key")
                 .models(models)
                 .build();
     }
@@ -278,6 +308,17 @@ public class GwCatalogService implements GwCatalogFacade {
             return objectMapper.writeValueAsString(headers);
         } catch (Exception ex) {
             throw DenApiException.badRequest("invalid_headers", "附加请求头序列化失败");
+        }
+    }
+
+    private String serializeJsonObject(Map<String, Object> obj) {
+        if (obj == null || obj.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(obj);
+        } catch (Exception ex) {
+            throw DenApiException.badRequest("invalid_oauth_config", "OAuth 授权元数据序列化失败");
         }
     }
 

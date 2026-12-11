@@ -47,4 +47,14 @@ public class GwProviderCreateForm {
      * 是否立即启用该提供商（true=启用，false=停用）
      */
     private Boolean enabled = Boolean.TRUE;
+
+    /**
+     * 鉴权模式：org_api_key（默认，使用组织统一密钥）或 member_oauth（使用员工个人 OAuth 凭据）
+     */
+    private String authMode = "org_api_key";
+
+    /**
+     * 成员 OAuth 授权元数据配置（仅 authMode=member_oauth 时使用）
+     */
+    private Map<String, Object> oauthConfig;
 }

@@ -19,7 +19,13 @@ INSERT INTO smart_admin.t_menu (
     (9700, '企业 MCP 连接', 2, 9000, 7, '/openwork/mcp', '/business/openwork/mcp/mcp-list.vue',
      1, 'openwork:mcp:query', 'openwork:mcp:query', 'ClusterOutlined', 1, 0, 0, 1),
     (9701, '管理 MCP 连接与凭据', 3, 9700, 1, NULL, NULL,
-     1, 'openwork:mcp:manage', 'openwork:mcp:manage', NULL, 1, 0, 0, 1)
+     1, 'openwork:mcp:manage', 'openwork:mcp:manage', NULL, 1, 0, 0, 1),
+
+    -- 二级菜单 8：企业插件与市场
+    (9800, '企业插件与市场', 2, 9000, 8, '/openwork/plugins', '/business/openwork/plugin/plugin-market.vue',
+     1, 'openwork:plugin:query', 'openwork:plugin:query', 'ShopOutlined', 1, 0, 0, 1),
+    (9801, '管理插件与授权', 3, 9800, 1, NULL, NULL,
+     1, 'openwork:plugin:manage', 'openwork:plugin:manage', NULL, 1, 0, 0, 1)
 ON CONFLICT (menu_id) DO NOTHING;
 
 SELECT setval(

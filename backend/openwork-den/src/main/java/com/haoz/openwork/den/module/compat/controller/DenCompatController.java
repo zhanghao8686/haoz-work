@@ -102,12 +102,6 @@ public class DenCompatController {
         return Map.of("capabilities", List.of(), "marketplaces", List.of());
     }
 
-    @GetMapping("/v1/me/library")
-    public Map<String, Object> getMyLibrary() {
-        DenRequestContextHolder.require();
-        return Map.of("plugins", List.of(), "skills", List.of(), "items", List.of());
-    }
-
     @GetMapping("/v1/automations")
     public Map<String, Object> listAutomations() {
         DenRequestContextHolder.require();

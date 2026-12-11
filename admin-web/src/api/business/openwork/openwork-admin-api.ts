@@ -69,6 +69,10 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/gateway/org/${orgId}/providers/create`, form),
   testProviderConnectivity: (orgId: string, providerId: string) =>
     postRequest(`/admin/openwork/gateway/org/${orgId}/providers/${providerId}/test`, {}),
+  discoverUpstreamModels: (orgId: string, providerId: string) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/providers/${providerId}/discover-models`, {}),
+  batchAddModels: (orgId: string, providerId: string, models: Array<Record<string, any>>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/providers/${providerId}/models/batch-add`, models),
   addModel: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/gateway/org/${orgId}/models/add`, form),
   listModelAccess: (orgId: string, modelId: string) =>

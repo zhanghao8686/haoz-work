@@ -8,6 +8,7 @@ import com.haoz.openwork.gateway.module.access.service.GwModelAccessService;
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwModelCatalogForm;
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwProviderCreateForm;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwConnectivityTestVO;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwDiscoveredModelVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
 import com.haoz.openwork.gateway.module.catalog.service.GwCatalogFacade;
@@ -97,6 +98,31 @@ public class AdminOpenworkGatewayController {
             @PathVariable("orgId") String orgId,
             @PathVariable("providerId") String providerId) {
         return ResponseDTO.ok(catalogFacade.testProviderConnectivity(orgId, providerId));
+    }
+
+    /**
+     * 从上游大模型提供商自动拉取可用模型列表（供管理员勾选批量导入）。
+     */
+    @Operation(summary = "拉取上游可用模型列表")
+    @PostMapping("/org/{orgId}/providers/{providerId}/discover-models")
+    @SaCheckPermission("openwork:gateway:manage")
+    public ResponseDTO<List<GwDiscoveredModelVO>> discoverUpstreamModels(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("providerId") String providerId) {
+        return ResponseDTO.ok(catalogFacade.discoverUpstreamModels(orgId, providerId));
+    }
+
+    /**
+     * 批量将勾选的上游模型导入组织模型目录（已存在的别名自动跳过）。
+     */
+    @Operation(summary = "批量导入上游模型到目录")
+    @PostMapping("/org/{orgId}/providers/{providerId}/models/batch-add")
+    @SaCheckPermission("openwork:gateway:manage")
+    public ResponseDTO<List<GwModelCatalogVO>> batchAddModels(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("providerId") String providerId,
+            @RequestBody List<GwModelCatalogForm> models) {
+        return ResponseDTO.ok(catalogFacade.batchAddModels(orgId, providerId, models));
     }
 
     /**

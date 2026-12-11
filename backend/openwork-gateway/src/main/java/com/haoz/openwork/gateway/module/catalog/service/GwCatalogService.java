@@ -3,6 +3,7 @@ package com.haoz.openwork.gateway.module.catalog.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.crypto.AesGcmCryptoService;
 import com.haoz.openwork.common.exception.DenApiException;
@@ -15,6 +16,7 @@ import com.haoz.openwork.gateway.module.catalog.domain.entity.GwUpstreamProvider
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwModelCatalogForm;
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwProviderCreateForm;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwConnectivityTestVO;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwDiscoveredModelVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
 import com.haoz.openwork.gateway.module.credential.service.GwMemberProviderCredentialService;
@@ -25,6 +27,8 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -214,6 +218,159 @@ public class GwCatalogService implements GwCatalogFacade {
                     .message("无法连接上游地址：" + ex.getClass().getSimpleName())
                     .build();
         }
+    }
+
+    @Override
+    public List<GwDiscoveredModelVO> discoverUpstreamModels(String organizationId, String providerId) {
+        GwUpstreamProviderEntity provider = providerDao.selectById(providerId);
+        if (provider == null || !organizationId.equals(provider.getOrganizationId())) {
+            throw DenApiException.notFound("上游提供商不存在或不属于当前组织");
+        }
+        if (!StringUtils.hasText(provider.getApiKeyEnc())) {
+            throw DenApiException.badRequest("provider_key_missing", "该提供商未配置组织 API Key（如成员个人 OAuth 模式），请手动添加模型目录");
+        }
+        String plaintextApiKey = cryptoService.decrypt(provider.getApiKeyEnc());
+        String protocol = provider.getProtocolFamily() != null ? provider.getProtocolFamily().toLowerCase(Locale.ROOT) : "openai";
+        String baseUrl = trimTrailingSlash(provider.getBaseUrl());
+
+        List<String> candidateUrls = new ArrayList<>();
+        if ("anthropic".equals(protocol)) {
+            candidateUrls.add(baseUrl.endsWith("/v1") ? baseUrl + "/models" : baseUrl + "/v1/models");
+        } else if ("gemini".equals(protocol)) {
+            candidateUrls.add(baseUrl.endsWith("/v1beta") ? baseUrl + "/models" : baseUrl + "/v1beta/models");
+        } else {
+            candidateUrls.add(baseUrl + "/models");
+            if (!baseUrl.endsWith("/v1")) {
+                candidateUrls.add(baseUrl + "/v1/models");
+            }
+        }
+
+        java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+                .connectTimeout(java.time.Duration.ofSeconds(8))
+                .build();
+
+        String responseBody = null;
+        int lastStatus = 0;
+        for (String url : candidateUrls) {
+            try {
+                java.net.http.HttpRequest.Builder reqBuilder = java.net.http.HttpRequest.newBuilder()
+                        .uri(java.net.URI.create(url))
+                        .timeout(java.time.Duration.ofSeconds(12))
+                        .GET();
+                if ("anthropic".equals(protocol)) {
+                    reqBuilder.header("x-api-key", plaintextApiKey);
+                    reqBuilder.header("anthropic-version", "2023-06-01");
+                } else if ("gemini".equals(protocol)) {
+                    reqBuilder.header("x-goog-api-key", plaintextApiKey);
+                } else {
+                    reqBuilder.header("Authorization", "Bearer " + plaintextApiKey);
+                }
+                for (Map.Entry<String, String> entry : parseHeaders(provider.getExtraHeadersJson()).entrySet()) {
+                    if (StringUtils.hasText(entry.getKey()) && entry.getValue() != null) {
+                        reqBuilder.header(entry.getKey(), entry.getValue());
+                    }
+                }
+                java.net.http.HttpResponse<String> resp = client.send(
+                        reqBuilder.build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+                lastStatus = resp.statusCode();
+                if (lastStatus >= 200 && lastStatus < 300) {
+                    responseBody = resp.body();
+                    break;
+                }
+                if (lastStatus != 404) {
+                    break;
+                }
+            } catch (Exception ex) {
+                throw new DenApiException(502, "upstream_discover_failed", "连接上游拉取模型失败：" + ex.getMessage());
+            }
+        }
+        if (responseBody == null) {
+            throw new DenApiException(502, "upstream_discover_failed", "上游模型列表接口返回异常状态码 HTTP " + lastStatus);
+        }
+
+        Set<String> existingUpstreamNames = modelCatalogDao.selectList(new LambdaQueryWrapper<GwModelCatalogEntity>()
+                        .eq(GwModelCatalogEntity::getOrganizationId, organizationId)
+                        .eq(GwModelCatalogEntity::getProviderId, providerId))
+                .stream()
+                .map(GwModelCatalogEntity::getUpstreamModelName)
+                .collect(Collectors.toSet());
+
+        Map<String, GwDiscoveredModelVO> discovered = new LinkedHashMap<>();
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            if ("gemini".equals(protocol) && root.path("models").isArray()) {
+                for (JsonNode item : root.path("models")) {
+                    String rawName = item.path("name").asText("").trim();
+                    if (!StringUtils.hasText(rawName)) {
+                        continue;
+                    }
+                    String modelId = rawName.startsWith("models/") ? rawName.substring("models/".length()) : rawName;
+                    String display = item.path("displayName").asText("").trim();
+                    discovered.putIfAbsent(modelId, GwDiscoveredModelVO.builder()
+                            .upstreamModelName(modelId)
+                            .displayName(StringUtils.hasText(display) ? display : modelId)
+                            .suggestedGatewayModelId(buildSuggestedAlias(modelId))
+                            .alreadyAdded(existingUpstreamNames.contains(modelId))
+                            .build());
+                }
+            } else if (root.path("data").isArray()) {
+                for (JsonNode item : root.path("data")) {
+                    String modelId = item.path("id").asText("").trim();
+                    if (!StringUtils.hasText(modelId)) {
+                        continue;
+                    }
+                    String display = item.path("display_name").asText("").trim();
+                    discovered.putIfAbsent(modelId, GwDiscoveredModelVO.builder()
+                            .upstreamModelName(modelId)
+                            .displayName(StringUtils.hasText(display) ? display : modelId)
+                            .suggestedGatewayModelId(buildSuggestedAlias(modelId))
+                            .alreadyAdded(existingUpstreamNames.contains(modelId))
+                            .build());
+                }
+            }
+        } catch (Exception ex) {
+            throw new DenApiException(502, "upstream_discover_parse_failed", "解析上游模型列表 JSON 失败");
+        }
+        return new ArrayList<>(discovered.values());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public List<GwModelCatalogVO> batchAddModels(String organizationId, String providerId, List<GwModelCatalogForm> models) {
+        if (models == null || models.isEmpty()) {
+            return List.of();
+        }
+        List<GwModelCatalogVO> added = new ArrayList<>();
+        for (GwModelCatalogForm item : models) {
+            if (item == null || !StringUtils.hasText(item.getUpstreamModelName())) {
+                continue;
+            }
+            item.setProviderId(providerId);
+            if (!StringUtils.hasText(item.getGatewayModelId())) {
+                item.setGatewayModelId(buildSuggestedAlias(item.getUpstreamModelName()));
+            }
+            Long exists = modelCatalogDao.selectCount(new LambdaQueryWrapper<GwModelCatalogEntity>()
+                    .eq(GwModelCatalogEntity::getOrganizationId, organizationId)
+                    .eq(GwModelCatalogEntity::getGatewayModelId, item.getGatewayModelId().trim()));
+            if (exists != null && exists > 0) {
+                continue;
+            }
+            added.add(addModel(organizationId, item));
+        }
+        return added;
+    }
+
+    private String buildSuggestedAlias(String upstreamModelName) {
+        String sanitized = upstreamModelName.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_")
+                .replaceAll("^_+|_+$", "");
+        if (sanitized.isEmpty()) {
+            sanitized = "model";
+        }
+        if (sanitized.length() > 56) {
+            sanitized = sanitized.substring(0, 56);
+        }
+        return "gwm_" + sanitized;
     }
 
     /**

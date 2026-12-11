@@ -67,30 +67,30 @@ export function SignInHandoffNotice(props: {
   if (!visible || !target) return null;
 
   const detail = target.pendingTurn
-    ? "Your message is saved and sends when you’re back"
-    : props.hasDraft ? "Your draft is saved" : undefined;
+    ? "你的消息已保存，完成登录后将自动发送"
+    : props.hasDraft ? "你的草稿已保存" : undefined;
   const authUrl = target.authUrl;
   const copyLink = () => {
     if (!authUrl) return;
     void navigator.clipboard.writeText(authUrl)
-      .then(() => toast.success("Sign-in link copied"))
-      .catch(() => toast.error("Couldn’t copy the sign-in link. Use a sign-in code instead."));
+      .then(() => toast.success("登录链接已复制"))
+      .catch(() => toast.error("复制登录链接失败，请改用登录授权码。"));
   };
 
   return (
     <div role="status" data-testid="sign-in-handoff-notice">
       <ComposerNoticeCard
         icon={<LoaderCircle className="animate-spin motion-reduce:animate-none" />}
-        title="Finish signing in in your browser"
+        title="请在浏览器中完成登录"
         detail={detail}
       >
         <div className="flex flex-wrap items-center gap-1 ps-7">
-          {authUrl ? <Button size="sm" variant="outline" onClick={copyLink}>Copy sign-in link</Button> : null}
+          {authUrl ? <Button size="sm" variant="outline" onClick={copyLink}>复制登录链接</Button> : null}
           <Button size="sm" variant="outline" aria-expanded={pasteOpen}
             onClick={() => setPasteOpen((open) => !open)}>
             {pasteOpen ? t("den.hide_signin_code") : t("den.paste_signin_code")}
           </Button>
-          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => clearSignInReturnTarget()}>Cancel</Button>
+          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => clearSignInReturnTarget()}>取消</Button>
         </div>
         {pasteOpen ? (
           <form

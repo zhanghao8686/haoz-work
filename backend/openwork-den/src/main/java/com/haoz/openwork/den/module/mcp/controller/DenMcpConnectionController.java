@@ -4,17 +4,22 @@ import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpConnectionSaveForm;
+import com.haoz.openwork.den.module.mcp.domain.form.DenMcpCredentialSaveForm;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpDiscoverForm;
 import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpCheckVO;
 import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpConnectionListVO;
 import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpConnectionVO;
 import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpDiscoverVO;
+import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpOAuthStartVO;
 import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpPresetVO;
 import com.haoz.openwork.den.module.mcp.service.DenMcpConnectionService;
+import com.haoz.openwork.den.module.mcp.service.DenMcpCredentialService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -35,6 +40,7 @@ import java.util.Map;
 public class DenMcpConnectionController {
 
     private final DenMcpConnectionService mcpConnectionService;
+    private final DenMcpCredentialService mcpCredentialService;
 
     /**
      * 查询当前组织的受管 MCP 连接列表（scope=usable 仅返回已启用项）。
@@ -90,5 +96,70 @@ public class DenMcpConnectionController {
     public DenMcpCheckVO check(@PathVariable("connectionId") String connectionId) {
         DenRequestContext ctx = DenRequestContextHolder.require();
         return mcpConnectionService.checkConnection(ctx.getOrganizationId(), connectionId);
+    }
+
+    /**
+     * 配置组织共享 MCP 凭据（仅组织 owner / admin 可操作）。
+     */
+    @PutMapping("/{connectionId}/shared-credential")
+    public DenMcpConnectionVO saveSharedCredential(
+            @PathVariable("connectionId") String connectionId,
+            @RequestBody DenMcpCredentialSaveForm form) {
+        DenRequestContext ctx = DenRequestContextHolder.require();
+        if (!"owner".equals(ctx.getRole()) && !"admin".equals(ctx.getRole())) {
+            throw DenApiException.forbidden("仅组织管理员可配置共享 MCP 凭据");
+        }
+        return mcpCredentialService.saveSharedCredential(ctx.getOrganizationId(), connectionId, form, ctx.getUserId());
+    }
+
+    /**
+     * 保存当前员工个人 MCP 凭据。
+     */
+    @PutMapping("/{connectionId}/my-credential")
+    public DenMcpConnectionVO saveMyCredential(
+            @PathVariable("connectionId") String connectionId,
+            @RequestBody DenMcpCredentialSaveForm form) {
+        DenRequestContext ctx = DenRequestContextHolder.require();
+        return mcpCredentialService.saveMemberCredential(ctx.getOrganizationId(), connectionId, ctx.getUserId(), form);
+    }
+
+    /**
+     * 断开并吊销当前员工的个人 MCP 凭据。
+     */
+    @PostMapping("/{connectionId}/disconnect-my-account")
+    public DenMcpConnectionVO disconnectMyAccount(@PathVariable("connectionId") String connectionId) {
+        DenRequestContext ctx = DenRequestContextHolder.require();
+        return mcpCredentialService.disconnectMemberAccount(ctx.getOrganizationId(), connectionId, ctx.getUserId());
+    }
+
+    /**
+     * 发起 MCP 成员 OAuth2 PKCE 授权流。
+     */
+    @PostMapping("/{connectionId}/connect/start")
+    public DenMcpOAuthStartVO startOAuthConnect(
+            @PathVariable("connectionId") String connectionId,
+            HttpServletRequest request) {
+        DenRequestContext ctx = DenRequestContextHolder.require();
+        String callbackUrl = resolveOrigin(request) + "/v1/mcp-connections/oauth/callback";
+        return mcpCredentialService.startOAuthConnect(ctx.getOrganizationId(), connectionId, ctx.getUserId(), callbackUrl);
+    }
+
+    /**
+     * OAuth2 PKCE 回调接口：换取并加密保存成员 MCP 令牌。
+     */
+    @GetMapping("/oauth/callback")
+    public DenMcpConnectionVO oauthCallback(
+            @RequestParam("state") String state,
+            @RequestParam("code") String code) {
+        return mcpCredentialService.completeOAuthCallback(state, code);
+    }
+
+    private String resolveOrigin(HttpServletRequest request) {
+        String scheme = request.getScheme();
+        String host = request.getServerName();
+        int port = request.getServerPort();
+        boolean defaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
+                || ("https".equalsIgnoreCase(scheme) && port == 443);
+        return defaultPort ? scheme + "://" + host : scheme + "://" + host + ":" + port;
     }
 }

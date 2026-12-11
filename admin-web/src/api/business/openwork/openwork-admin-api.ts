@@ -28,6 +28,18 @@ export const openworkAdminApi = {
   listAuditLogs: (orgId: string, limit = 50) =>
     getRequest(`/admin/openwork/den/org/${orgId}/audit-logs`, { limit }),
 
+  // ========== 企业受管 MCP 连接 ==========
+  listMcpConnections: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/mcp-connections`),
+  listMcpPresets: () => getRequest('/admin/openwork/den/mcp-connections/presets'),
+  saveMcpConnection: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/mcp-connections/save`, form),
+  discoverMcp: (endpointUrl: string) =>
+    postRequest('/admin/openwork/den/mcp-connections/discover', { endpointUrl }),
+  checkMcpConnection: (orgId: string, connectionId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/mcp-connections/${connectionId}/check`, {}),
+  saveMcpSharedCredential: (orgId: string, connectionId: string, apiKey: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/mcp-connections/${connectionId}/shared-credential`, { apiKey }),
+
   // ========== AI 模型网关与目录 ==========
   listProviders: (orgId: string) => getRequest(`/admin/openwork/gateway/org/${orgId}/providers`),
   createProvider: (orgId: string, form: Record<string, any>) =>

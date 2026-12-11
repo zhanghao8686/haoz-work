@@ -1,3 +1,6 @@
+/**
+ * English (en) locale
+ */
 export default {
   "artifact.office_empty": "No readable text in this file. Open it in another app to see the original.",
   "artifact.office_empty_slide": "No readable text on this slide.",
@@ -1461,7 +1464,7 @@ export default {
   "onboarding.authorize_folder": "Authorize folder",
   "welcome.title": "Welcome to OpenWork",
   "welcome.subtitle": "Your computer, but it works for you.",
-  "welcome.creating_workspace": "Creating workspace\u2026",
+  "welcome.creating_workspace": "Creating workspace…",
   "welcome.get_started": "Get started",
   "welcome.sign_in_cloud": "Sign in to OpenWork Cloud",
   "welcome.use_without_cloud": "Use Without Cloud",
@@ -1497,7 +1500,7 @@ export default {
   "welcome.folder_explanation": "This folder becomes your workspace. OpenWork will be able to:",
   "welcome.folder_read": "Read files you put in there",
   "welcome.folder_write": "Create and edit files for you",
-  "welcome.folder_anything": "Work with spreadsheets, docs, images \u2014 anything in the folder",
+  "welcome.folder_anything": "Work with spreadsheets, docs, images — anything in the folder",
   "welcome.folder_drop_hint": "Drop files in anytime and OpenWork can pick them up.",
   "join_org.connect_button": "Connect",
   "join_org.connecting": "Connecting you to {clientName} ({host})…",
@@ -3071,4 +3074,23 @@ export default {
   "tool_approvals.automation_fallback": "this Automation",
   "tool_approvals.tool_fallback": "a tool",
   "tool_approvals.connection_fallback": "a connected app",
+  "settings.tab_ai": "AI Providers",
+  "settings.tab_preferences": "Preferences",
+  "settings.tab_permissions": "Permissions",
+  "settings.tab_usage": "Usage",
+  "settings.tab_shortcuts": "Keyboard shortcuts",
+  "settings.tab_computer": "Computer use",
+  "settings.tab_devices": "Devices",
+  "settings.tab_overview": "Settings",
+  "settings.tab_description_ai": "Connect OpenAI, Anthropic, local models and more",
+  "settings.tab_description_ollama": "Connect to Ollama and manage local models",
+  "settings.tab_description_preferences": "Default model, reasoning, and compaction",
+  "settings.tab_description_permissions": "Authorized folders and file access",
+  "settings.tab_description_usage": "How much of your limits is left",
+  "settings.tab_description_shortcuts": "Keys that switch to the models you use most",
+  "settings.tab_description_computer": "Let the agent use apps on this computer",
+  "settings.tab_description_devices": "Your desktops and cloud computers",
+  "settings.tab_description_overview": "Overview of all settings",
+  "settings.account_tab_permissions": "App permissions",
+  "settings.group_help": "Help",
 } as const;

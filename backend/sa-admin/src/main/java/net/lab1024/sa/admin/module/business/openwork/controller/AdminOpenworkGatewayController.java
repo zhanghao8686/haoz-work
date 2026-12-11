@@ -2,6 +2,9 @@ package net.lab1024.sa.admin.module.business.openwork.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.gateway.module.access.domain.form.GwModelAccessRuleForm;
+import com.haoz.openwork.gateway.module.access.domain.vo.GwModelAccessVO;
+import com.haoz.openwork.gateway.module.access.service.GwModelAccessService;
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwModelCatalogForm;
 import com.haoz.openwork.gateway.module.catalog.domain.form.GwProviderCreateForm;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwConnectivityTestVO;
@@ -10,6 +13,9 @@ import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
 import com.haoz.openwork.gateway.module.catalog.service.GwCatalogFacade;
 import com.haoz.openwork.gateway.module.quota.domain.form.GwQuotaPolicyForm;
 import com.haoz.openwork.gateway.module.quota.service.GwQuotaGuardService;
+import com.haoz.openwork.gateway.module.route.domain.form.GwModelRouteForm;
+import com.haoz.openwork.gateway.module.route.domain.vo.GwModelRouteVO;
+import com.haoz.openwork.gateway.module.route.service.GwModelRouteService;
 import com.haoz.openwork.gateway.module.usage.domain.form.GwResetReviewForm;
 import com.haoz.openwork.gateway.module.usage.domain.vo.GwMyUsageSummaryVO;
 import com.haoz.openwork.gateway.module.usage.domain.vo.GwResetRequestVO;
@@ -17,6 +23,7 @@ import com.haoz.openwork.gateway.module.usage.service.GwUsageMeteringService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import net.lab1024.sa.admin.module.business.openwork.service.MasterKeyRotationService;
 import net.lab1024.sa.base.common.domain.ResponseDTO;
 import net.lab1024.sa.base.common.util.SmartRequestUtil;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -46,6 +53,9 @@ public class AdminOpenworkGatewayController {
     private final GwCatalogFacade catalogFacade;
     private final GwQuotaGuardService quotaGuardService;
     private final GwUsageMeteringService meteringService;
+    private final GwModelAccessService modelAccessService;
+    private final GwModelRouteService modelRouteService;
+    private final MasterKeyRotationService masterKeyRotationService;
 
     /**
      * 将网关业务异常转为 SmartAdmin 标准 ResponseDTO 提示。
@@ -165,5 +175,65 @@ public class AdminOpenworkGatewayController {
         Long adminId = SmartRequestUtil.getRequestUserId();
         String reviewer = adminId != null ? "admin:" + adminId : "admin";
         return ResponseDTO.ok(meteringService.reviewResetRequest(orgId, requestId, reviewer, form));
+    }
+
+    /**
+     * 查询指定模型的细粒度可见与调用权限规则列表。
+     */
+    @Operation(summary = "查询模型访问权限规则")
+    @GetMapping("/org/{orgId}/models/{modelId}/access")
+    @SaCheckPermission("openwork:gateway:query")
+    public ResponseDTO<List<GwModelAccessVO>> listModelAccess(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("modelId") String modelId) {
+        return ResponseDTO.ok(modelAccessService.listRules(orgId, modelId));
+    }
+
+    /**
+     * 覆盖保存指定模型的细粒度访问权限规则（传空列表代表恢复全组织开放）。
+     */
+    @Operation(summary = "保存模型访问权限规则")
+    @PostMapping("/org/{orgId}/models/{modelId}/access")
+    @SaCheckPermission("openwork:gateway:manage")
+    public ResponseDTO<List<GwModelAccessVO>> replaceModelAccess(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("modelId") String modelId,
+            @RequestBody List<GwModelAccessRuleForm> rules) {
+        return ResponseDTO.ok(modelAccessService.replaceRules(orgId, modelId, rules));
+    }
+
+    /**
+     * 查询指定模型别名的多上游主备 Fallback 路由列表。
+     */
+    @Operation(summary = "查询模型主备降级路由")
+    @GetMapping("/org/{orgId}/routes")
+    @SaCheckPermission("openwork:gateway:query")
+    public ResponseDTO<List<GwModelRouteVO>> listModelRoutes(
+            @PathVariable("orgId") String orgId,
+            @RequestParam("gatewayModelAlias") String gatewayModelAlias) {
+        return ResponseDTO.ok(modelRouteService.listRoutes(orgId, gatewayModelAlias));
+    }
+
+    /**
+     * 覆盖保存指定模型别名的多上游主备 Fallback 路由列表。
+     */
+    @Operation(summary = "保存模型主备降级路由")
+    @PostMapping("/org/{orgId}/routes")
+    @SaCheckPermission("openwork:gateway:manage")
+    public ResponseDTO<List<GwModelRouteVO>> replaceModelRoutes(
+            @PathVariable("orgId") String orgId,
+            @RequestParam("gatewayModelAlias") String gatewayModelAlias,
+            @RequestBody List<GwModelRouteForm> routes) {
+        return ResponseDTO.ok(modelRouteService.replaceRoutes(orgId, gatewayModelAlias, routes));
+    }
+
+    /**
+     * 在线触发全库加密凭据的主密钥轮换（将 Den 与 Gateway 旧版密文重加密为当前最新版本）。
+     */
+    @Operation(summary = "在线轮换主密钥")
+    @PostMapping("/ops/rotate-master-key")
+    @SaCheckPermission("openwork:gateway:manage")
+    public ResponseDTO<MasterKeyRotationService.RotationResultVO> rotateMasterKey() {
+        return ResponseDTO.ok(masterKeyRotationService.rotateAllEncryptedSecrets());
     }
 }

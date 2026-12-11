@@ -55,4 +55,9 @@ public class DenProviderConnectVO {
      * 该提供商下当前组织可用的模型列表
      */
     private List<GwModelCatalogVO> models;
+
+    /**
+     * 完整对齐桌面端 openwork-server cloud-provider-sync 契约的嵌套推理提供商对象
+     */
+    private DenLlmProvidersVO.DenProviderItemVO inferenceProvider;
 }

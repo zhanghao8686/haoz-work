@@ -124,6 +124,21 @@ public class DenLlmProvidersVO {
         private String updatedAt;
 
         /**
+         * 供 opencode 引擎加载的提供商配置（npm / env / options.baseURL）
+         */
+        private Map<String, Object> providerConfig;
+
+        /**
+         * 仅在 /connect 响应中返回的受控网关密钥（ow_gw_*）
+         */
+        private String apiKey;
+
+        /**
+         * 仅在 /connect 响应中返回的环境变量映射（IPR_*_API_KEY -> ow_gw_*）
+         */
+        private Map<String, String> apiKeys;
+
+        /**
          * 该提供商下开放给员工使用的模型列表（gwm_*，同时兼容客户端 GatewayUsableModel 与内部字段）
          */
         private List<DenProviderModelVO> models;

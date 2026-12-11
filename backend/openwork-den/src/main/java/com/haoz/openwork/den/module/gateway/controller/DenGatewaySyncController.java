@@ -49,9 +49,25 @@ public class DenGatewaySyncController {
     private final GwMemberProviderCredentialService memberCredentialService;
 
     /**
-     * 拉取当前组织开放的 LLM / Inference 模型提供商与 gwm_* 目录（按当前成员权限过滤，并标记个人 OAuth 授权状态）。
+     * 传统直连模型提供商列表（/v1/llm-providers）：企业网关模式统一由 /v1/inference-providers 下发，此处返回空数组避免 desktop 校验 lpr_ 前缀冲突。
      */
-    @GetMapping({"/llm-providers", "/inference-providers"})
+    @GetMapping("/llm-providers")
+    public DenLlmProvidersVO listLegacyLlmProviders(
+            @RequestParam(value = "scope", required = false) String scope,
+            HttpServletRequest request) {
+        DenLlmProvidersVO full = listUsableProviders(scope, request);
+        return DenLlmProvidersVO.builder()
+                .inferenceProviders(full.getInferenceProviders())
+                .llmProviders(List.of())
+                .providers(full.getProviders())
+                .authorizationRequests(full.getAuthorizationRequests())
+                .build();
+    }
+
+    /**
+     * 拉取当前组织开放的 Inference 网关模型提供商与目录（按当前成员权限过滤，并严格对齐桌面端 openwork-server 契约）。
+     */
+    @GetMapping("/inference-providers")
     public DenLlmProvidersVO listUsableProviders(
             @RequestParam(value = "scope", required = false) String scope,
             HttpServletRequest request) {
@@ -68,17 +84,35 @@ public class DenGatewaySyncController {
             if ("usable".equalsIgnoreCase(scope) && allowedModels.isEmpty() && p.getModels() != null && !p.getModels().isEmpty()) {
                 continue;
             }
-            String authMode = p.getAuthMode() != null ? p.getAuthMode() : "org_api_key";
-            String credentialStatus = "ready";
-            String credentialSetId = null;
-            if ("member_oauth".equalsIgnoreCase(authMode)) {
-                Optional<GwMemberProviderCredentialEntity> cred = memberCredentialService.findActiveCredential(
-                        ctx.getOrganizationId(), p.getId(), ctx.getUserId());
-                if (cred.isPresent()) {
-                    credentialStatus = "ready";
-                    credentialSetId = cred.get().getCredentialSetId();
-                } else {
-                    credentialStatus = "member_auth_required";
+            items.add(buildProviderItem(p, allowedModels, ctx, origin, null, authRequests));
+        }
+        return DenLlmProvidersVO.builder()
+                .inferenceProviders(items)
+                .llmProviders(List.of())
+                .providers(items)
+                .authorizationRequests(authRequests)
+                .build();
+    }
+
+    private DenLlmProvidersVO.DenProviderItemVO buildProviderItem(
+            GwUpstreamProviderVO p,
+            List<GwModelCatalogVO> allowedModels,
+            DenRequestContext ctx,
+            String origin,
+            String issuedApiKey,
+            List<DenLlmProvidersVO.AuthorizationRequestVO> authRequests) {
+        String authMode = p.getAuthMode() != null ? p.getAuthMode() : "org_api_key";
+        String credentialStatus = "ready";
+        String credentialSetId = null;
+        if ("member_oauth".equalsIgnoreCase(authMode)) {
+            Optional<GwMemberProviderCredentialEntity> cred = memberCredentialService.findActiveCredential(
+                    ctx.getOrganizationId(), p.getId(), ctx.getUserId());
+            if (cred.isPresent()) {
+                credentialStatus = "ready";
+                credentialSetId = cred.get().getCredentialSetId();
+            } else {
+                credentialStatus = "member_auth_required";
+                if (authRequests != null) {
                     authRequests.add(DenLlmProvidersVO.AuthorizationRequestVO.builder()
                             .providerId(p.getId())
                             .providerName(p.getName())
@@ -86,61 +120,80 @@ public class DenGatewaySyncController {
                             .reason("该模型通道要求使用员工个人 OAuth 凭据，请先完成授权绑定")
                             .build());
                 }
-            } else if (!Boolean.TRUE.equals(p.getHasApiKey())) {
-                credentialStatus = "org_credential_missing";
             }
-
-            String effectiveCredSetId = credentialSetId != null
-                    ? credentialSetId
-                    : "gcs_" + (p.getId().startsWith("ipr_") ? p.getId().substring(4) : p.getId());
-            String groupId = "gmg_" + (p.getId().startsWith("ipr_") ? p.getId().substring(4) : p.getId());
-            List<DenLlmProvidersVO.DenProviderModelVO> mappedModels = allowedModels.stream()
-                    .map(m -> {
-                        String modelAlias = m.getGatewayModelId();
-                        String displayName = m.getDisplayName() != null && !m.getDisplayName().isBlank()
-                                ? m.getDisplayName()
-                                : modelAlias;
-                        return DenLlmProvidersVO.DenProviderModelVO.builder()
-                                .id(modelAlias)
-                                .name(displayName)
-                                .config(Map.of("id", modelAlias, "name", displayName))
-                                .upstreamModelId(m.getUpstreamModelName())
-                                .modelGroupId(groupId)
-                                .modelGroupName(p.getName())
-                                .credentialSetId(effectiveCredSetId)
-                                .credentialSetName(p.getName())
-                                .gatewayModelId(modelAlias)
-                                .upstreamModelName(m.getUpstreamModelName())
-                                .displayName(displayName)
-                                .providerId(m.getProviderId())
-                                .inputPricePerMillion(m.getInputPricePerMillion())
-                                .outputPricePerMillion(m.getOutputPricePerMillion())
-                                .isDefault(m.getIsDefault())
-                                .enabled(m.getEnabled())
-                                .build();
-                    })
-                    .toList();
-
-            items.add(DenLlmProvidersVO.DenProviderItemVO.builder()
-                    .id(p.getId())
-                    .providerId(p.getId())
-                    .name(p.getName())
-                    .source("openwork_gateway")
-                    .credentialStatus(credentialStatus)
-                    .authMode(authMode)
-                    .credentialSetId(credentialSetId)
-                    .protocolFamily(p.getProtocolFamily())
-                    .gatewayBaseUrl(origin + "/api/v1/providers/" + p.getId())
-                    .updatedAt(java.time.Instant.now().toString())
-                    .models(mappedModels)
-                    .build());
+        } else if (!Boolean.TRUE.equals(p.getHasApiKey())) {
+            credentialStatus = "org_credential_missing";
         }
-        return DenLlmProvidersVO.builder()
-                .inferenceProviders(items)
-                .llmProviders(items)
-                .providers(items)
-                .authorizationRequests(authRequests)
+
+        String provUlid = extractUlidPart(p.getId());
+        String credUlid = credentialSetId != null ? extractUlidPart(credentialSetId) : provUlid;
+        String effectiveCredSetId = "gcs_" + credUlid;
+        String groupId = "gmg_" + provUlid;
+        String gatewayBaseUrl = origin + "/api/v1/providers/" + p.getId();
+        String envVarName = p.getId().toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]", "_") + "_API_KEY";
+
+        String npmPkg = switch (p.getProtocolFamily() != null ? p.getProtocolFamily().toLowerCase(java.util.Locale.ROOT) : "") {
+            case "anthropic" -> "@ai-sdk/anthropic";
+            case "gemini" -> "@ai-sdk/google";
+            default -> "@ai-sdk/openai-compatible";
+        };
+        Map<String, Object> providerConfig = Map.of(
+                "npm", npmPkg,
+                "env", List.of(envVarName),
+                "options", Map.of("baseURL", gatewayBaseUrl)
+        );
+
+        List<DenLlmProvidersVO.DenProviderModelVO> mappedModels = allowedModels.stream()
+                .map(m -> {
+                    String modelUlid = extractUlidPart(m.getId());
+                    String wireModelId = "gwm_" + provUlid + "_" + credUlid + "_" + modelUlid;
+                    String displayName = m.getDisplayName() != null && !m.getDisplayName().isBlank()
+                            ? m.getDisplayName()
+                            : m.getGatewayModelId();
+                    return DenLlmProvidersVO.DenProviderModelVO.builder()
+                            .id(wireModelId)
+                            .name(displayName)
+                            .config(Map.of("id", wireModelId, "name", displayName))
+                            .upstreamModelId(m.getUpstreamModelName())
+                            .modelGroupId(groupId)
+                            .modelGroupName(p.getName())
+                            .credentialSetId(effectiveCredSetId)
+                            .credentialSetName(p.getName())
+                            .gatewayModelId(m.getGatewayModelId())
+                            .upstreamModelName(m.getUpstreamModelName())
+                            .displayName(displayName)
+                            .providerId(m.getProviderId())
+                            .inputPricePerMillion(m.getInputPricePerMillion())
+                            .outputPricePerMillion(m.getOutputPricePerMillion())
+                            .isDefault(m.getIsDefault())
+                            .enabled(m.getEnabled())
+                            .build();
+                })
+                .toList();
+
+        return DenLlmProvidersVO.DenProviderItemVO.builder()
+                .id(p.getId())
+                .providerId(p.getId())
+                .name(p.getName())
+                .source("openwork_gateway")
+                .credentialStatus(credentialStatus)
+                .authMode(authMode)
+                .credentialSetId(credentialSetId)
+                .protocolFamily(p.getProtocolFamily())
+                .gatewayBaseUrl(gatewayBaseUrl)
+                .updatedAt(java.time.Instant.now().toString())
+                .providerConfig(providerConfig)
+                .apiKey(issuedApiKey)
+                .apiKeys(issuedApiKey != null ? Map.of(envVarName, issuedApiKey) : null)
+                .models(mappedModels)
                 .build();
+    }
+
+    private String extractUlidPart(String prefixedId) {
+        if (prefixedId != null && prefixedId.contains("_")) {
+            return prefixedId.substring(prefixedId.indexOf('_') + 1).toLowerCase(java.util.Locale.ROOT);
+        }
+        return prefixedId != null ? prefixedId.toLowerCase(java.util.Locale.ROOT) : "00000000000000000000000000";
     }
 
     /**
@@ -199,7 +252,10 @@ public class DenGatewaySyncController {
                 .toList();
 
         GwIssuedKeyVO issued = gwApiKeyService.issueKey(ctx.getOrganizationId(), ctx.getUserId(), target.getId());
-        String gatewayBaseUrl = resolveOrigin(request) + "/api/v1/providers/" + target.getId();
+        String origin = resolveOrigin(request);
+        String gatewayBaseUrl = origin + "/api/v1/providers/" + target.getId();
+        DenLlmProvidersVO.DenProviderItemVO inferenceProvider = buildProviderItem(
+                target, allowedModels, ctx, origin, issued.getApiKey(), null);
 
         return DenProviderConnectVO.builder()
                 .id(target.getId())
@@ -210,6 +266,7 @@ public class DenGatewaySyncController {
                 .apiKey(issued.getApiKey())
                 .keyPrefix(issued.getKeyPrefix())
                 .models(allowedModels)
+                .inferenceProvider(inferenceProvider)
                 .build();
     }
 

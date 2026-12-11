@@ -94,28 +94,6 @@ public class DenCompatController {
     }
 
     /**
-     * 组织已解析受管插件列表。
-     */
-    @GetMapping("/v1/resolved-plugins")
-    public DenResolvedPluginsVO listResolvedPlugins() {
-        DenRequestContext ctx = DenRequestContextHolder.require();
-        List<DenManagedResourceVO> plugins = resourceService.listEnabledByOrg(ctx.getOrganizationId(), "plugin")
-                .stream()
-                .map(resourceService::toSafeView)
-                .toList();
-        return DenResolvedPluginsVO.builder().plugins(plugins).build();
-    }
-
-    /**
-     * 组织受管市场列表（首期返回空列表）。
-     */
-    @GetMapping("/v1/marketplaces")
-    public DenMarketplacesVO listMarketplaces() {
-        DenRequestContextHolder.require();
-        return DenMarketplacesVO.builder().marketplaces(List.of()).build();
-    }
-
-    /**
      * 受管市场能力声明、个人资产库与自动化列表兜底（首期返回空列表，消除客户端控制台 404）。
      */
     @GetMapping("/v1/resources/marketplace-capabilities")

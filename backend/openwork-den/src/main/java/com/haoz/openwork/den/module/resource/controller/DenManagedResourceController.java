@@ -45,15 +45,6 @@ public class DenManagedResourceController {
     }
 
     /**
-     * 解析单个启用中的受管插件。
-     */
-    @GetMapping("/v1/plugins/{id}/resolved")
-    public DenManagedResourceVO getResolvedPlugin(@PathVariable("id") String id) {
-        DenRequestContext ctx = DenRequestContextHolder.require();
-        return resourceService.getResolvedPlugin(ctx.getOrganizationId(), id);
-    }
-
-    /**
      * 拉取当前组织启用中的 Prompt 模板列表。
      */
     @GetMapping("/v1/me/prompts")

@@ -86,7 +86,7 @@ export function ModelSelect({ open, value, hideValue = false, onOpenChange, onCh
   }}>
     <PopoverTrigger type="button" disabled={disabled} aria-label="Change model"
       className="inline-flex h-9 min-w-0 items-center gap-1.5 px-2.5 text-sm text-muted-foreground hover:text-foreground focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
-      <span className="max-w-56 truncate">{name ?? "Select model"}{summary ? ` · ${summary}` : ""}{fastOn ? <span data-testid="model-fast-indicator" className="text-xs font-medium"> · Fast</span> : null}</span><ChevronDown className="size-3" />
+      <span className="max-w-56 truncate">{name ?? "选择模型"}{summary ? ` · ${summary}` : ""}{fastOn ? <span data-testid="model-fast-indicator" className="text-xs font-medium"> · 极速</span> : null}</span><ChevronDown className="size-3" />
     </PopoverTrigger>
     <PopoverContent ref={popupRef} tabIndex={-1} align="start" initialFocus={() => isMobile || focusAlternative ? popupRef.current : searchInputRef.current} data-testid="composer-model-picker" className="flex max-h-[min(var(--available-height),36rem)] w-90 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl p-0">
       <ModelPickerPanel searchInputRef={searchInputRef} options={options} current={value} behaviorValue={behaviorValue} fallbackBehaviorOptions={behaviorOptions}

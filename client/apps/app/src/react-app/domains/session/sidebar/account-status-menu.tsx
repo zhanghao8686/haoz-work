@@ -149,7 +149,7 @@ export function resolveCollapsedStatus(
   if (connect && connect.state === "needs_attention") {
     return {
       variant: "disconnected",
-      label: `OpenWork Connect: ${connect.label}`,
+      label: `企业连接状态：${connect.label}`,
       detail: connect.description,
     };
   }
@@ -157,7 +157,7 @@ export function resolveCollapsedStatus(
   if (connect) {
     return {
       variant: connectDotVariant(connect),
-      label: `OpenWork Connect: ${connect.label}`,
+      label: `企业连接状态：${connect.label}`,
       detail: connect.description,
     };
   }
@@ -277,14 +277,14 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
   });
   const denBaseUrl = readDenSettings().baseUrl;
   const serverLabel = isDefaultControlPlaneUrl(denBaseUrl, HOSTED_DEFAULT_DEN_BASE_URL)
-    ? "OpenWork Cloud"
+    ? "企业云端控制面"
     : formatControlPlaneHost(denBaseUrl);
   const accountLabel = signedIn
     ? user.name?.trim() || user.email
-    : restoringSession ? serverLabel : "Sign in";
+    : restoringSession ? serverLabel : "登录";
   const accountDetail = signedIn
     ? serverLabel
-    : restoringSession ? "Restoring your session" : "Sync with OpenWork Cloud";
+    : restoringSession ? "正在恢复会话" : "同步企业云端配置";
 
   const runtimeStatus = props.showConnectionStatus
     ? resolveRuntimeStatus({
@@ -343,7 +343,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
             <OpenWorkMark className="size-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12px] font-medium text-sidebar-foreground">Sign in</span>
+            <span className="block truncate text-[12px] font-medium text-sidebar-foreground">登录</span>
             <span className="block truncate text-[10.5px] leading-tight text-muted-foreground">{serverLabel}</span>
           </span>
           <ArrowRight size={13} className="shrink-0 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
@@ -361,7 +361,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
             title={connectNeedsAttention
               ? openWorkConnectAttentionTitle(connectStatus.description)
               : connectStatus
-                ? `${runtimeStatus ? `${runtimeStatus.label} · ` : ""}OpenWork Connect: ${connectStatus.label}`
+                ? `${runtimeStatus ? `${runtimeStatus.label} · ` : ""}企业连接状态：${connectStatus.label}`
                 : runtimeStatus?.label}
           >
               {signedIn ? (
@@ -427,7 +427,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
                     </span>
                     <div className="min-w-0">
                       <div className="text-[11.5px] font-medium text-foreground">
-                        {`OpenWork Connect: ${connectStatus.label}`}
+                        {`企业连接状态：${connectStatus.label}`}
                       </div>
                       <div className="text-[10.5px] leading-tight text-muted-foreground">
                         {connectStatus.description}
@@ -469,7 +469,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
               : navigate(props.developerMode ? "/settings/debug" : "/settings/advanced/agent-access")}
           >
             <Stethoscope className="size-3.5" />
-            Run diagnostics
+            运行连接诊断
           </DropdownMenuItem>
         ) : null}
         {promoVisible ? (
@@ -484,10 +484,10 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
             }}
           >
             <Sparkles className={props.directSignIn ? "size-3.5" : "size-3.5 text-blue-11"} />
-            {props.directSignIn ? "OpenWork Models" : (
+            {props.directSignIn ? "企业托管模型" : (
               <span className="flex min-w-0 flex-col">
-                <span>OpenWork Models</span>
-                <span className="text-[10.5px] text-muted-foreground">hosted frontier models</span>
+                <span>企业托管模型</span>
+                <span className="text-[10.5px] text-muted-foreground">集中托管前沿大模型</span>
               </span>
             )}
           </DropdownMenuItem>
@@ -515,7 +515,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
         {signedIn ? (
           <DropdownMenuItem onClick={logOut}>
             <LogOut className="size-3.5" />
-            Log out
+            退出登录
           </DropdownMenuItem>
         ) : restoringSession ? null : props.directSignIn ? (
           <>

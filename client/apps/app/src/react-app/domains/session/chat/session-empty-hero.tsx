@@ -38,24 +38,24 @@ type HeroSuggestion = {
 
 const DEFAULT_SUGGESTIONS: HeroSuggestion[] = [
   {
-    title: "Summarize my week",
-    description: "Pull highlights from email and calendar.",
-    prompt: "Summarize my week: pull the highlights from my connected email and calendar and give me a short digest of what happened and what needs my attention.",
+    title: "总结本周工作",
+    description: "汇总邮件和日程中的重点事项。",
+    prompt: "总结我本周的工作：汇总已连接邮件和日程中的重点事项，给我一份简短摘要，列出已完成内容和需要关注的待办。",
   },
   {
-    title: "Clean up a spreadsheet",
-    description: "Drop in a CSV and describe the result you want.",
-    prompt: "Create a sample CSV file with 20 rows of fake customer data (name, email, company, revenue). Then show me a summary of the data.",
+    title: "整理电子表格",
+    description: "放入 CSV 文件并说明你想要的处理结果。",
+    prompt: "创建一个包含 20 行示例客户数据（姓名、邮箱、公司、营收）的 CSV 文件，然后给我一份数据汇总分析。",
   },
   {
-    title: "Draft a document",
-    description: "Reports, emails, or briefs from a few bullet points.",
-    prompt: "Draft a one-page project brief. Ask me for the bullet points you need, then turn them into a clear, well-structured document.",
+    title: "起草一份文档",
+    description: "根据几个要点生成报告、邮件或方案简报。",
+    prompt: "帮我起草一份一页纸的项目简报。先向我询问需要包含的要点，再整理成结构清晰、表达专业的文档。",
   },
   {
-    title: "Automate a web task",
-    description: "Use the built-in browser for repetitive steps.",
-    prompt: "Open craigslist.org in the browser and search for couches for sale. Show me the top 5 results with prices.",
+    title: "自动化网页任务",
+    description: "使用内置浏览器完成重复性网页操作。",
+    prompt: "帮我用内置浏览器完成一项重复性网页信息检索，并汇总前 5 条关键结果。",
   },
 ];
 
@@ -180,7 +180,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
     <div data-chat-empty-hero className="mx-auto flex w-full max-w-[640px] flex-col gap-6 px-4 max-lg:h-full max-lg:min-h-0 max-lg:gap-4 max-lg:overflow-y-auto max-lg:px-3 max-lg:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6">
       <div data-empty-greeting hidden={hideIntroduction} className="text-center max-lg:pt-6">
         <h2 className="text-lg font-medium tracking-tight text-foreground">
-          What do you need done?
+          有什么需要我帮你完成？
         </h2>
       </div>
 
@@ -201,7 +201,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
           className="flex items-center justify-center gap-2 text-[12px] text-muted-foreground"
           data-testid="openwork-models-hint"
         >
-          <span>Using the free starter model.</span>
+          <span>当前正在使用免费体验模型。</span>
           <button
             type="button"
             className="flex items-center gap-1 font-medium text-blue-10 transition-colors hover:text-blue-11"
@@ -211,7 +211,7 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
               else signIn({ url, workspaceId: props.composer?.workspaceId, fallback: () => platform.openLink(url) });
             }}
           >
-            Get frontier models with no API keys
+            无需自备 API Key，使用企业前沿模型
             <ArrowRight className="size-3" />
           </button>
           <button
@@ -233,9 +233,9 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
         >
           <Zap className="mt-0.5 size-4 shrink-0 text-blue-10" />
           <div>
-            <div className="text-[13px] font-medium text-foreground">Connect a model provider</div>
+            <div className="text-[13px] font-medium text-foreground">连接大模型提供商</div>
             <div className="mt-0.5 text-[12px] text-muted-foreground">
-              Add an API key for Anthropic, OpenAI, Google, or other providers so tasks can run.
+              配置企业 AI 网关或 OpenAI、Anthropic、Google 等模型提供商后即可开始执行任务。
             </div>
           </div>
         </button>

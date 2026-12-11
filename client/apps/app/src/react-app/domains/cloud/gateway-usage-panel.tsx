@@ -75,12 +75,12 @@ export function GatewayIncreaseForm({ pending, error, onSubmit, onCancel }: {
       event.preventDefault();
       if (!pending && trimmed && trimmed.length <= 2000) onSubmit(trimmed);
     }}>
-      <label htmlFor={id} className="text-xs font-medium text-foreground">What do you need it for?</label>
+      <label htmlFor={id} className="text-xs font-medium text-foreground">请填写申请提额或重置的原因</label>
       <Textarea id={id} required maxLength={2000} value={reason} autoFocus onChange={(event) => setReason(event.target.value)} disabled={pending} className="min-h-16" />
-      {error ? <p role="alert" className="text-xs text-muted-foreground">Your request couldn’t be confirmed. Check your usage before asking again.</p> : null}
+      {error ? <p role="alert" className="text-xs text-muted-foreground">申请未能确认，请先检查当前用量后再重试。</p> : null}
       <div className="flex items-center justify-end gap-1">
-        {onCancel ? <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={onCancel}>Cancel</Button> : null}
-        <Button type="submit" size="sm" disabled={pending || !trimmed || trimmed.length > 2000}>{pending ? "Sending…" : "Send request"}</Button>
+        {onCancel ? <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={onCancel}>取消</Button> : null}
+        <Button type="submit" size="sm" disabled={pending || !trimmed || trimmed.length > 2000}>{pending ? "提交中…" : "提交申请"}</Button>
       </div>
     </form>
   );
@@ -189,17 +189,17 @@ export function GatewayUsageMenuItem() {
     <DropdownMenuItem data-testid="gateway-usage-menu-item" className="flex-col items-stretch gap-0.5" onClick={() => navigate(GATEWAY_USAGE_SETTINGS_PATH)}>
       <span className="flex items-center gap-2">
         <Gauge className="size-3.5" />
-        <span className="flex-1">Usage</span>
+        <span className="flex-1">用量与额度</span>
         <ChevronRight className="size-3.5 text-muted-foreground" />
       </span>
-      {usage.data && !groups.length ? <span className="ps-5.5 text-xs text-muted-foreground">No limit</span> : null}
+      {usage.data && !groups.length ? <span className="ps-5.5 text-xs text-muted-foreground">暂无额度限制</span> : null}
       {groups.map((group) => (
         <span key={group.key} className={`flex flex-col gap-0.5 ${labelled ? "pt-1" : ""}`} data-testid={group.providerName === null ? "gateway-usage-menu-default" : "gateway-usage-menu-provider"}>
-          {labelled ? <span className="truncate ps-5.5 text-xs font-medium text-foreground">{group.providerName ?? "Default"}</span> : null}
+          {labelled ? <span className="truncate ps-5.5 text-xs font-medium text-foreground">{group.providerName ?? "默认额度"}</span> : null}
           {group.buckets.map((bucket) => (
             <span key={bucket.id} className="flex justify-between ps-5.5 text-xs">
               <span className="text-muted-foreground">{gatewayPeriodLabels[bucket.timeframe]}</span>
-              <span className="tabular-nums text-foreground">{gatewayPercentLeft(bucket)}% left</span>
+              <span className="tabular-nums text-foreground">{gatewayPercentLeft(bucket)}% 剩余</span>
             </span>
           ))}
         </span>
@@ -287,41 +287,41 @@ export function GatewayUsageSettingsView({ onOpenAccount }: { onOpenAccount: () 
     .filter(({ bucket }) => bucket.allowRequestReset);
   const content = !usage.authorized ? (
     <div className="flex flex-col items-start gap-3">
-      <p className="text-[13px] text-muted-foreground">Sign in to OpenWork Cloud to see your usage limits.</p>
-      <Button size="sm" variant="outline" onClick={onOpenAccount}>Open Account</Button>
+      <p className="text-[13px] text-muted-foreground">请先登录企业账号以查看你的用量与额度限制。</p>
+      <Button size="sm" variant="outline" onClick={onOpenAccount}>前往账号设置</Button>
     </div>
   ) : usage.query.isPending ? (
-    <div role="status" aria-label="Loading usage limits" className="flex flex-col gap-3">
+    <div role="status" aria-label="正在加载用量限制" className="flex flex-col gap-3">
       <Skeleton className="h-4 w-32" />
       <Skeleton className="h-28 w-full rounded-xl" />
     </div>
   ) : !status ? (
     <div className="flex flex-col items-start gap-3" role="alert">
-      <p className="text-[13px] text-muted-foreground">Couldn’t load your usage. This doesn’t mean you have no limit.</p>
-      <Button size="sm" variant="outline" disabled={usage.query.isFetching} onClick={() => void usage.query.refetch()}>Try again</Button>
+      <p className="text-[13px] text-muted-foreground">暂时无法加载用量信息，这不代表当前没有额度限制。</p>
+      <Button size="sm" variant="outline" disabled={usage.query.isFetching} onClick={() => void usage.query.refetch()}>重试</Button>
     </div>
   ) : (
     <>
       {usage.query.isError ? (
         <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-          Couldn’t refresh, showing the last known limits.
-          <Button size="xs" variant="ghost" disabled={usage.query.isFetching} onClick={() => void usage.query.refetch()}>Try again</Button>
+          刷新失败，当前展示最近一次同步的额度数据。
+          <Button size="xs" variant="ghost" disabled={usage.query.isFetching} onClick={() => void usage.query.refetch()}>重试</Button>
         </p>
       ) : null}
       {!groups.length ? (
-        <UsageSettingsSection title="Your limits">
-          <div className="flex items-center justify-between px-3.5 py-3 text-[13px]"><span className="text-foreground">No limit</span></div>
+        <UsageSettingsSection title="我的额度限制">
+          <div className="flex items-center justify-between px-3.5 py-3 text-[13px]"><span className="text-foreground">暂无额度限制</span></div>
         </UsageSettingsSection>
       ) : groups.map((group) => (
         <UsageSettingsSection key={group.key}
           testId={group.providerName === null ? "gateway-usage-default-limit" : "gateway-usage-provider-limit"}
-          title={!labelled ? "Your limits" : group.providerName ?? "Default"}
-          detail={!labelled ? "Set by your organization" : group.providerName === null ? "For providers without their own limit" : `Only ${group.providerName} models count here`}>
+          title={!labelled ? "我的额度限制" : group.providerName ?? "默认额度"}
+          detail={!labelled ? "由所属企业统一配置" : group.providerName === null ? "适用于未单独配置限额的提供商" : `仅统计 ${group.providerName} 下模型的用量`}>
           {group.buckets.map((bucket) => <LimitRow key={bucket.id} bucket={bucket} />)}
         </UsageSettingsSection>
       ))}
       {requestable.length ? (
-        <UsageSettingsSection title="More usage" detail="Each approval adds 25% of your base allowance">
+        <UsageSettingsSection title="申请更多额度" detail="每次审批通过后将按基础额度增加 25%">
           {requestable.map(({ bucket, providerName }) => (
             <RequestRow key={bucket.id} bucket={bucket} providerName={providerName} asking={askingId === bucket.id}
               pending={usage.reset.isPending} error={usage.reset.isError} disabled={usage.query.isError || usage.reset.isPending}

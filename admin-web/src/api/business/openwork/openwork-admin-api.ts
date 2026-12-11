@@ -18,10 +18,13 @@ export const openworkAdminApi = {
   revokeMember: (orgId: string, userId: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/members/revoke`, { userId }),
 
-  // ========== 桌面安全策略与审计日志 ==========
+  // ========== 桌面安全策略、受管资源与审计日志 ==========
   listPolicyVersions: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/policy/versions`),
   publishPolicy: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/policy/publish`, form),
+  listResources: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/resources`),
+  upsertResource: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/resources/upsert`, form),
   listAuditLogs: (orgId: string, limit = 50) =>
     getRequest(`/admin/openwork/den/org/${orgId}/audit-logs`, { limit }),
 

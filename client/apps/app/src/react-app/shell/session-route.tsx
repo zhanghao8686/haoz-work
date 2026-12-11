@@ -1105,7 +1105,7 @@ export function SessionRoute() {
     setDisabledProviderIds,
   });
   const preWorkspaceGatewayModels = usePreWorkspaceGatewayModels({
-    enabled: Boolean(engineRootEndpoint && !opencodeClient),
+    enabled: !opencodeClient,
     sessionVersion: denSessionVersion,
   });
   const organizationAssignedModelOptions = useMemo(

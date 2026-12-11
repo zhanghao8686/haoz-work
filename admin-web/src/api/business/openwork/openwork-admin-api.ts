@@ -40,6 +40,20 @@ export const openworkAdminApi = {
   saveMcpSharedCredential: (orgId: string, connectionId: string, apiKey: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/mcp-connections/${connectionId}/shared-credential`, { apiKey }),
 
+  // ========== 企业插件与内部市场 ==========
+  listMarketplaces: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/marketplaces`),
+  saveMarketplace: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/marketplaces/save`, form),
+  listPlugins: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/plugins`),
+  savePlugin: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/plugins/save`, form),
+  updatePluginStatus: (orgId: string, pluginId: string, status: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/plugins/${pluginId}/status?status=${status}`, {}),
+  grantPluginAccess: (orgId: string, pluginId: string, form: { subjectType: string; subjectId: string }) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/plugins/${pluginId}/access/grant`, form),
+  revokePluginAccess: (orgId: string, pluginId: string, grantId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/plugins/${pluginId}/access/${grantId}/revoke`, {}),
+
   // ========== AI 模型网关与目录 ==========
   listProviders: (orgId: string) => getRequest(`/admin/openwork/gateway/org/${orgId}/providers`),
   createProvider: (orgId: string, form: Record<string, any>) =>

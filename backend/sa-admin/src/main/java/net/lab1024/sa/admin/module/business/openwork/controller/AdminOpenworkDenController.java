@@ -13,6 +13,13 @@ import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpDiscoverVO;
 import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpPresetVO;
 import com.haoz.openwork.den.module.mcp.service.DenMcpConnectionService;
 import com.haoz.openwork.den.module.mcp.service.DenMcpCredentialService;
+import com.haoz.openwork.den.module.plugin.domain.form.DenMarketplaceSaveForm;
+import com.haoz.openwork.den.module.plugin.domain.form.DenPluginAccessGrantForm;
+import com.haoz.openwork.den.module.plugin.domain.form.DenPluginSaveForm;
+import com.haoz.openwork.den.module.plugin.domain.vo.DenMarketplaceVO;
+import com.haoz.openwork.den.module.plugin.domain.vo.DenPluginAccessVO;
+import com.haoz.openwork.den.module.plugin.domain.vo.DenPluginVO;
+import com.haoz.openwork.den.module.plugin.service.DenPluginService;
 import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
 import com.haoz.openwork.den.module.policy.domain.entity.DenDesktopPolicyEntity;
 import com.haoz.openwork.den.module.policy.domain.form.DenPublishPolicyForm;
@@ -67,6 +74,7 @@ public class AdminOpenworkDenController {
     private final DenAuditLogService auditLogService;
     private final DenMcpConnectionService mcpConnectionService;
     private final DenMcpCredentialService mcpCredentialService;
+    private final DenPluginService pluginService;
 
     /**
      * 将控制面业务异常转换为 SmartAdmin 标准 ResponseDTO 错误提示，方便 admin-web 统一弹窗展示。
@@ -358,6 +366,90 @@ public class AdminOpenworkDenController {
             @PathVariable("connectionId") String connectionId,
             @RequestBody DenMcpCredentialSaveForm form) {
         return ResponseDTO.ok(mcpCredentialService.saveSharedCredential(orgId, connectionId, form, currentAdminActor()));
+    }
+
+    /**
+     * 查询组织的内部插件市场列表。
+     */
+    @Operation(summary = "查询组织内部插件市场列表")
+    @GetMapping("/org/{orgId}/marketplaces")
+    @SaCheckPermission("openwork:plugin:query")
+    public ResponseDTO<List<DenMarketplaceVO>> listMarketplaces(@PathVariable("orgId") String orgId) {
+        return ResponseDTO.ok(pluginService.listMarketplaces(orgId, null));
+    }
+
+    /**
+     * 新增或更新组织内部插件市场。
+     */
+    @Operation(summary = "保存组织内部插件市场")
+    @PostMapping("/org/{orgId}/marketplaces/save")
+    @SaCheckPermission("openwork:plugin:manage")
+    public ResponseDTO<DenMarketplaceVO> saveMarketplace(
+            @PathVariable("orgId") String orgId,
+            @RequestBody DenMarketplaceSaveForm form) {
+        return ResponseDTO.ok(pluginService.saveMarketplace(orgId, form, currentAdminActor()));
+    }
+
+    /**
+     * 查询组织全部企业插件（含授权明细）。
+     */
+    @Operation(summary = "查询组织企业插件列表")
+    @GetMapping("/org/{orgId}/plugins")
+    @SaCheckPermission("openwork:plugin:query")
+    public ResponseDTO<List<DenPluginVO>> listOrgPlugins(@PathVariable("orgId") String orgId) {
+        return ResponseDTO.ok(pluginService.listPlugins(orgId, null, "owner", null, true, true));
+    }
+
+    /**
+     * 新增或更新企业插件。
+     */
+    @Operation(summary = "保存企业插件")
+    @PostMapping("/org/{orgId}/plugins/save")
+    @SaCheckPermission("openwork:plugin:manage")
+    public ResponseDTO<DenPluginVO> saveOrgPlugin(
+            @PathVariable("orgId") String orgId,
+            @RequestBody DenPluginSaveForm form) {
+        return ResponseDTO.ok(pluginService.savePlugin(orgId, form, currentAdminActor()));
+    }
+
+    /**
+     * 归档或恢复企业插件。
+     */
+    @Operation(summary = "更新企业插件状态")
+    @PostMapping("/org/{orgId}/plugins/{pluginId}/status")
+    @SaCheckPermission("openwork:plugin:manage")
+    public ResponseDTO<DenPluginVO> updateOrgPluginStatus(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("pluginId") String pluginId,
+            @RequestParam("status") String status) {
+        return ResponseDTO.ok(pluginService.updatePluginStatus(orgId, pluginId, status, currentAdminActor()));
+    }
+
+    /**
+     * 为企业插件新增成员或角色授权。
+     */
+    @Operation(summary = "企业插件授权")
+    @PostMapping("/org/{orgId}/plugins/{pluginId}/access/grant")
+    @SaCheckPermission("openwork:plugin:manage")
+    public ResponseDTO<DenPluginAccessVO> grantOrgPluginAccess(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("pluginId") String pluginId,
+            @RequestBody DenPluginAccessGrantForm form) {
+        return ResponseDTO.ok(pluginService.grantAccess(orgId, pluginId, form, currentAdminActor()));
+    }
+
+    /**
+     * 撤销企业插件的指定授权记录。
+     */
+    @Operation(summary = "撤销企业插件授权")
+    @PostMapping("/org/{orgId}/plugins/{pluginId}/access/{grantId}/revoke")
+    @SaCheckPermission("openwork:plugin:manage")
+    public ResponseDTO<String> revokeOrgPluginAccess(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("pluginId") String pluginId,
+            @PathVariable("grantId") String grantId) {
+        pluginService.revokeAccess(orgId, pluginId, grantId, currentAdminActor());
+        return ResponseDTO.ok("已撤销授权");
     }
 
     private AdminOrgVO toOrgVO(DenOrganizationEntity org) {

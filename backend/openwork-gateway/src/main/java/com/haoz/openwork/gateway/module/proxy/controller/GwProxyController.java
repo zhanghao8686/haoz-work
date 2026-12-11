@@ -55,6 +55,36 @@ public class GwProxyController {
         return proxyService.forward(rawGwKey, providerId, "anthropic", "/v1/messages", rawBody, requestIdHeader, anthropicVersion);
     }
 
+    /**
+     * OpenAI Responses API 推理接口：支持流式与非流式原样透传及 usage 计量。
+     */
+    @PostMapping("/responses")
+    public ResponseEntity<StreamingResponseBody> openAiResponses(
+            @PathVariable("providerId") String providerId,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader,
+            @RequestHeader(value = "x-api-key", required = false) String apiKeyHeader,
+            @RequestHeader(value = "X-Request-Id", required = false) String requestIdHeader,
+            @RequestBody String rawBody) {
+        String rawGwKey = extractGatewayKey(authHeader, apiKeyHeader);
+        return proxyService.forward(rawGwKey, providerId, "openai_responses", "/responses", rawBody, requestIdHeader, null);
+    }
+
+    /**
+     * Gemini 原生推理接口（支持 :generateContent 非流式与 :streamGenerateContent SSE 流式透传及 usageMetadata 计量）。
+     */
+    @PostMapping("/models/{modelAction}")
+    public ResponseEntity<StreamingResponseBody> geminiNative(
+            @PathVariable("providerId") String providerId,
+            @PathVariable("modelAction") String modelAction,
+            @RequestHeader(value = "x-goog-api-key", required = false) String googApiKey,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader,
+            @RequestHeader(value = "x-api-key", required = false) String apiKeyHeader,
+            @RequestHeader(value = "X-Request-Id", required = false) String requestIdHeader,
+            @RequestBody String rawBody) {
+        String rawGwKey = StringUtils.hasText(googApiKey) ? googApiKey.trim() : extractGatewayKey(authHeader, apiKeyHeader);
+        return proxyService.forwardGemini(rawGwKey, providerId, modelAction, rawBody, requestIdHeader);
+    }
+
     private String extractGatewayKey(String authHeader, String apiKeyHeader) {
         if (StringUtils.hasText(apiKeyHeader)) {
             return apiKeyHeader.trim();

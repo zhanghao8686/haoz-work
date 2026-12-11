@@ -37,8 +37,8 @@ export function getPanelDestinations(actions: PanelEmptyActions): PanelDestinati
   if (actions.onOpenBrowser) {
     destinations.push({
       id: "browser",
-      label: "Browser",
-      description: "Open a new page in the built-in browser.",
+      label: "浏览器",
+      description: "在内置浏览器中打开新页面。",
       icon: <Globe aria-hidden="true" />,
       activate: actions.onOpenBrowser,
     });
@@ -46,8 +46,8 @@ export function getPanelDestinations(actions: PanelEmptyActions): PanelDestinati
 
   destinations.push({
     id: "files",
-    label: "Files & artifacts",
-    description: "View files and artifacts created in this session.",
+    label: "文件与产物",
+    description: "查看本次会话创建或使用的文件与产物。",
     icon: <FileText aria-hidden="true" />,
     activate: actions.onOpenFiles,
   });
@@ -65,8 +65,8 @@ export function getPanelDestinations(actions: PanelEmptyActions): PanelDestinati
   if (actions.onOpenExtensions) {
     destinations.push({
       id: "extensions",
-      label: "Library",
-      description: "Browse the skills and connections available to your agent.",
+      label: "资料库",
+      description: "浏览可供智能体使用的技能、连接与工具。",
       icon: <Puzzle aria-hidden="true" />,
       activate: actions.onOpenExtensions,
     });
@@ -100,7 +100,7 @@ function FileSection({ title, description, files, onOpenFile }: {
     <section className="mt-6 first:mt-0">
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-sm font-medium text-foreground">{title}</h3>
-        <span className="shrink-0 text-xs text-muted-foreground">{files.length === 1 ? "1 file" : `${files.length} files`}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{files.length} 个文件</span>
       </div>
       <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{description}</p>
       <div className="mt-3 overflow-hidden rounded-xl border border-border bg-background">
@@ -118,7 +118,7 @@ function FileSection({ title, description, files, onOpenFile }: {
               <span className="block truncate text-sm text-foreground">{target.name}</span>
               <span className="block truncate font-mono text-xs text-muted-foreground">{fileDetails(target)}</span>
             </span>
-            <span className="shrink-0 text-xs font-medium text-foreground">Open</span>
+            <span className="shrink-0 text-xs font-medium text-foreground">打开</span>
           </button>
         ))}
       </div>
@@ -138,20 +138,20 @@ function CompactFiles({ files, onOpenFile, onBack, workspaceTree }: {
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-6 pt-3">
       <Button variant="ghost" size="xs" className="-ms-2 w-fit gap-1.5 text-muted-foreground" onClick={onBack}>
         <ArrowLeft />
-        All destinations
+        返回全部功能
       </Button>
-      <h2 className="mt-4 text-lg font-semibold text-foreground">Files</h2>
+      <h2 className="mt-4 text-lg font-semibold text-foreground">文件</h2>
       <p className="mt-1 text-sm leading-6 text-muted-foreground">
-        Files and artifacts your agent created or used in this session.
+        智能体在本次会话中创建或使用的文件与产物。
       </p>
       <div className="mt-6">
         {files.length > 0 && onOpenFile ? (
           <>
             {sessionFiles.length > 0 ? (
-              <FileSection title="In this session" description="Created or changed while you worked here." files={sessionFiles} onOpenFile={onOpenFile} />
+              <FileSection title="当前会话文件" description="本次工作期间创建或修改的文件。" files={sessionFiles} onOpenFile={onOpenFile} />
             ) : null}
             {workspaceFiles.length > 0 ? (
-              <FileSection title="In your workspace" description="Files in this workspace that the session referenced." files={workspaceFiles} onOpenFile={onOpenFile} />
+              <FileSection title="工作区文件" description="本次会话引用过的工作区文件。" files={workspaceFiles} onOpenFile={onOpenFile} />
             ) : null}
           </>
         ) : (
@@ -160,15 +160,15 @@ function CompactFiles({ files, onOpenFile, onBack, workspaceTree }: {
               <FileText aria-hidden="true" />
             </span>
             <span className="min-w-0">
-              <span className="block text-sm text-foreground">No files from this session yet</span>
-              <span className="block text-xs text-muted-foreground">Files your agent creates or changes will show up here.</span>
+              <span className="block text-sm text-foreground">当前会话暂无文件</span>
+              <span className="block text-xs text-muted-foreground">智能体创建或修改的文件会自动显示在这里。</span>
             </span>
           </div>
         )}
         {workspaceTree ? (
           <section className="mt-6">
-            <h3 className="text-sm font-medium text-foreground">Working folder</h3>
-            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">Everything in the folder this session works in.</p>
+            <h3 className="text-sm font-medium text-foreground">工作目录</h3>
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">当前会话所在文件夹的全部内容。</p>
             <div className="mt-3">{workspaceTree}</div>
           </section>
         ) : null}
@@ -222,15 +222,15 @@ export function PanelEmpty({
           onClick={onShowChooser}
         >
           <ArrowLeft />
-          All destinations
+          返回全部功能
         </Button>
         <div className="m-auto max-w-sm text-center">
           <span className="mx-auto mb-4 flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
             <FileText aria-hidden="true" />
           </span>
-          <h2 className="text-base font-medium text-foreground">No files or artifacts yet</h2>
+          <h2 className="text-base font-medium text-foreground">暂无文件或产物</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Files and artifacts created in this session will appear here automatically.
+            本次会话创建的文件和产物会自动显示在这里。
           </p>
         </div>
       </div>
@@ -251,7 +251,7 @@ export function PanelEmpty({
               onClick={() => item.activate()}
             >
               {item.icon}
-              {item.id === "files" ? "Files" : item.label}
+              {item.id === "files" ? "文件" : item.label}
             </Button>
           ))}
         </div>
@@ -262,9 +262,9 @@ export function PanelEmpty({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6">
       <div className="my-auto w-full max-w-xl self-center">
-        <h2 className="text-base font-medium text-foreground">Choose a destination</h2>
+        <h2 className="text-base font-medium text-foreground">选择要打开的功能</h2>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Open a tool or return here whenever you want to switch.
+          打开任意工具，或随时返回此处切换视图。
         </p>
         <div className="mt-5 grid gap-2" aria-label="Panel destinations">
           {destinations.map((item) => (

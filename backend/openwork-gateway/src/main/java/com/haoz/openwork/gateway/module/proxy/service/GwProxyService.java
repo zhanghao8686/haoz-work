@@ -94,7 +94,7 @@ public class GwProxyService {
 
         // 3. 解析上游目标并检查模型白名单（解密上游 Key 仅保留在本次转发内存）
         GwCatalogService.ResolvedUpstreamTarget target = catalogService.resolveUpstreamTarget(
-                key.organizationId(), providerId, gatewayModelId);
+                key.organizationId(), providerId, gatewayModelId, key.userId());
 
         // 4. 执行 RPM 与额度拦截（超限时直接抛 429，绝不请求上游）
         GwQuotaGuard guard = quotaGuardProvider.getIfAvailable();
@@ -142,7 +142,7 @@ public class GwProxyService {
         boolean isStream = "streamGenerateContent".equals(action);
 
         GwCatalogService.ResolvedUpstreamTarget target = catalogService.resolveUpstreamTarget(
-                key.organizationId(), providerId, gatewayModelId);
+                key.organizationId(), providerId, gatewayModelId, key.userId());
 
         GwQuotaGuard guard = quotaGuardProvider.getIfAvailable();
         if (guard != null) {

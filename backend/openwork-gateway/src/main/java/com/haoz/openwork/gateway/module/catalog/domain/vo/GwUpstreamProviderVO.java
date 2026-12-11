@@ -61,6 +61,11 @@ public class GwUpstreamProviderVO {
     private Boolean enabled;
 
     /**
+     * 鉴权模式：org_api_key（组织托管密钥）或 member_oauth（成员个人 OAuth）
+     */
+    private String authMode;
+
+    /**
      * 该提供商下挂载的组织模型目录列表
      */
     private List<GwModelCatalogVO> models;

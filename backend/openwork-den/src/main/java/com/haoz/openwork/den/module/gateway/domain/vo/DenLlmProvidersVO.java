@@ -32,6 +32,39 @@ public class DenLlmProvidersVO {
     private List<DenProviderItemVO> providers;
 
     /**
+     * 需要当前成员完成个人 OAuth 授权的上游提供商引导列表
+     */
+    private List<AuthorizationRequestVO> authorizationRequests;
+
+    /**
+     * 成员个人 OAuth 授权引导项。
+     */
+    @Data
+    @Builder
+    public static class AuthorizationRequestVO {
+
+        /**
+         * 需要授权的上游提供商 ID
+         */
+        private String providerId;
+
+        /**
+         * 上游提供商展示名称
+         */
+        private String providerName;
+
+        /**
+         * 授权提交或引导地址
+         */
+        private String authorizeUrl;
+
+        /**
+         * 提示原因说明
+         */
+        private String reason;
+    }
+
+    /**
      * 单个模型提供商的展示信息与可用模型清单。
      */
     @Data
@@ -62,6 +95,16 @@ public class DenLlmProvidersVO {
          * 凭据就绪状态：ready / member_auth_required / org_credential_missing
          */
         private String credentialStatus;
+
+        /**
+         * 鉴权模式：org_api_key / member_oauth
+         */
+        private String authMode;
+
+        /**
+         * 成员个人 OAuth 凭据集 ID（仅 member_oauth 且已授权时有值）
+         */
+        private String credentialSetId;
 
         /**
          * 协议类型：openai / anthropic / gemini / openai_compat

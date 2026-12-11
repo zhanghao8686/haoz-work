@@ -71,6 +71,15 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/gateway/org/${orgId}/providers/${providerId}/test`, {}),
   addModel: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/gateway/org/${orgId}/models/add`, form),
+  listModelAccess: (orgId: string, modelId: string) =>
+    getRequest(`/admin/openwork/gateway/org/${orgId}/models/${modelId}/access`),
+  replaceModelAccess: (orgId: string, modelId: string, rules: Array<Record<string, any>>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/models/${modelId}/access`, rules),
+  listModelRoutes: (orgId: string, gatewayModelAlias: string) =>
+    getRequest(`/admin/openwork/gateway/org/${orgId}/routes`, { gatewayModelAlias }),
+  replaceModelRoutes: (orgId: string, gatewayModelAlias: string, routes: Array<Record<string, any>>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/routes?gatewayModelAlias=${encodeURIComponent(gatewayModelAlias)}`, routes),
+  rotateMasterKey: () => postRequest('/admin/openwork/gateway/ops/rotate-master-key', {}),
 
   // ========== 额度策略、用量汇总与提额审批 ==========
   saveOrgDefaultQuota: (orgId: string, form: Record<string, any>) =>

@@ -13,7 +13,13 @@ INSERT INTO smart_admin.t_menu (
 
     -- 二级菜单 6：控制面审计日志
     (9600, '控制面审计日志', 2, 9000, 6, '/openwork/audit-logs', '/business/openwork/audit/audit-log-list.vue',
-     1, 'openwork:audit:query', 'openwork:audit:query', 'AuditOutlined', 1, 0, 0, 1)
+     1, 'openwork:audit:query', 'openwork:audit:query', 'AuditOutlined', 1, 0, 0, 1),
+
+    -- 二级菜单 7：企业 MCP 连接管理
+    (9700, '企业 MCP 连接', 2, 9000, 7, '/openwork/mcp', '/business/openwork/mcp/mcp-list.vue',
+     1, 'openwork:mcp:query', 'openwork:mcp:query', 'ClusterOutlined', 1, 0, 0, 1),
+    (9701, '管理 MCP 连接与凭据', 3, 9700, 1, NULL, NULL,
+     1, 'openwork:mcp:manage', 'openwork:mcp:manage', NULL, 1, 0, 0, 1)
 ON CONFLICT (menu_id) DO NOTHING;
 
 SELECT setval(

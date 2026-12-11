@@ -4,6 +4,15 @@ import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
+import com.haoz.openwork.den.module.mcp.domain.form.DenMcpConnectionSaveForm;
+import com.haoz.openwork.den.module.mcp.domain.form.DenMcpCredentialSaveForm;
+import com.haoz.openwork.den.module.mcp.domain.form.DenMcpDiscoverForm;
+import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpCheckVO;
+import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpConnectionVO;
+import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpDiscoverVO;
+import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpPresetVO;
+import com.haoz.openwork.den.module.mcp.service.DenMcpConnectionService;
+import com.haoz.openwork.den.module.mcp.service.DenMcpCredentialService;
 import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
 import com.haoz.openwork.den.module.policy.domain.entity.DenDesktopPolicyEntity;
 import com.haoz.openwork.den.module.policy.domain.form.DenPublishPolicyForm;
@@ -56,6 +65,8 @@ public class AdminOpenworkDenController {
     private final DenDesktopPolicyService desktopPolicyService;
     private final DenManagedResourceService managedResourceService;
     private final DenAuditLogService auditLogService;
+    private final DenMcpConnectionService mcpConnectionService;
+    private final DenMcpCredentialService mcpCredentialService;
 
     /**
      * 将控制面业务异常转换为 SmartAdmin 标准 ResponseDTO 错误提示，方便 admin-web 统一弹窗展示。
@@ -280,6 +291,73 @@ public class AdminOpenworkDenController {
                         .build())
                 .toList();
         return ResponseDTO.ok(list);
+    }
+
+    /**
+     * 查询指定组织的企业受管 MCP 连接列表（脱敏视图）。
+     */
+    @Operation(summary = "查询组织 MCP 连接列表")
+    @GetMapping("/org/{orgId}/mcp-connections")
+    @SaCheckPermission("openwork:mcp:query")
+    public ResponseDTO<List<DenMcpConnectionVO>> listMcpConnections(@PathVariable("orgId") String orgId) {
+        return ResponseDTO.ok(mcpConnectionService.listConnections(orgId, null, false));
+    }
+
+    /**
+     * 获取常用企业 MCP 预设模板列表。
+     */
+    @Operation(summary = "查询 MCP 预设模板")
+    @GetMapping("/mcp-connections/presets")
+    @SaCheckPermission("openwork:mcp:query")
+    public ResponseDTO<List<DenMcpPresetVO>> listMcpPresets() {
+        return ResponseDTO.ok(mcpConnectionService.listPresets());
+    }
+
+    /**
+     * 新增或更新组织受管 MCP 连接。
+     */
+    @Operation(summary = "保存组织 MCP 连接")
+    @PostMapping("/org/{orgId}/mcp-connections/save")
+    @SaCheckPermission("openwork:mcp:manage")
+    public ResponseDTO<DenMcpConnectionVO> saveMcpConnection(
+            @PathVariable("orgId") String orgId,
+            @RequestBody DenMcpConnectionSaveForm form) {
+        return ResponseDTO.ok(mcpConnectionService.saveConnection(orgId, form, currentAdminActor()));
+    }
+
+    /**
+     * 服务端探测 MCP 端点能力与 OAuth 元数据（含 SSRF 防护）。
+     */
+    @Operation(summary = "探测 MCP 端点能力")
+    @PostMapping("/mcp-connections/discover")
+    @SaCheckPermission("openwork:mcp:manage")
+    public ResponseDTO<DenMcpDiscoverVO> discoverMcp(@RequestBody DenMcpDiscoverForm form) {
+        return ResponseDTO.ok(mcpConnectionService.discoverEndpoint(form != null ? form.getEndpointUrl() : null));
+    }
+
+    /**
+     * 测试组织下指定 MCP 连接的实时连通性。
+     */
+    @Operation(summary = "测试 MCP 连接连通性")
+    @PostMapping("/org/{orgId}/mcp-connections/{connectionId}/check")
+    @SaCheckPermission("openwork:mcp:manage")
+    public ResponseDTO<DenMcpCheckVO> checkMcpConnection(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("connectionId") String connectionId) {
+        return ResponseDTO.ok(mcpConnectionService.checkConnection(orgId, connectionId));
+    }
+
+    /**
+     * 配置组织共享 MCP 凭据（AES-256-GCM 加密落库，零明文回显）。
+     */
+    @Operation(summary = "保存 MCP 组织共享凭据")
+    @PostMapping("/org/{orgId}/mcp-connections/{connectionId}/shared-credential")
+    @SaCheckPermission("openwork:mcp:manage")
+    public ResponseDTO<DenMcpConnectionVO> saveMcpSharedCredential(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("connectionId") String connectionId,
+            @RequestBody DenMcpCredentialSaveForm form) {
+        return ResponseDTO.ok(mcpCredentialService.saveSharedCredential(orgId, connectionId, form, currentAdminActor()));
     }
 
     private AdminOrgVO toOrgVO(DenOrganizationEntity org) {

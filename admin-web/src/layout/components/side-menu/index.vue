@@ -1,26 +1,18 @@
 <!--
-  * 传统菜单
-  *
-  * @Author:    1024创新实验室-主任：卓大
-  * @Date:      2022-09-06 20:29:12
-  * @Wechat:    zhuda1024
-  * @Email:     lab1024@163.com
-  * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
+  * 侧边栏菜单容器（Haoz Work 品牌 Logo + 递归菜单）
 -->
 <template>
-  <!--左侧菜单分为两部分：1、顶部logo区域，包含 logo和名称;2、下方菜单区域-->
-
-  <!-- 1、顶部logo区域 -->
-  <div class="logo" @click="onGoHome" :style="sideMenuWidth" v-if="!collapsed">
-    <img class="logo-img" :src="logoImg" />
-    <div class="title smart-logo title-light" v-if="sideMenuTheme === 'light'">{{ websiteName }}</div>
-    <div class="title smart-logo title-dark" v-if="sideMenuTheme === 'dark'">{{ websiteName }}</div>
+  <div class="logo" @click="onGoHome" :style="{ width: `${sideMenuWidth}px` }" v-if="!collapsed">
+    <HaozLogo :size="30" />
+    <div class="brand-meta">
+      <div class="title">{{ websiteName }}</div>
+      <div class="subtitle">Enterprise Control Plane</div>
+    </div>
   </div>
   <div class="min-logo" @click="onGoHome" v-if="collapsed">
-    <img class="logo-img" :src="logoImg" />
+    <HaozLogo :size="30" />
   </div>
 
-  <!-- 2、下方菜单区域： 这里使用一个递归菜单解决 -->
   <div class="menu">
     <RecursionMenu :collapsed="collapsed" ref="menuRef" />
   </div>
@@ -30,13 +22,13 @@
   import { computed, nextTick, ref, watch } from 'vue';
   import { useRouter } from 'vue-router';
   import RecursionMenu from './recursion-menu.vue';
-  import logoImg from '/@/assets/images/logo/smart-admin-logo.png';
+  import HaozLogo from '/@/components/framework/haoz-logo/index.vue';
   import { HOME_PAGE_NAME } from '/@/constants/system/home-const';
   import { useAppConfigStore } from '/@/store/modules/system/app-config';
 
-  const websiteName = computed(() => useAppConfigStore().websiteName);
-  const sideMenuWidth = computed(() => 'width:' + useAppConfigStore().sideMenuWidth + 'px');
-  const sideMenuTheme = computed(() => useAppConfigStore().sideMenuTheme);
+  const appConfigStore = useAppConfigStore();
+  const websiteName = computed(() => appConfigStore.websiteName || 'Haoz Work');
+  const sideMenuWidth = computed(() => appConfigStore.sideMenuWidth || 224);
 
   const props = defineProps({
     collapsed: {
@@ -50,10 +42,9 @@
 
   watch(
     () => props.collapsed,
-    (newValue, oldValue) => {
-      // 如果是展开菜单的话，重新获取更新菜单的展开项: openkeys和selectKeys
+    (newValue) => {
       if (!newValue) {
-        nextTick(() => menuRef.value.updateOpenKeysAndSelectKeys());
+        nextTick(() => menuRef.value?.updateOpenKeysAndSelectKeys());
       }
     }
   );
@@ -62,72 +53,71 @@
   function onGoHome() {
     router.push({ name: HOME_PAGE_NAME });
   }
-
-  const color = computed(() => {
-    let isLight = useAppConfigStore().$state.sideMenuTheme === 'light';
-    return {
-      background: isLight ? '#FFFFFF' : '#001529',
-    };
-  });
 </script>
 
 <style lang="less" scoped>
-  .shadow {
-    box-shadow: 2px 0 6px rgba(0, 21, 41, 0.35);
-  }
   .side-menu {
     min-height: 100vh;
     overflow-y: auto;
     z-index: 10;
 
     .min-logo {
-      height: @header-user-height;
-      line-height: @header-user-height;
-      padding: 0px 15px 0px 15px;
-      background-color: v-bind('color.background');
+      height: 56px;
+      padding: 0 12px;
+      background-color: var(--hw-bg-sidebar);
+      border-bottom: 1px solid var(--hw-border);
       position: fixed;
       width: 80px;
       z-index: 21;
       display: flex;
       justify-content: center;
       align-items: center;
-      .logo-img {
-        width: 30px;
-        height: 30px;
-      }
+      cursor: pointer;
     }
 
     .logo {
-      height: @header-user-height;
-      line-height: @header-user-height;
-      background-color: v-bind('color.background');
-      padding: 0px 15px 0px 15px;
+      height: 56px;
+      background-color: var(--hw-bg-sidebar);
+      border-bottom: 1px solid var(--hw-border);
+      padding: 0 16px;
       position: fixed;
       z-index: 21;
       display: flex;
       cursor: pointer;
-      justify-content: center;
+      justify-content: flex-start;
       align-items: center;
+      gap: 10px;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
 
-      .logo-img {
-        width: 30px;
-        height: 30px;
+      .brand-meta {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.2;
+        min-width: 0;
       }
 
       .title {
-        font-size: 16px;
-        font-weight: 600;
-        margin-left: 8px;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--hw-text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
-      .title-light {
-        color: #001529;
-      }
-      .title-dark {
-        color: #ffffff;
+
+      .subtitle {
+        font-size: 10px;
+        color: var(--hw-text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-top: 2px;
       }
     }
   }
+
   .menu {
-    margin-top: @header-user-height;
+    margin-top: 56px;
   }
 </style>

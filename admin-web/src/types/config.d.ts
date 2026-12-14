@@ -1,40 +1,34 @@
 /*
- * 应用默认配置
- *
- * @Author:    1024创新实验室-主任：卓大
- * @Date:      2022-09-03 22:07:01
- * @Wechat:    zhuda1024
- * @Email:     lab1024@163.com
- * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
+ * Haoz Work 企业控制台应用配置类型定义
  */
-/**
- *  语言 i18n
- */
+import type { IconStyleKey, ThemePresetKey } from '/@/theme/presets';
+
 export type LanguageType = 'zh_CN' | 'en' | 'ru' | 'ja' | 'ko';
 
-/**
- * 四种布局: 左侧、左侧展开、顶部、混合
- */
 export type LayoutType = 'side' | 'side-expand';
 
-/**
- * 主题： 亮色，暗色，夜色
- */
 export type ThemeType = 'light' | 'dark';
 
-/**
- * 应用信息配置
- */
 export interface AppConfig {
+  // 配置版本号，用于从旧版 SmartAdmin 缓存自动迁移
+  configVersion: number;
   // i18n 语言选择
   language: LanguageType;
   // 布局
   layout: string;
-  // 主题
+  // 主题预设（四套风格一键切换）
+  themePreset: ThemePresetKey;
+  // 侧栏图标呈现风格
+  iconStyle: IconStyleKey;
+  // 夜间模式
+  darkModeFlag: boolean;
+  // 侧边菜单主题
   sideMenuTheme: ThemeType;
-  //标签页位置
+  // 菜单单展开模式
+  menuSingleExpandFlag: boolean;
+  // 标签页位置
   pageTagLocation: string;
-  // 侧边菜单宽度 ， 默认为256px
+  // 侧边菜单宽度
   sideMenuWidth: number;
   // 主题颜色索引
   colorIndex: number;
@@ -44,7 +38,7 @@ export interface AppConfig {
   borderRadius: number;
   // 标签页
   pageTagFlag: boolean;
-  // 标签页样式: default、 antd、naive
+  // 标签页样式
   pageTagStyle: string;
   // 面包屑
   breadCrumbFlag: boolean;
@@ -62,4 +56,6 @@ export interface AppConfig {
   primaryColor: string;
   // 紧凑
   compactFlag: boolean;
+  // 全屏状态
+  fullScreenFlag?: boolean;
 }

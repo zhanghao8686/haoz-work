@@ -3,7 +3,7 @@
   * 与全局四套主题实时联动，内置 3D 视差聚光灯、光纤数据流动画与点击粒子/涟漪特效
 -->
 <template>
-  <div class="haoz-login-bpro" @click="onStageClick">
+  <div class="haoz-login-bpro" :class="`theme-${currentTheme}`" @click="onStageClick">
     <!-- 顶部栏：品牌标识 + 四套全局主题一键切换 -->
     <header class="login-topbar" @click.stop>
       <div class="login-brand-mini">
@@ -353,6 +353,10 @@
   import { dictApi } from '/@/api/support/dict-api';
   import HaozLogo from '/@/components/framework/haoz-logo/index.vue';
   import HeaderThemeSwitcher from '/@/layout/components/header-user-space/header-theme-switcher.vue';
+  import { useAppConfigStore } from '/@/store/modules/system/app-config';
+
+  const appConfigStore = useAppConfigStore();
+  const currentTheme = computed(() => appConfigStore.themePreset || 'obsidian');
 
   // --------------------- 3D 视差、聚光灯与全息交互特效 ---------------------
   const glassShellRef = ref<HTMLElement | null>(null);

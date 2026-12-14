@@ -56,6 +56,11 @@ public class DenGatewayUsageController {
     public Map<String, Object> getMyUsageLimits() {
         DenRequestContext ctx = DenRequestContextHolder.require();
         GwMyUsageLimitsVO limits = meteringService.getMyUsageLimits(ctx.getOrganizationId(), ctx.getUserId());
+        GwUsageMeteringService.UsageCoverageStats coverageStats =
+                meteringService.getUsageCoverageStats(ctx.getOrganizationId(), ctx.getUserId());
+        String latestResetStatus = coverageStats.latestResetRequest() != null
+                ? mapClientResetStatus(coverageStats.latestResetRequest().getStatus())
+                : null;
 
         List<Map<String, Object>> buckets = new ArrayList<>();
         boolean blocked = false;
@@ -71,7 +76,8 @@ public class DenGatewayUsageController {
             buckets.add(buildBucket(
                     "bkt_day", "day", "pol_daily", "每日费用额度",
                     allowance, used, remaining,
-                    todayUtc.plusDays(1).atTime(LocalTime.of(5, 0)).toInstant(ZoneOffset.UTC).toString()));
+                    todayUtc.plusDays(1).atTime(LocalTime.of(5, 0)).toInstant(ZoneOffset.UTC).toString(),
+                    latestResetStatus));
         }
         if (limits.getMonthlyCostLimit() != null && limits.getMonthlyCostLimit().compareTo(BigDecimal.ZERO) > 0) {
             long allowance = toMicroUsd(limits.getMonthlyCostLimit());
@@ -83,25 +89,38 @@ public class DenGatewayUsageController {
             buckets.add(buildBucket(
                     "bkt_month", "month", "pol_monthly", "每月费用额度",
                     allowance, used, remaining,
-                    todayUtc.withDayOfMonth(1).plusMonths(1).atTime(LocalTime.of(5, 0)).toInstant(ZoneOffset.UTC).toString()));
+                    todayUtc.withDayOfMonth(1).plusMonths(1).atTime(LocalTime.of(5, 0)).toInstant(ZoneOffset.UTC).toString(),
+                    latestResetStatus));
         }
 
-        String state = buckets.isEmpty() ? "unlimited" : (blocked || Boolean.TRUE.equals(limits.getBlocked()) ? "blocked" : "within_limit");
+        boolean hasAnyLimit = !buckets.isEmpty()
+                || (limits.getDailyTokenLimit() != null && limits.getDailyTokenLimit() > 0)
+                || (limits.getMonthlyTokenLimit() != null && limits.getMonthlyTokenLimit() > 0);
+        String state = !hasAnyLimit ? "unlimited" : (blocked || Boolean.TRUE.equals(limits.getBlocked()) ? "blocked" : "within_limit");
+
+        Map<String, Object> coverage = new LinkedHashMap<>();
+        coverage.put("complete", coverageStats.unpricedRequests() == 0);
+        coverage.put("unpricedRequests", coverageStats.unpricedRequests());
+        coverage.put("pendingRequests", 0);
+        coverage.put("incompleteRequests", 0);
+        if (coverageStats.trackingStartedAt() != null) {
+            coverage.put("trackingStartedAt", coverageStats.trackingStartedAt());
+        }
+        if (coverageStats.lastSettlementAt() != null) {
+            coverage.put("lastSettlementAt", coverageStats.lastSettlementAt());
+        }
+
         Map<String, Object> res = new LinkedHashMap<>();
         // 客户端 GatewayUsageStatus 必填字段
         res.put("serverTime", Instant.now().toString());
         res.put("organizationId", ctx.getOrganizationId());
         res.put("memberId", ctx.getUserId());
         res.put("state", state);
-        res.put("coverage", Map.of(
-                "complete", true,
-                "unpricedRequests", 0,
-                "pendingRequests", 0,
-                "incompleteRequests", 0));
+        res.put("coverage", coverage);
         res.put("buckets", buckets);
         res.put("providers", List.of());
 
-        // 保留原有兼容字段
+        // 保留并扩展 Token 限额、RPM 与最新提额申请状态字段
         res.put("userId", limits.getUserId());
         res.put("dailyTokenLimit", limits.getDailyTokenLimit());
         res.put("dailyTokensUsed", limits.getDailyTokensUsed());
@@ -113,6 +132,7 @@ public class DenGatewayUsageController {
         res.put("monthlyCostUsed", limits.getMonthlyCostUsed());
         res.put("rpmLimit", limits.getRpmLimit());
         res.put("blocked", limits.getBlocked());
+        res.put("latestResetRequest", coverageStats.latestResetRequest());
         return res;
     }
 
@@ -298,7 +318,8 @@ public class DenGatewayUsageController {
             long allowance,
             long used,
             long remaining,
-            String resetAt) {
+            String resetAt,
+            String resetRequestStatus) {
         Map<String, Object> b = new LinkedHashMap<>();
         b.put("id", id);
         b.put("timeframe", timeframe);
@@ -312,10 +333,17 @@ public class DenGatewayUsageController {
         b.put("resetAt", resetAt);
         b.put("hardLimit", true);
         b.put("allowRequestReset", true);
-        b.put("canRequestReset", used >= allowance);
-        b.put("resetRequestStatus", null);
+        b.put("canRequestReset", !"pending".equals(resetRequestStatus));
+        b.put("resetRequestStatus", resetRequestStatus);
         b.put("providerId", null);
         return b;
+    }
+
+    private String mapClientResetStatus(String dbStatus) {
+        if ("rejected".equalsIgnoreCase(dbStatus)) {
+            return "denied";
+        }
+        return dbStatus;
     }
 
     private long toMicroUsd(BigDecimal usd) {

@@ -1,7 +1,9 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronRight, Clock, Gauge, LockKeyhole } from "lucide-react";
 import { useNavigate } from "react-router";
 import type { GatewayUsageBucket, GatewayUsageStatus } from "@openwork/types/den/gateway-usage-limits";
+import { readGatewayUsageScope as readScope, subscribeGatewayUsageScope } from "@/app/lib/gateway-usage-scope";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
@@ -213,63 +215,132 @@ function LimitRow({ bucket }: { bucket: GatewayUsageBucket }) {
   return (
     <div aria-label={`${gatewayPeriodLabels[bucket.timeframe]} usage`} className="flex flex-col gap-2 px-3.5 py-3">
       <div className="flex items-baseline justify-between text-[13px]">
-        <span className="text-foreground">{gatewayPeriodLabels[bucket.timeframe]}</span>
-        <span className="tabular-nums text-foreground">{left}% left</span>
+        <span className="text-foreground">{gatewayPeriodLabels[bucket.timeframe]}（费用额度）</span>
+        <span className="tabular-nums text-foreground">剩余 {left}%</span>
       </div>
       <div className="flex justify-between text-xs text-muted-foreground">
-        <span>{exhausted(bucket) ? <>Used up. <GatewayResetTime value={bucket.resetAt} /></> : <GatewayResetTime value={bucket.resetAt} />}</span>
-        <span className="tabular-nums">{formatGatewayMoney(Math.max(0, bucket.allowanceMicroUsd - bucket.usedMicroUsd))} of {formatGatewayMoney(bucket.allowanceMicroUsd)} left</span>
+        <span>{exhausted(bucket) ? <>已用完 · <GatewayResetTime value={bucket.resetAt} /></> : <GatewayResetTime value={bucket.resetAt} />}</span>
+        <span className="tabular-nums">剩余 {formatGatewayMoney(Math.max(0, bucket.allowanceMicroUsd - bucket.usedMicroUsd))} / 总计 {formatGatewayMoney(bucket.allowanceMicroUsd)}</span>
       </div>
-      <Progress value={left} aria-label={`${left}% of ${gatewayPeriodLabels[bucket.timeframe].toLowerCase()} left`}
+      <Progress value={left} aria-label={`剩余 ${left}%`}
         className="gap-0 [&_[data-slot=progress-indicator]]:bg-foreground [&_[data-slot=progress-track]]:h-1" />
     </div>
   );
 }
 
-function RequestRow({ bucket, providerName, asking, onAsk, onCancel, onSubmit, pending, error, disabled }: {
-  bucket: GatewayUsageBucket; providerName?: string; asking: boolean; pending: boolean; error: boolean; disabled: boolean;
-  onAsk: () => void; onCancel: () => void; onSubmit: (reason: string) => void;
-}) {
-  const amount = formatGatewayMoney(gatewayIncreaseMicroUsd(bucket));
-  const state = bucket.resetRequestStatus === "pending" ? <span className="flex items-center gap-1.5 text-foreground"><Clock className="size-3.5" />Asked for {amount} more, waiting for an admin</span>
-    : canAsk(bucket) ? null
-      : bucket.resetRequestStatus === "approved" && bucket.extensionMicroUsd > 0 ? <span className="text-foreground">Added {formatGatewayMoney(bucket.extensionMicroUsd)}</span>
-        : bucket.resetRequestStatus === "denied" ? <span className="text-muted-foreground">Request declined</span>
-          : <span className="text-muted-foreground">You can ask once it runs out</span>;
+type HaozQuotaDetail = {
+  dailyTokenLimit?: number | null;
+  dailyTokensUsed?: number | null;
+  monthlyTokenLimit?: number | null;
+  monthlyTokensUsed?: number | null;
+  dailyCostLimit?: number | null;
+  dailyCostUsed?: number | null;
+  monthlyCostLimit?: number | null;
+  monthlyCostUsed?: number | null;
+  rpmLimit?: number | null;
+  blocked?: boolean | null;
+  latestResetRequest?: {
+    id: string;
+    status: string;
+    reason?: string;
+    reviewNote?: string;
+    createTime?: string;
+    reviewedAt?: string;
+  } | null;
+};
+
+function TokenLimitRow({ label, used, limit }: { label: string; used: number; limit: number }) {
+  const safeUsed = Math.max(0, used);
+  const safeLimit = Math.max(1, limit);
+  const remaining = Math.max(0, safeLimit - safeUsed);
+  const leftPercent = Math.max(0, Math.min(100, Math.round((remaining / safeLimit) * 100)));
   return (
-    <div aria-label={`${gatewayPeriodLabels[bucket.timeframe]}${providerName ? ` ${providerName}` : ""} increase`} className="flex flex-col gap-3 px-3.5 py-2.5">
-      <div className="flex min-h-7 items-center gap-3 text-[13px]">
-        <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="text-foreground">{gatewayPeriodLabels[bucket.timeframe]}</span>
-          {providerName ? <span className="truncate text-xs text-muted-foreground">{providerName}</span> : null}
-        </span>
-        <span className="text-xs">{state ?? (asking ? null : <Button size="sm" disabled={disabled} onClick={onAsk}>Ask for {amount} more</Button>)}</span>
+    <div className="flex flex-col gap-2 px-3.5 py-3">
+      <div className="flex items-baseline justify-between text-[13px]">
+        <span className="font-medium text-foreground">{label}</span>
+        <span className="tabular-nums text-foreground">剩余 {leftPercent}%</span>
       </div>
-      {asking && !state ? <GatewayIncreaseForm pending={pending} error={error} onCancel={onCancel} onSubmit={onSubmit} /> : null}
+      <div className="flex justify-between text-xs text-muted-foreground">
+        <span>{remaining === 0 ? "当前周期额度已用完" : "按自然周期自动重置"}</span>
+        <span className="tabular-nums">
+          已用 {safeUsed.toLocaleString()} / 上限 {safeLimit.toLocaleString()} Tokens
+        </span>
+      </div>
+      <Progress
+        value={leftPercent}
+        aria-label={`${label} 剩余 ${leftPercent}%`}
+        className="gap-0 [&_[data-slot=progress-indicator]]:bg-foreground [&_[data-slot=progress-track]]:h-1"
+      />
     </div>
   );
 }
 
-function TechnicalDetails({ status }: { status: GatewayUsageStatus }) {
+function useHaozQuotaDetail(authorized: boolean) {
+  const scope = useSyncExternalStore(subscribeGatewayUsageScope, readScope, readScope);
+  const queryClient = useQueryClient();
+  const baseUrl = (scope.apiBaseUrl || scope.baseUrl || "").replace(/\/+$/, "");
+  const queryKey = ["haoz-quota-detail", scope.generation, scope.organizationId];
+
+  const detailQuery = useQuery<HaozQuotaDetail | null>({
+    queryKey,
+    enabled: Boolean(authorized && baseUrl && scope.token),
+    queryFn: async ({ signal }) => {
+      const resp = await fetch(`${baseUrl}/v1/gateway/usage-limits/me`, {
+        headers: { Authorization: `Bearer ${scope.token}` },
+        signal,
+      });
+      if (!resp.ok) return null;
+      return (await resp.json()) as HaozQuotaDetail;
+    },
+    staleTime: 5000,
+    retry: false,
+    refetchOnWindowFocus: "always",
+  });
+
+  const submitReset = useMutation({
+    mutationFn: async (reason: string) => {
+      const resp = await fetch(`${baseUrl}/v1/gateway/usage-limit-reset-requests`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${scope.token}`,
+        },
+        body: JSON.stringify({ reason }),
+      });
+      if (!resp.ok) {
+        throw new Error("提交提额申请失败，请稍后重试");
+      }
+      return resp.json();
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey });
+    },
+  });
+
+  return { detailQuery, submitReset, baseUrl };
+}
+
+function TechnicalDetails({ status, detail, baseUrl }: { status: GatewayUsageStatus; detail?: HaozQuotaDetail | null; baseUrl?: string }) {
   const { coverage } = status;
   const rows: [string, ReactNode][] = [];
   if (coverage.trackingStartedAt) rows.push(["开始计量时间", new Date(coverage.trackingStartedAt).toLocaleString()]);
-  if (coverage.historicalCoverage === "unknown" || coverage.historicalUnknownReason != null) rows.push(["此前历史消耗", "未计入"]);
-  if (coverage.unpricedRequests > 0) rows.push(["未配置单价请求数", String(coverage.unpricedRequests)]);
+  if (coverage.lastSettlementAt) rows.push(["最近入账时间", new Date(coverage.lastSettlementAt).toLocaleString()]);
+  if (coverage.unpricedRequests > 0) rows.push(["未配置单价请求数", `${coverage.unpricedRequests} 次`]);
   if ((coverage.incompleteRequests ?? 0) > 0) rows.push(["仍在计量中的请求", String(coverage.incompleteRequests)]);
   if (typeof coverage.pendingRequests === "number" && coverage.pendingRequests > 0) rows.push(["等待入账请求数", String(coverage.pendingRequests)]);
+  if (detail?.rpmLimit) rows.push(["每分钟请求限流 (RPM)", `${detail.rpmLimit} 次/分钟`]);
+  if (baseUrl) rows.push(["企业网关地址", baseUrl]);
   rows.push(["进行中的对话", "对话结束后自动入账"]);
-  if (coverage.lastSettlementAt) rows.push(["最近更新时间", new Date(coverage.lastSettlementAt).toLocaleString()]);
   return (
     <details className="group text-xs" data-testid="gateway-usage-technical-details">
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 text-muted-foreground [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" />技术明细
       </summary>
-      <dl className="flex max-w-sm flex-col gap-2 ps-5 pt-3">
+      <dl className="flex max-w-md flex-col gap-2 ps-5 pt-3">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-4">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="text-foreground">{value}</dd>
+            <dt className="shrink-0 text-muted-foreground">{label}</dt>
+            <dd className="truncate text-right text-foreground">{value}</dd>
           </div>
         ))}
       </dl>
@@ -279,12 +350,18 @@ function TechnicalDetails({ status }: { status: GatewayUsageStatus }) {
 
 export function GatewayUsageSettingsView({ onOpenAccount }: { onOpenAccount: () => void }) {
   const usage = useGatewayUsage(true, true);
-  const [askingId, setAskingId] = useState<string | null>(null);
+  const { detailQuery, submitReset, baseUrl } = useHaozQuotaDetail(usage.authorized);
+  const [askingManual, setAskingManual] = useState(false);
   const status = usage.data;
+  const detail = detailQuery.data;
   const groups = status ? gatewayUsageLimitGroups(status) : [];
   const labelled = groups.some((group) => group.providerName !== null);
-  const requestable = groups.flatMap((group) => group.buckets.map((bucket) => ({ bucket, providerName: labelled ? group.providerName ?? "Default" : undefined })))
-    .filter(({ bucket }) => bucket.allowRequestReset);
+
+  const hasDailyToken = Boolean(detail?.dailyTokenLimit && detail.dailyTokenLimit > 0);
+  const hasMonthlyToken = Boolean(detail?.monthlyTokenLimit && detail.monthlyTokenLimit > 0);
+  const hasAnyLimit = groups.length > 0 || hasDailyToken || hasMonthlyToken;
+  const latestReset = detail?.latestResetRequest ?? null;
+
   const content = !usage.authorized ? (
     <div className="flex flex-col items-start gap-3">
       <p className="text-[13px] text-muted-foreground">请先登录企业账号以查看你的用量与额度限制。</p>
@@ -308,30 +385,85 @@ export function GatewayUsageSettingsView({ onOpenAccount }: { onOpenAccount: () 
           <Button size="xs" variant="ghost" disabled={usage.query.isFetching} onClick={() => void usage.query.refetch()}>重试</Button>
         </p>
       ) : null}
-      {!groups.length ? (
-        <UsageSettingsSection title="我的额度限制">
-          <div className="flex items-center justify-between px-3.5 py-3 text-[13px]"><span className="text-foreground">暂无额度限制</span></div>
-        </UsageSettingsSection>
-      ) : groups.map((group) => (
-        <UsageSettingsSection key={group.key}
-          testId={group.providerName === null ? "gateway-usage-default-limit" : "gateway-usage-provider-limit"}
-          title={!labelled ? "我的额度限制" : group.providerName ?? "默认额度"}
-          detail={!labelled ? "由所属企业统一配置" : group.providerName === null ? "适用于未单独配置限额的提供商" : `仅统计 ${group.providerName} 下模型的用量`}>
-          {group.buckets.map((bucket) => <LimitRow key={bucket.id} bucket={bucket} />)}
-        </UsageSettingsSection>
-      ))}
-      {requestable.length ? (
-        <UsageSettingsSection title="申请更多额度" detail="每次审批通过后将按基础额度增加 25%">
-          {requestable.map(({ bucket, providerName }) => (
-            <RequestRow key={bucket.id} bucket={bucket} providerName={providerName} asking={askingId === bucket.id}
-              pending={usage.reset.isPending} error={usage.reset.isError} disabled={usage.query.isError || usage.reset.isPending}
-              onAsk={() => { usage.reset.reset(); setAskingId(bucket.id); }}
-              onCancel={() => { usage.reset.reset(); setAskingId(null); }}
-              onSubmit={(reason) => usage.reset.mutate({ bucketId: bucket.id, reason }, { onSuccess: () => setAskingId(null) })} />
-          ))}
-        </UsageSettingsSection>
-      ) : null}
-      <TechnicalDetails status={status} />
+
+      <UsageSettingsSection
+        title="我的额度限制"
+        detail={hasAnyLimit ? "由所属组织管理员统一配置，超过上限将暂停调用" : "当前组织暂未对你设置硬性上限"}
+      >
+        {!hasAnyLimit ? (
+          <div className="flex items-center justify-between px-3.5 py-3 text-[13px]">
+            <span className="text-foreground">暂无额度限制</span>
+            {detail?.rpmLimit ? <span className="text-xs text-muted-foreground">限流 {detail.rpmLimit} 次/分</span> : null}
+          </div>
+        ) : (
+          <>
+            {hasDailyToken ? (
+              <TokenLimitRow
+                label="每日 Token 额度"
+                used={detail?.dailyTokensUsed ?? 0}
+                limit={detail?.dailyTokenLimit ?? 0}
+              />
+            ) : null}
+            {hasMonthlyToken ? (
+              <TokenLimitRow
+                label="每月 Token 额度"
+                used={detail?.monthlyTokensUsed ?? 0}
+                limit={detail?.monthlyTokenLimit ?? 0}
+              />
+            ) : null}
+            {groups.flatMap((group) => group.buckets).map((bucket) => (
+              <LimitRow key={bucket.id} bucket={bucket} />
+            ))}
+          </>
+        )}
+      </UsageSettingsSection>
+
+      <UsageSettingsSection title="申请提额 / 重置额度" detail="向组织管理员提交提额或周期计数清零申请，审批通过后立即生效">
+        <div className="flex flex-col gap-3 px-3.5 py-3 text-[13px]">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-col gap-0.5">
+              {latestReset?.status === "pending" ? (
+                <span className="flex items-center gap-1.5 font-medium text-foreground">
+                  <Clock className="size-3.5" />已提交申请，等待管理员审批
+                </span>
+              ) : latestReset?.status === "approved" ? (
+                <span className="flex items-center gap-1.5 font-medium text-foreground">
+                  <CheckCircle2 className="size-3.5 text-green-600" />最近一次提额申请已通过
+                </span>
+              ) : latestReset?.status === "rejected" ? (
+                <span className="text-muted-foreground">最近一次提额申请已被驳回，可重新发起</span>
+              ) : (
+                <span className="text-muted-foreground">如业务需要更高配额或已触发限额，可直接在此发起申请</span>
+              )}
+              {latestReset?.reviewNote ? (
+                <span className="text-xs text-muted-foreground">审批备注：{latestReset.reviewNote}</span>
+              ) : null}
+            </div>
+            {latestReset?.status !== "pending" && !askingManual ? (
+              <Button size="sm" variant="outline" onClick={() => { submitReset.reset(); setAskingManual(true); }}>
+                申请提额 / 重置
+              </Button>
+            ) : null}
+          </div>
+          {askingManual ? (
+            <GatewayIncreaseForm
+              pending={submitReset.isPending}
+              error={submitReset.isError}
+              onCancel={() => { submitReset.reset(); setAskingManual(false); }}
+              onSubmit={(reason) => {
+                submitReset.mutate(reason, {
+                  onSuccess: () => {
+                    setAskingManual(false);
+                    void usage.query.refetch();
+                  },
+                });
+              }}
+            />
+          ) : null}
+        </div>
+      </UsageSettingsSection>
+
+      <TechnicalDetails status={status} detail={detail} baseUrl={baseUrl} />
     </>
   );
   return (

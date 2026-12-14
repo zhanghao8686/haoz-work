@@ -259,21 +259,62 @@
           </a-table>
         </a-tab-pane>
 
-        <a-tab-pane key="quota" tab="组织默认额度配置">
-          <a-form :model="quotaForm" :label-col="{ span: 5 }" :wrapper-col="{ span: 10 }" style="padding-top: 8px">
-            <a-form-item label="每日 Token 上限">
-              <a-input-number v-model:value="quotaForm.dailyTokenLimit" :min="0" style="width: 100%" placeholder="留空表示不限制" />
-            </a-form-item>
-            <a-form-item label="每月 Token 上限">
-              <a-input-number v-model:value="quotaForm.monthlyTokenLimit" :min="0" style="width: 100%" placeholder="留空表示不限制" />
-            </a-form-item>
-            <a-form-item label="每分钟请求数 (RPM)">
-              <a-input-number v-model:value="quotaForm.rpmLimit" :min="1" :max="10000" style="width: 100%" />
-            </a-form-item>
-            <a-form-item :wrapper-col="{ offset: 5, span: 10 }">
-              <a-button type="primary" :disabled="!selectedOrgId" @click="saveOrgQuota">保存组织默认额度</a-button>
-            </a-form-item>
-          </a-form>
+        <a-tab-pane key="quota" tab="组织默认与成员额度配置">
+          <a-row :gutter="[24, 16]" style="padding-top: 8px">
+            <a-col :xs="24" :lg="12">
+              <div class="quota-sub-title">组织默认额度策略（对全体未单独设限的成员生效）</div>
+              <a-form :model="quotaForm" :label-col="{ span: 8 }" :wrapper-col="{ span: 14 }">
+                <a-form-item label="每日 Token 上限">
+                  <a-input-number v-model:value="quotaForm.dailyTokenLimit" :min="0" style="width: 100%" placeholder="留空表示不限制" />
+                </a-form-item>
+                <a-form-item label="每月 Token 上限">
+                  <a-input-number v-model:value="quotaForm.monthlyTokenLimit" :min="0" style="width: 100%" placeholder="留空表示不限制" />
+                </a-form-item>
+                <a-form-item label="每日费用上限 ($)">
+                  <a-input-number v-model:value="quotaForm.dailyCostLimit" :min="0" :step="1" :precision="2" style="width: 100%" placeholder="留空表示不限制" />
+                </a-form-item>
+                <a-form-item label="每月费用上限 ($)">
+                  <a-input-number v-model:value="quotaForm.monthlyCostLimit" :min="0" :step="5" :precision="2" style="width: 100%" placeholder="留空表示不限制" />
+                </a-form-item>
+                <a-form-item label="每分钟请求数 (RPM)">
+                  <a-input-number v-model:value="quotaForm.rpmLimit" :min="1" :max="10000" style="width: 100%" />
+                </a-form-item>
+                <a-form-item :wrapper-col="{ offset: 8, span: 14 }">
+                  <a-button type="primary" :disabled="!selectedOrgId" @click="saveOrgQuota">保存组织默认额度</a-button>
+                </a-form-item>
+              </a-form>
+            </a-col>
+
+            <a-col :xs="24" :lg="12">
+              <div class="quota-sub-title">成员专属额度覆盖（优先级高于组织默认策略）</div>
+              <a-form :model="memberQuotaForm" :label-col="{ span: 8 }" :wrapper-col="{ span: 14 }">
+                <a-form-item label="目标成员">
+                  <a-select v-model:value="memberQuotaForm.userId" placeholder="选择需要单独设限的成员" style="width: 100%">
+                    <a-select-option v-for="u in memberOptions" :key="u.id" :value="u.id">
+                      {{ u.label }}
+                    </a-select-option>
+                  </a-select>
+                </a-form-item>
+                <a-form-item label="每日 Token 上限">
+                  <a-input-number v-model:value="memberQuotaForm.dailyTokenLimit" :min="0" style="width: 100%" placeholder="例如 50000" />
+                </a-form-item>
+                <a-form-item label="每月 Token 上限">
+                  <a-input-number v-model:value="memberQuotaForm.monthlyTokenLimit" :min="0" style="width: 100%" placeholder="留空表示不限制" />
+                </a-form-item>
+                <a-form-item label="每日费用上限 ($)">
+                  <a-input-number v-model:value="memberQuotaForm.dailyCostLimit" :min="0" :step="1" :precision="2" style="width: 100%" placeholder="留空表示不限制" />
+                </a-form-item>
+                <a-form-item label="每分钟请求数 (RPM)">
+                  <a-input-number v-model:value="memberQuotaForm.rpmLimit" :min="1" :max="10000" style="width: 100%" />
+                </a-form-item>
+                <a-form-item :wrapper-col="{ offset: 8, span: 14 }">
+                  <a-button type="default" :disabled="!selectedOrgId || !memberQuotaForm.userId" @click="saveMemberQuota">
+                    保存成员专属额度
+                  </a-button>
+                </a-form-item>
+              </a-form>
+            </a-col>
+          </a-row>
         </a-tab-pane>
       </a-tabs>
     </a-card>
@@ -416,9 +457,31 @@
     };
   });
 
-  const quotaForm = reactive<{ dailyTokenLimit?: number; monthlyTokenLimit?: number; rpmLimit: number }>({
-    dailyTokenLimit: 100000,
-    monthlyTokenLimit: 3000000,
+  const quotaForm = reactive<{
+    dailyTokenLimit?: number | null;
+    monthlyTokenLimit?: number | null;
+    dailyCostLimit?: number | null;
+    monthlyCostLimit?: number | null;
+    rpmLimit: number;
+  }>({
+    dailyTokenLimit: null,
+    monthlyTokenLimit: null,
+    dailyCostLimit: null,
+    monthlyCostLimit: null,
+    rpmLimit: 60,
+  });
+
+  const memberQuotaForm = reactive<{
+    userId: string;
+    dailyTokenLimit?: number | null;
+    monthlyTokenLimit?: number | null;
+    dailyCostLimit?: number | null;
+    rpmLimit: number;
+  }>({
+    userId: '',
+    dailyTokenLimit: null,
+    monthlyTokenLimit: null,
+    dailyCostLimit: null,
     rpmLimit: 60,
   });
 
@@ -705,14 +768,21 @@
     if (!selectedOrgId.value) return;
     loading.value = true;
     try {
-      const [sumRes, reqRes, memRes] = await Promise.allSettled([
+      const [sumRes, reqRes, memRes, quotaRes] = await Promise.allSettled([
         openworkAdminApi.getOrgUsageSummary(selectedOrgId.value, days.value),
         openworkAdminApi.listResetRequests(selectedOrgId.value),
         openworkAdminApi.listMembers(selectedOrgId.value),
+        openworkAdminApi.getOrgDefaultQuota(selectedOrgId.value),
       ]);
       summary.value = sumRes.status === 'fulfilled' ? sumRes.value?.data || {} : {};
       resetRequests.value = reqRes.status === 'fulfilled' ? reqRes.value?.data || [] : [];
       memberList.value = memRes.status === 'fulfilled' ? memRes.value?.data || [] : [];
+      const q = quotaRes.status === 'fulfilled' ? quotaRes.value?.data : null;
+      quotaForm.dailyTokenLimit = q?.dailyTokenLimit ?? null;
+      quotaForm.monthlyTokenLimit = q?.monthlyTokenLimit ?? null;
+      quotaForm.dailyCostLimit = q?.dailyCostLimit ?? null;
+      quotaForm.monthlyCostLimit = q?.monthlyCostLimit ?? null;
+      quotaForm.rpmLimit = q?.rpmLimit ?? 60;
       renderAllCharts();
     } finally {
       loading.value = false;
@@ -722,6 +792,18 @@
   async function saveOrgQuota() {
     await openworkAdminApi.saveOrgDefaultQuota(selectedOrgId.value, { ...quotaForm });
     message.success('组织默认额度策略已保存');
+    await loadAll();
+  }
+
+  async function saveMemberQuota() {
+    if (!memberQuotaForm.userId) return;
+    await openworkAdminApi.saveMemberQuota(selectedOrgId.value, memberQuotaForm.userId, {
+      dailyTokenLimit: memberQuotaForm.dailyTokenLimit,
+      monthlyTokenLimit: memberQuotaForm.monthlyTokenLimit,
+      dailyCostLimit: memberQuotaForm.dailyCostLimit,
+      rpmLimit: memberQuotaForm.rpmLimit,
+    });
+    message.success('成员专属额度策略已保存');
   }
 
   const reviewModalVisible = ref(false);
@@ -994,5 +1076,14 @@
   .mono-num {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 12px;
+  }
+
+  .quota-sub-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--hw-text-primary);
+    margin-bottom: 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--hw-border);
   }
 </style>

@@ -11,9 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createDenClient, DenApiError } from "@/app/lib/den";
-import { denDashboardUrl } from "@/app/lib/den-dashboard-links";
 import { readGatewayUsageScope as readScope, subscribeGatewayUsageScope } from "@/app/lib/gateway-usage-scope";
-import { usePlatform } from "@/react-app/kernel/platform";
 import { useDenAuth } from "./den-auth-provider";
 import { gatewayUsageQueryPrefix } from "./gateway-usage-state";
 
@@ -195,16 +193,9 @@ function DailyTokenTrendChart({
 }
 
 export function GatewayMemberUsageSections() {
-  const platform = usePlatform();
   const [currency, setCurrency] = useState<CurrencyMode>("CNY");
-  const { query, authorized, baseUrl } = useGatewayMemberUsage();
+  const { query, authorized } = useGatewayMemberUsage();
   if (!authorized || query.data === null) return null;
-
-  const openWeb = (
-    <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => platform.openLink(denDashboardUrl(baseUrl, "myUsage"))}>
-      在网页端查看我的用量
-    </Button>
-  );
 
   const currencySwitcher = (
     <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]">
@@ -320,7 +311,6 @@ export function GatewayMemberUsageSections() {
           </Row>
         ) : null}
       </UsageSettingsSection>
-      <div className="-mt-4 flex justify-start">{openWeb}</div>
     </>
   );
 }

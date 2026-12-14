@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -124,20 +125,29 @@ public class DenGatewayUsageController {
         int safeDays = Math.max(1, Math.min(days, 366));
         GwMyUsageSummaryVO summary = meteringService.getMyUsageSummary(ctx.getOrganizationId(), ctx.getUserId(), safeDays);
 
-        LocalDate toDate = LocalDate.now(ZoneOffset.UTC);
+        LocalDate toDate = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         LocalDate fromDate = toDate.minusDays(safeDays - 1L);
 
         Map<String, String> seriesLabels = new LinkedHashMap<>();
         Map<String, long[]> mixBySeries = new LinkedHashMap<>();
         Map<String, Map<String, Long>> dailyTokensByModel = new LinkedHashMap<>();
         Map<String, Map<String, Long>> dailyCostByModel = new LinkedHashMap<>();
+        for (int i = 0; i < safeDays; i++) {
+            String d = fromDate.plusDays(i).toString();
+            dailyTokensByModel.put(d, new LinkedHashMap<>());
+            dailyCostByModel.put(d, new LinkedHashMap<>());
+        }
 
         if (summary.getRecords() != null) {
             for (GwUsageRecordVO log : summary.getRecords()) {
-                String modelKey = log.getGatewayModelId() != null && !log.getGatewayModelId().isBlank()
-                        ? log.getGatewayModelId()
-                        : "unknown";
-                seriesLabels.putIfAbsent(modelKey, modelKey);
+                String readableLabel = log.getModelDisplayName() != null && !log.getModelDisplayName().isBlank()
+                        ? log.getModelDisplayName()
+                        : (log.getUpstreamModelName() != null && !log.getUpstreamModelName().isBlank()
+                            ? log.getUpstreamModelName()
+                            : (log.getGatewayModelId() != null && !log.getGatewayModelId().isBlank()
+                                ? log.getGatewayModelId() : "unknown"));
+                String modelKey = readableLabel;
+                seriesLabels.putIfAbsent(modelKey, readableLabel);
 
                 long prompt = log.getPromptTokens() != null ? log.getPromptTokens() : 0L;
                 long completion = log.getCompletionTokens() != null ? log.getCompletionTokens() : 0L;
@@ -223,7 +233,7 @@ public class DenGatewayUsageController {
         usageReport.put("days", safeDays);
         usageReport.put("from", fromDate.toString());
         usageReport.put("to", toDate.toString());
-        usageReport.put("timezone", "UTC");
+        usageReport.put("timezone", "Asia/Shanghai");
         usageReport.put("requestCount", summary.getTotalRequests() != null ? summary.getTotalRequests() : 0L);
         usageReport.put("totalTokens", totalTokens);
         usageReport.put("unreportedRequests", 0);
@@ -247,6 +257,10 @@ public class DenGatewayUsageController {
         res.put("totalCacheReadTokens", summary.getTotalCacheReadTokens());
         res.put("totalTokens", summary.getTotalTokens());
         res.put("totalEstimatedCost", summary.getTotalEstimatedCost());
+        res.put("avgLatencyMs", summary.getAvgLatencyMs());
+        res.put("successRate", summary.getSuccessRate());
+        res.put("dailySeries", summary.getDailySeries());
+        res.put("modelSeries", summary.getModelSeries());
         res.put("records", summary.getRecords());
         return res;
     }

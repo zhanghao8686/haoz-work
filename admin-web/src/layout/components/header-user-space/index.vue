@@ -1,32 +1,20 @@
 <!--
-  * 头部一整行
-  *
-  * @Author:    1024创新实验室-主任：卓大
-  * @Date:      2022-09-06 20:18:20
-  * @Wechat:    zhuda1024
-  * @Email:     lab1024@163.com
-  * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
+  * 顶栏右侧操作区：一键主题切换 + 消息通知 + 高级设置 + 用户头像
 -->
 <template>
-  <a-space :size="10">
+  <a-space :size="8" align="center" class="header-user-space">
+    <HeaderThemeSwitcher />
     <div class="setting">
-      <!---消息通知--->
       <HeaderMessage ref="headerMessage" />
-      <!---国际化--->
-      <!-- <a-button type="text" @click="showSetting" class="operate-icon">
-        <template #icon><switcher-outlined /></template>
-        i18n
-      </a-button> -->
-      <!---设置--->
-      <a-button type="text" @click="showSetting" class="operate-icon">
-        <template #icon><setting-outlined /></template>
-      </a-button>
+      <a-tooltip placement="bottom" title="高级布局设置">
+        <a-button type="text" @click="showSetting" class="operate-icon">
+          <template #icon><setting-outlined /></template>
+        </a-button>
+      </a-tooltip>
     </div>
-    <!---头像信息--->
     <div class="user-space-item">
       <HeaderAvatar />
     </div>
-    <!---帮助文档--->
     <div class="user-space-item" @click="showHelpDoc" v-if="showHelpDocFlag">
       <span>帮助文档</span>
       <DoubleLeftOutlined v-if="!helpDocExpandFlag" />
@@ -40,40 +28,41 @@
   import HeaderAvatar from './header-avatar.vue';
   import HeaderSetting from './header-setting.vue';
   import HeaderMessage from './header-message.vue';
+  import HeaderThemeSwitcher from './header-theme-switcher.vue';
   import { useAppConfigStore } from '/@/store/modules/system/app-config';
   import { computed, ref } from 'vue';
   import { theme } from 'ant-design-vue';
 
-  // 设置
   const headerSetting = ref();
   function showSetting() {
     headerSetting.value.show();
   }
 
-  //帮助文档
   function showHelpDoc() {
     useAppConfigStore().showHelpDoc();
   }
 
-  const showHelpDocFlag = computed(() => {
-    return useAppConfigStore().helpDocFlag;
-  });
-
-  const helpDocExpandFlag = computed(() => {
-    return useAppConfigStore().helpDocExpandFlag;
-  });
+  const showHelpDocFlag = computed(() => useAppConfigStore().helpDocFlag);
+  const helpDocExpandFlag = computed(() => useAppConfigStore().helpDocExpandFlag);
 
   const { useToken } = theme;
   const { token } = useToken();
 </script>
 
 <style lang="less" scoped>
+  .header-user-space {
+    height: 100%;
+    display: flex;
+    align-items: center;
+  }
+
   .user-space-item {
     height: 100%;
     color: inherit;
-    padding: 0 12px;
+    padding: 0 10px;
     cursor: pointer;
     align-self: center;
+    border-radius: 8px;
 
     a {
       color: inherit;
@@ -86,17 +75,18 @@
 
   .user-space-item:hover {
     color: v-bind('token.colorPrimary');
-    background-color: @hover-bg-color !important;
+    background-color: var(--hw-bg-hover) !important;
   }
 
   .setting {
-    height: @header-user-height;
-    line-height: @header-user-height;
+    height: 100%;
     vertical-align: middle;
     display: flex;
     align-items: center;
+    gap: 2px;
   }
+
   .operate-icon {
-    margin-left: 20px;
+    margin-left: 4px;
   }
 </style>

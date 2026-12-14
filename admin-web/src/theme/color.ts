@@ -1,63 +1,50 @@
 export const themeColors = [
-  // 蓝色
+  // 极简炭黑（Haoz Work 默认）
   {
-    primaryColor: '#1677ff',
-    activeColor: '#0958d9',
-    hoverColor: '#4096ff',
+    primaryColor: '#18181B',
+    activeColor: '#09090B',
+    hoverColor: '#3F3F46',
   },
-  // 蓝色2
+  // 陶土暖红（暖陶纸感）
   {
-    primaryColor: '#2F54EB',
-    activeColor: '#1d39c4',
-    hoverColor: '#597ef7',
+    primaryColor: '#C45A3B',
+    activeColor: '#A9492D',
+    hoverColor: '#D66D4E',
   },
-  // 绿色
+  // 精准靛蓝（Stripe 商务风）
   {
-    primaryColor: '#00b96b',
-    activeColor: '#00945b',
-    hoverColor: '#20c77c',
+    primaryColor: '#4F46E5',
+    activeColor: '#4338CA',
+    hoverColor: '#6366F1',
   },
-
-  // 红色
+  // 暗夜紫罗兰（Raycast 风）
   {
-    primaryColor: '#F5222D',
-    activeColor: '#cf1322',
-    hoverColor: '#ff4d4f',
+    primaryColor: '#8B5CF6',
+    activeColor: '#7C3AED',
+    hoverColor: '#A78BFA',
   },
-  // 青色
+  // 翡翠绿
   {
-    primaryColor: '#13c2c2',
-    activeColor: '#08979c',
-    hoverColor: '#36cfc9',
+    primaryColor: '#059669',
+    activeColor: '#047857',
+    hoverColor: '#10B981',
   },
-  // 粉色
+  // 深海蓝
   {
-    primaryColor: '#EB2F96',
-    activeColor: '#c41d7f',
-    hoverColor: '#f759ab',
+    primaryColor: '#2563EB',
+    activeColor: '#1D4ED8',
+    hoverColor: '#3B82F6',
   },
-  // 紫色
+  // 琥珀金
   {
-    primaryColor: '#722ED1',
-    activeColor: '#531dab',
-    hoverColor: '#9254de',
+    primaryColor: '#D97706',
+    activeColor: '#B45309',
+    hoverColor: '#F59E0B',
   },
-  // 极光绿
+  // 玫瑰红
   {
-    primaryColor: '#52c41a',
-    activeColor: '#389e0d',
-    hoverColor: '#73d13d',
-  },
-  // 深绿
-  {
-    primaryColor: '#009688',
-    activeColor: '#007069',
-    hoverColor: '#1aa391',
-  },
-  // 橙色
-  {
-    primaryColor: '#fa541c',
-    activeColor: '#d4380d',
-    hoverColor: '#ff7a45',
+    primaryColor: '#E11D48',
+    activeColor: '#BE123C',
+    hoverColor: '#F43F5E',
   },
 ];

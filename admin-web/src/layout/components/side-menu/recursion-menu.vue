@@ -14,13 +14,13 @@
         <template v-if="$lodash.isEmpty(item.children)">
           <a-menu-item :key="item.menuId" @click="turnToPage(item)">
             <template #icon>
-              <component :is="$antIcons[item.icon]" />
+              <HaozIcon :name="item.icon" :active="selectedKeys.includes(item.menuId)" />
             </template>
             {{ item.menuName }}
           </a-menu-item>
         </template>
         <template v-else>
-          <SubMenu :menu-info="item" :key="item.menuId" @turnToPage="turnToPage" />
+          <SubMenu :menu-info="item" :selected-keys="selectedKeys" :key="item.menuId" @turnToPage="turnToPage" />
         </template>
       </template>
     </template>
@@ -31,6 +31,7 @@
   import { computed, ref, watch } from 'vue';
   import { useRoute } from 'vue-router';
   import SubMenu from './sub-menu.vue';
+  import HaozIcon from '/@/components/framework/haoz-icon/index.vue';
   import { router } from '/@/router/index';
   import { useAppConfigStore } from '/@/store/modules/system/app-config';
   import { useUserStore } from '/@/store/modules/system/user';

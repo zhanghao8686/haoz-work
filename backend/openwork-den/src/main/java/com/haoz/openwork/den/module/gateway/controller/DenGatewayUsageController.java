@@ -233,7 +233,8 @@ public class DenGatewayUsageController {
         usageReport.put("days", safeDays);
         usageReport.put("from", fromDate.toString());
         usageReport.put("to", toDate.toString());
-        usageReport.put("timezone", "Asia/Shanghai");
+        // 客户端 @openwork/types Zod Schema 强校验 timezone === "UTC"
+        usageReport.put("timezone", "UTC");
         usageReport.put("requestCount", summary.getTotalRequests() != null ? summary.getTotalRequests() : 0L);
         usageReport.put("totalTokens", totalTokens);
         usageReport.put("unreportedRequests", 0);

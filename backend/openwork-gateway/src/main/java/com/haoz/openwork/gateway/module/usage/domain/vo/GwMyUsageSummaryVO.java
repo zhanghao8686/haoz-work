@@ -52,6 +52,26 @@ public class GwMyUsageSummaryVO {
     private BigDecimal totalEstimatedCost;
 
     /**
+     * 周期内平均响应耗时（毫秒）
+     */
+    private Integer avgLatencyMs;
+
+    /**
+     * 周期内请求成功率（0-100）
+     */
+    private Double successRate;
+
+    /**
+     * 按天汇总时间序列（GMT+8，连续补齐空天）
+     */
+    private List<GwDailyUsageVO> dailySeries;
+
+    /**
+     * 按可读模型分组的用量与分日趋势
+     */
+    private List<GwModelUsageVO> modelSeries;
+
+    /**
      * 最近的调用明细列表
      */
     private List<GwUsageRecordVO> records;

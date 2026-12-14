@@ -3,6 +3,9 @@ package com.haoz.openwork.gateway.module.usage.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
+import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
+import com.haoz.openwork.gateway.module.catalog.service.GwCatalogFacade;
 import com.haoz.openwork.gateway.module.proxy.service.GwUsageRecorder;
 import com.haoz.openwork.gateway.module.quota.domain.entity.GwUsageLimitPolicyEntity;
 import com.haoz.openwork.gateway.module.quota.domain.form.GwQuotaPolicyForm;
@@ -12,6 +15,8 @@ import com.haoz.openwork.gateway.module.usage.dao.GwUsageResetRequestDao;
 import com.haoz.openwork.gateway.module.usage.domain.entity.GwUsageLogEntity;
 import com.haoz.openwork.gateway.module.usage.domain.entity.GwUsageResetRequestEntity;
 import com.haoz.openwork.gateway.module.usage.domain.form.GwResetReviewForm;
+import com.haoz.openwork.gateway.module.usage.domain.vo.GwDailyUsageVO;
+import com.haoz.openwork.gateway.module.usage.domain.vo.GwModelUsageVO;
 import com.haoz.openwork.gateway.module.usage.domain.vo.GwMyUsageLimitsVO;
 import com.haoz.openwork.gateway.module.usage.domain.vo.GwMyUsageSummaryVO;
 import com.haoz.openwork.gateway.module.usage.domain.vo.GwResetRequestVO;
@@ -25,8 +30,14 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,10 +53,12 @@ import java.util.concurrent.Executors;
 public class GwUsageMeteringService implements GwUsageRecorder {
 
     private static final BigDecimal ONE_MILLION = BigDecimal.valueOf(1_000_000L);
+    private static final ZoneId GMT8 = ZoneId.of("Asia/Shanghai");
 
     private final GwUsageLogDao usageLogDao;
     private final GwUsageResetRequestDao resetRequestDao;
     private final GwQuotaGuardService quotaGuardService;
+    private final GwCatalogFacade catalogFacade;
 
     private final ExecutorService meteringExecutor = Executors.newFixedThreadPool(2);
 
@@ -171,7 +184,9 @@ public class GwUsageMeteringService implements GwUsageRecorder {
 
     private GwMyUsageSummaryVO queryUsageSummary(String organizationId, String userId, int days) {
         int safeDays = Math.max(1, Math.min(days, 90));
-        LocalDateTime since = LocalDateTime.now().minusDays(safeDays);
+        LocalDate today = LocalDate.now(GMT8);
+        LocalDate startDate = today.minusDays(safeDays - 1L);
+        LocalDateTime since = startDate.atStartOfDay();
 
         LambdaQueryWrapper<GwUsageLogEntity> wrapper = new LambdaQueryWrapper<GwUsageLogEntity>()
                 .eq(GwUsageLogEntity::getOrganizationId, organizationId)
@@ -182,36 +197,126 @@ public class GwUsageMeteringService implements GwUsageRecorder {
         }
         List<GwUsageLogEntity> logs = usageLogDao.selectList(wrapper);
 
+        // 预加载组织模型目录，将内部 gwm_* wire ID 解析为人类可读的模型名与提供商名
+        Map<String, String> modelDisplayByGatewayId = new HashMap<>();
+        Map<String, String> providerNameByGatewayId = new HashMap<>();
+        Map<String, String> providerNameById = new HashMap<>();
+        try {
+            List<GwUpstreamProviderVO> providers = catalogFacade.listOrgProviders(organizationId, false);
+            if (providers != null) {
+                for (GwUpstreamProviderVO p : providers) {
+                    if (p.getId() != null && p.getName() != null) {
+                        providerNameById.put(p.getId(), p.getName());
+                    }
+                    if (p.getModels() != null) {
+                        for (GwModelCatalogVO m : p.getModels()) {
+                            String readable = StringUtils.hasText(m.getDisplayName())
+                                    ? m.getDisplayName()
+                                    : (StringUtils.hasText(m.getUpstreamModelName()) ? m.getUpstreamModelName() : m.getGatewayModelId());
+                            if (m.getGatewayModelId() != null) {
+                                modelDisplayByGatewayId.put(m.getGatewayModelId(), readable);
+                                if (p.getName() != null) {
+                                    providerNameByGatewayId.put(m.getGatewayModelId(), p.getName());
+                                }
+                            }
+                            if (m.getId() != null) {
+                                modelDisplayByGatewayId.put(m.getId(), readable);
+                                if (p.getName() != null) {
+                                    providerNameByGatewayId.put(m.getId(), p.getName());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to resolve catalog names for org={}: {}", organizationId, ex.getMessage());
+        }
+
+        // 初始化连续日期桶（GMT+8），保证空天也有 0 值节点
+        List<String> dateAxis = new ArrayList<>(safeDays);
+        Map<String, DailyBucket> totalDailyMap = new LinkedHashMap<>();
+        for (int i = 0; i < safeDays; i++) {
+            String d = startDate.plusDays(i).toString();
+            dateAxis.add(d);
+            totalDailyMap.put(d, new DailyBucket(d));
+        }
+
+        Map<String, ModelBucket> modelBucketMap = new LinkedHashMap<>();
+
         long totalPrompt = 0;
         long totalCompletion = 0;
         long totalCacheRead = 0;
+        long totalLatency = 0;
+        long successCount = 0;
         BigDecimal totalCost = BigDecimal.ZERO;
 
+        List<GwUsageRecordVO> records = new ArrayList<>(Math.min(logs.size(), 100));
+
         for (GwUsageLogEntity logItem : logs) {
-            totalPrompt += logItem.getPromptTokens() != null ? logItem.getPromptTokens() : 0;
-            totalCompletion += logItem.getCompletionTokens() != null ? logItem.getCompletionTokens() : 0;
-            totalCacheRead += logItem.getCacheReadTokens() != null ? logItem.getCacheReadTokens() : 0;
-            if (logItem.getEstimatedCost() != null) {
-                totalCost = totalCost.add(logItem.getEstimatedCost());
+            int prompt = logItem.getPromptTokens() != null ? logItem.getPromptTokens() : 0;
+            int completion = logItem.getCompletionTokens() != null ? logItem.getCompletionTokens() : 0;
+            int cacheRead = logItem.getCacheReadTokens() != null ? logItem.getCacheReadTokens() : 0;
+            int latency = logItem.getLatencyMs() != null ? logItem.getLatencyMs() : 0;
+            int status = logItem.getHttpStatus() != null ? logItem.getHttpStatus().intValue() : 200;
+            BigDecimal cost = logItem.getEstimatedCost() != null ? logItem.getEstimatedCost() : BigDecimal.ZERO;
+
+            totalPrompt += prompt;
+            totalCompletion += completion;
+            totalCacheRead += cacheRead;
+            totalLatency += latency;
+            if (status >= 200 && status < 300) {
+                successCount += 1;
+            }
+            totalCost = totalCost.add(cost);
+
+            String displayName = resolveModelDisplayName(logItem, modelDisplayByGatewayId);
+            String providerName = resolveProviderName(logItem, providerNameByGatewayId, providerNameById);
+            String dateKey = logItem.getCreateTime() != null
+                    ? logItem.getCreateTime().toLocalDate().toString()
+                    : today.toString();
+
+            DailyBucket dayBucket = totalDailyMap.get(dateKey);
+            if (dayBucket != null) {
+                dayBucket.add(prompt, completion, cost);
+            }
+
+            ModelBucket modelBucket = modelBucketMap.computeIfAbsent(
+                    displayName, k -> new ModelBucket(displayName, providerName, dateAxis));
+            modelBucket.add(dateKey, prompt, completion, cost, latency);
+
+            if (records.size() < 100) {
+                records.add(GwUsageRecordVO.builder()
+                        .requestId(logItem.getRequestId())
+                        .userId(logItem.getUserId())
+                        .providerId(logItem.getProviderId())
+                        .providerName(providerName)
+                        .gatewayModelId(logItem.getGatewayModelId())
+                        .upstreamModelName(logItem.getUpstreamModelName())
+                        .modelDisplayName(displayName)
+                        .httpStatus(status)
+                        .promptTokens(prompt)
+                        .completionTokens(completion)
+                        .cacheReadTokens(cacheRead)
+                        .estimatedCost(cost)
+                        .latencyMs(latency)
+                        .ttftMs(logItem.getTtftMs())
+                        .createTime(logItem.getCreateTime())
+                        .build());
             }
         }
 
-        List<GwUsageRecordVO> records = logs.stream()
-                .limit(100)
-                .map(r -> GwUsageRecordVO.builder()
-                        .requestId(r.getRequestId())
-                        .providerId(r.getProviderId())
-                        .gatewayModelId(r.getGatewayModelId())
-                        .httpStatus(r.getHttpStatus() != null ? r.getHttpStatus().intValue() : 200)
-                        .promptTokens(r.getPromptTokens())
-                        .completionTokens(r.getCompletionTokens())
-                        .cacheReadTokens(r.getCacheReadTokens())
-                        .estimatedCost(r.getEstimatedCost())
-                        .latencyMs(r.getLatencyMs())
-                        .ttftMs(r.getTtftMs())
-                        .createTime(r.getCreateTime())
-                        .build())
+        List<GwDailyUsageVO> dailySeries = totalDailyMap.values().stream()
+                .map(DailyBucket::toVO)
                 .toList();
+
+        List<GwModelUsageVO> modelSeries = modelBucketMap.values().stream()
+                .map(ModelBucket::toVO)
+                .toList();
+
+        int avgLatencyMs = logs.isEmpty() ? 0 : (int) Math.round((double) totalLatency / logs.size());
+        double successRate = logs.isEmpty() ? 100.0
+                : BigDecimal.valueOf(successCount * 100.0 / logs.size()).setScale(1, RoundingMode.HALF_UP).doubleValue();
 
         return GwMyUsageSummaryVO.builder()
                 .days(safeDays)
@@ -221,8 +326,131 @@ public class GwUsageMeteringService implements GwUsageRecorder {
                 .totalCacheReadTokens(totalCacheRead)
                 .totalTokens(totalPrompt + totalCompletion)
                 .totalEstimatedCost(totalCost)
+                .avgLatencyMs(avgLatencyMs)
+                .successRate(successRate)
+                .dailySeries(dailySeries)
+                .modelSeries(modelSeries)
                 .records(records)
                 .build();
+    }
+
+    private String resolveModelDisplayName(GwUsageLogEntity logItem, Map<String, String> modelDisplayByGatewayId) {
+        String gwId = logItem.getGatewayModelId();
+        if (StringUtils.hasText(gwId)) {
+            if (modelDisplayByGatewayId.containsKey(gwId)) {
+                return modelDisplayByGatewayId.get(gwId);
+            }
+            // 处理三段 ULID wire ID（gwm_<orgId>_<providerId>_<modelId>），按末段匹配目录主键
+            if (gwId.startsWith("gwm_")) {
+                String[] parts = gwId.split("_");
+                if (parts.length >= 4) {
+                    String tailId = "gwm_" + parts[parts.length - 1];
+                    if (modelDisplayByGatewayId.containsKey(tailId)) {
+                        return modelDisplayByGatewayId.get(tailId);
+                    }
+                    if (modelDisplayByGatewayId.containsKey(parts[parts.length - 1])) {
+                        return modelDisplayByGatewayId.get(parts[parts.length - 1]);
+                    }
+                }
+            }
+        }
+        if (StringUtils.hasText(logItem.getUpstreamModelName())) {
+            return logItem.getUpstreamModelName();
+        }
+        return StringUtils.hasText(gwId) ? gwId : "unknown";
+    }
+
+    private String resolveProviderName(
+            GwUsageLogEntity logItem,
+            Map<String, String> providerNameByGatewayId,
+            Map<String, String> providerNameById) {
+        if (StringUtils.hasText(logItem.getProviderId()) && providerNameById.containsKey(logItem.getProviderId())) {
+            return providerNameById.get(logItem.getProviderId());
+        }
+        if (StringUtils.hasText(logItem.getGatewayModelId()) && providerNameByGatewayId.containsKey(logItem.getGatewayModelId())) {
+            return providerNameByGatewayId.get(logItem.getGatewayModelId());
+        }
+        return "AI Gateway";
+    }
+
+    private static final class DailyBucket {
+        private final String date;
+        private long requests;
+        private long promptTokens;
+        private long completionTokens;
+        private BigDecimal cost = BigDecimal.ZERO;
+
+        private DailyBucket(String date) {
+            this.date = date;
+        }
+
+        private void add(int prompt, int completion, BigDecimal c) {
+            this.requests += 1;
+            this.promptTokens += prompt;
+            this.completionTokens += completion;
+            if (c != null) {
+                this.cost = this.cost.add(c);
+            }
+        }
+
+        private GwDailyUsageVO toVO() {
+            return GwDailyUsageVO.builder()
+                    .date(date)
+                    .requests(requests)
+                    .promptTokens(promptTokens)
+                    .completionTokens(completionTokens)
+                    .totalTokens(promptTokens + completionTokens)
+                    .estimatedCost(cost)
+                    .build();
+        }
+    }
+
+    private static final class ModelBucket {
+        private final String modelName;
+        private final String providerName;
+        private final Map<String, DailyBucket> dailyMap = new LinkedHashMap<>();
+        private long requests;
+        private long promptTokens;
+        private long completionTokens;
+        private long totalLatency;
+        private BigDecimal cost = BigDecimal.ZERO;
+
+        private ModelBucket(String modelName, String providerName, List<String> dateAxis) {
+            this.modelName = modelName;
+            this.providerName = providerName;
+            for (String d : dateAxis) {
+                this.dailyMap.put(d, new DailyBucket(d));
+            }
+        }
+
+        private void add(String dateKey, int prompt, int completion, BigDecimal c, int latencyMs) {
+            this.requests += 1;
+            this.promptTokens += prompt;
+            this.completionTokens += completion;
+            this.totalLatency += latencyMs;
+            if (c != null) {
+                this.cost = this.cost.add(c);
+            }
+            DailyBucket day = dailyMap.get(dateKey);
+            if (day != null) {
+                day.add(prompt, completion, c);
+            }
+        }
+
+        private GwModelUsageVO toVO() {
+            return GwModelUsageVO.builder()
+                    .modelKey(modelName)
+                    .modelName(modelName)
+                    .providerName(providerName)
+                    .requests(requests)
+                    .promptTokens(promptTokens)
+                    .completionTokens(completionTokens)
+                    .totalTokens(promptTokens + completionTokens)
+                    .estimatedCost(cost)
+                    .avgLatencyMs(requests == 0 ? 0 : (int) Math.round((double) totalLatency / requests))
+                    .daily(dailyMap.values().stream().map(DailyBucket::toVO).toList())
+                    .build();
+        }
     }
 
     /**

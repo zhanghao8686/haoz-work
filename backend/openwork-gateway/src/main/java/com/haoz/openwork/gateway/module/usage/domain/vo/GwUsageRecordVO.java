@@ -22,14 +22,34 @@ public class GwUsageRecordVO {
     private String requestId;
 
     /**
+     * 发起调用的成员 ID
+     */
+    private String userId;
+
+    /**
      * 上游提供商 ID
      */
     private String providerId;
 
     /**
+     * 上游提供商名称（如 DeepSeek）
+     */
+    private String providerName;
+
+    /**
      * 使用的网关模型别名（gwm_*）
      */
     private String gatewayModelId;
+
+    /**
+     * 上游模型名称（如 deepseek-flash）
+     */
+    private String upstreamModelName;
+
+    /**
+     * 可读模型展示名称（优先目录展示名，其次上游模型名）
+     */
+    private String modelDisplayName;
 
     /**
      * 上游返回的 HTTP 状态码

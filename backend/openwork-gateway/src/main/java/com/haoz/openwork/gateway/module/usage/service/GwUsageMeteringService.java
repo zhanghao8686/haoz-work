@@ -30,6 +30,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -167,6 +168,57 @@ public class GwUsageMeteringService implements GwUsageRecorder {
      */
     public GwMyUsageSummaryVO getOrgUsageSummary(String organizationId, int days) {
         return queryUsageSummary(organizationId, null, days);
+    }
+
+    /**
+     * 查询成员的计量覆盖详情与最新提额申请（用于客户端「技术明细」与「提额状态」展示）。
+     */
+    public UsageCoverageStats getUsageCoverageStats(String organizationId, String userId) {
+        LambdaQueryWrapper<GwUsageLogEntity> wrapper = new LambdaQueryWrapper<GwUsageLogEntity>()
+                .eq(GwUsageLogEntity::getOrganizationId, organizationId)
+                .orderByAsc(GwUsageLogEntity::getCreateTime);
+        if (StringUtils.hasText(userId)) {
+            wrapper.eq(GwUsageLogEntity::getUserId, userId);
+        }
+        List<GwUsageLogEntity> logs = usageLogDao.selectList(wrapper);
+
+        String trackingStartedAt = null;
+        String lastSettlementAt = null;
+        int unpricedRequests = 0;
+        if (!logs.isEmpty()) {
+            LocalDateTime first = logs.get(0).getCreateTime();
+            LocalDateTime last = logs.get(logs.size() - 1).getCreateTime();
+            if (first != null) {
+                trackingStartedAt = first.atZone(GMT8).toInstant().toString();
+            }
+            if (last != null) {
+                lastSettlementAt = last.atZone(GMT8).toInstant().toString();
+            }
+            for (GwUsageLogEntity item : logs) {
+                if (item.getEstimatedCost() == null || item.getEstimatedCost().compareTo(BigDecimal.ZERO) <= 0) {
+                    unpricedRequests++;
+                }
+            }
+        }
+
+        LambdaQueryWrapper<GwUsageResetRequestEntity> resetWrapper = new LambdaQueryWrapper<GwUsageResetRequestEntity>()
+                .eq(GwUsageResetRequestEntity::getOrganizationId, organizationId)
+                .orderByDesc(GwUsageResetRequestEntity::getCreateTime)
+                .last("LIMIT 1");
+        if (StringUtils.hasText(userId)) {
+            resetWrapper.eq(GwUsageResetRequestEntity::getUserId, userId);
+        }
+        List<GwUsageResetRequestEntity> resetList = resetRequestDao.selectList(resetWrapper);
+        GwResetRequestVO latestReset = resetList.isEmpty() ? null : toResetVO(resetList.get(0));
+
+        return new UsageCoverageStats(trackingStartedAt, lastSettlementAt, unpricedRequests, latestReset);
+    }
+
+    public record UsageCoverageStats(
+            String trackingStartedAt,
+            String lastSettlementAt,
+            int unpricedRequests,
+            GwResetRequestVO latestResetRequest) {
     }
 
     /**

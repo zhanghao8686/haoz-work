@@ -86,6 +86,8 @@ export const openworkAdminApi = {
   rotateMasterKey: () => postRequest('/admin/openwork/gateway/ops/rotate-master-key', {}),
 
   // ========== 额度策略、用量汇总与提额审批 ==========
+  getOrgDefaultQuota: (orgId: string) =>
+    getRequest(`/admin/openwork/gateway/org/${orgId}/quota/org-default`),
   saveOrgDefaultQuota: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/gateway/org/${orgId}/quota/org-default`, form),
   saveMemberQuota: (orgId: string, userId: string, form: Record<string, any>) =>

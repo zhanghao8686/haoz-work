@@ -138,6 +138,16 @@ public class AdminOpenworkGatewayController {
     }
 
     /**
+     * 查询指定组织当前生效的默认额度策略（用于后台配置表单真实回显）。
+     */
+    @Operation(summary = "查询组织默认额度策略")
+    @GetMapping("/org/{orgId}/quota/org-default")
+    @SaCheckPermission("openwork:usage:query")
+    public ResponseDTO<Object> getOrgDefaultQuota(@PathVariable("orgId") String orgId) {
+        return ResponseDTO.ok(quotaGuardService.findEffectivePolicy(orgId, null));
+    }
+
+    /**
      * 配置组织级默认日/月 Token、费用上限与 RPM 限流策略。
      */
     @Operation(summary = "配置组织默认额度策略")

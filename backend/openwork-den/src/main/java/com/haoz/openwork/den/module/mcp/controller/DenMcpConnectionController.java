@@ -3,6 +3,7 @@ package com.haoz.openwork.den.module.mcp.controller;
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpConnectionSaveForm;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpCredentialSaveForm;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpDiscoverForm;
@@ -25,6 +26,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -41,21 +44,60 @@ public class DenMcpConnectionController {
 
     private final DenMcpConnectionService mcpConnectionService;
     private final DenMcpCredentialService mcpCredentialService;
+    private final KbBaseService kbBaseService;
 
     /**
-     * 查询当前组织的受管 MCP 连接列表（scope=usable 仅返回已启用项）。
+     * 查询当前组织的受管 MCP 连接列表（scope=usable 仅返回已启用项，并自动附加内置企业知识库 MCP）。
      */
     @GetMapping
     public DenMcpConnectionListVO listConnections(
-            @RequestParam(value = "scope", required = false) String scope) {
+            @RequestParam(value = "scope", required = false) String scope,
+            HttpServletRequest request) {
         DenRequestContext ctx = DenRequestContextHolder.require();
         boolean onlyEnabled = "usable".equalsIgnoreCase(scope);
-        List<DenMcpConnectionVO> items = mcpConnectionService.listConnections(
-                ctx.getOrganizationId(), ctx.getUserId(), onlyEnabled);
+        List<DenMcpConnectionVO> items = new ArrayList<>(mcpConnectionService.listConnections(
+                ctx.getOrganizationId(), ctx.getUserId(), onlyEnabled));
+        List<Long> mcpKbIds = kbBaseService.resolveAuthorizedKbIds(
+                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), null, true);
+        if (!mcpKbIds.isEmpty()) {
+            String origin = resolveRequestOrigin(request);
+            items.add(0, DenMcpConnectionVO.builder()
+                    .id("mcp_builtin_kb")
+                    .organizationId(ctx.getOrganizationId())
+                    .name("企业知识库（内置）")
+                    .slug("haoz-work-kb")
+                    .transportType("streamable_http")
+                    .endpointUrl(origin + "/v1/kb/mcp")
+                    .authMode("none")
+                    .credentialStatus("ready")
+                    .hasSharedCredential(false)
+                    .hasMemberCredential(false)
+                    .enabled(true)
+                    .updateTime(LocalDateTime.now())
+                    .build());
+        }
         return DenMcpConnectionListVO.builder()
                 .connections(items)
                 .mcpConnections(items)
                 .build();
+    }
+
+    private String resolveRequestOrigin(HttpServletRequest request) {
+        if (request == null) {
+            return "http://localhost:1024";
+        }
+        String scheme = request.getHeader("X-Forwarded-Proto");
+        if (scheme == null || scheme.isBlank()) {
+            scheme = request.getScheme();
+        }
+        String host = request.getHeader("X-Forwarded-Host");
+        if (host != null && !host.isBlank()) {
+            return scheme + "://" + host;
+        }
+        int port = request.getServerPort();
+        boolean defaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
+                || ("https".equalsIgnoreCase(scheme) && port == 443);
+        return scheme + "://" + request.getServerName() + (defaultPort ? "" : ":" + port);
     }
 
     /**

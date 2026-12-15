@@ -341,7 +341,30 @@ public class DenRemoteDeviceService {
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("computer", toListedComputer(device, orgMaxMode, now));
         res.put("device", toClientRemoteDevice(device, orgMaxMode, now));
+        res.put("accessState", toRemoteSessionAccessState(device, orgMaxMode));
         return res;
+    }
+
+    /**
+     * 查询当前成员指定设备的远程会话访问状态（对齐客户端 RemoteSessionAccessState）。
+     */
+    public Map<String, Object> getMemberComputerAccessState(String organizationId, String userId, String deviceId) {
+        DenRemoteDeviceEntity device = requireMemberDevice(organizationId, userId, deviceId);
+        String orgMaxMode = getOrgMaxRemoteAccessMode(organizationId);
+        return toRemoteSessionAccessState(device, orgMaxMode);
+    }
+
+    private Map<String, Object> toRemoteSessionAccessState(DenRemoteDeviceEntity device, String orgMaxMode) {
+        String chosenMode = VALID_ACCESS_MODES.contains(device.getRemoteAccessMode()) ? device.getRemoteAccessMode() : "off";
+        String effective = device.getDisconnectedAt() != null ? "off" : computeEffectiveMode(chosenMode, orgMaxMode);
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("connected", device.getDisconnectedAt() == null);
+        state.put("supported", true);
+        state.put("optIn", !Boolean.TRUE.equals(device.getRemoteAccessChosen()));
+        state.put("mode", Boolean.TRUE.equals(device.getRemoteAccessChosen()) ? chosenMode : null);
+        state.put("effective", effective);
+        state.put("ceiling", orgMaxMode);
+        return state;
     }
 
     // ===================== 管理后台企业管控方法 =====================

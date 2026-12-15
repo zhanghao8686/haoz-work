@@ -108,6 +108,15 @@ public class DenRemoteDeviceController {
     }
 
     /**
+     * 查询本机远程访问权限实时状态（含组织上限与生效档位）。
+     */
+    @GetMapping("/computers/{computerId}/access")
+    public Map<String, Object> getComputerAccess(@PathVariable("computerId") String computerId) {
+        DenRequestContext ctx = DenRequestContextHolder.require();
+        return deviceService.getMemberComputerAccessState(ctx.getOrganizationId(), ctx.getUserId(), computerId);
+    }
+
+    /**
      * 更新本机远程访问权限档位（off / created / all，受组织上限约束）。
      */
     @PutMapping("/computers/{computerId}/access")

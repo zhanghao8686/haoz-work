@@ -74,6 +74,8 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/den/org/${orgId}/devices/${deviceId}/restore`, {}),
   removeOrgDevice: (orgId: string, deviceId: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/devices/${deviceId}/remove`, {}),
+  pingOrgDevice: (orgId: string, deviceId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/devices/${deviceId}/ping`, {}),
   getOrgDevicePolicy: (orgId: string) =>
     getRequest(`/admin/openwork/den/org/${orgId}/devices/policy`),
   saveOrgDevicePolicy: (orgId: string, maxRemoteAccessMode: string) =>

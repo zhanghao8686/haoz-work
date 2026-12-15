@@ -21,6 +21,14 @@ public enum SerialNumberIdEnum implements BaseEnum {
 
     CONTRACT(2, "合同id"),
 
+    KB_NO(10, "知识库编号"),
+
+    KB_DOC_NO(11, "知识库文档编号"),
+
+    KB_METRIC_NO(12, "企业业务指标编号"),
+
+    BI_DS_NO(13, "业务数据源编号"),
+
     ;
 
     private final Integer serialNumberId;

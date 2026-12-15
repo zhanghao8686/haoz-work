@@ -1,0 +1,134 @@
+package com.haoz.openwork.den.module.bi.service;
+
+import com.haoz.openwork.common.exception.DenApiException;
+import net.sf.jsqlparser.expression.LongValue;
+import net.sf.jsqlparser.parser.CCJSqlParserUtil;
+import net.sf.jsqlparser.statement.Statement;
+import net.sf.jsqlparser.statement.Statements;
+import net.sf.jsqlparser.statement.select.Limit;
+import net.sf.jsqlparser.statement.select.PlainSelect;
+import net.sf.jsqlparser.statement.select.Select;
+import net.sf.jsqlparser.statement.select.SetOperationList;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * 基于 JSqlParser AST 的严格只读 SQL 安全护栏。
+ * <p>
+ * 强制校验规则：
+ * 1. 仅放行单条 SELECT 查询语句，阻断多语句（; 注入）、DDL/DML（INSERT/UPDATE/DELETE/DROP/ALTER/TRUNCATE/GRANT 等）；
+ * 2. 阻断 SELECT INTO、系统凭据表（pg_shadow/pg_authid/mysql.user 等）与危险函数（pg_sleep/pg_read_file/load_file 等）；
+ * 3. 自动校验并注入 LIMIT 200 上限，防止全表扫描拖垮业务库。
+ *
+ * @author haoz
+ * @date 2026-12-15
+ */
+@Component
+public class BiSqlGuardrail {
+
+    public static final int DEFAULT_MAX_ROWS = 200;
+
+    private static final List<Pattern> FORBIDDEN_PATTERNS = List.of(
+            Pattern.compile("\\b(pg_shadow|pg_authid|pg_user|pg_roles|mysql\\.user)\\b", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\b(pg_sleep|pg_read_file|pg_ls_dir|pg_terminate_backend|pg_cancel_backend|lo_import|lo_export|load_file|dblink)\\s*\\(", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("\\binto\\s+(outfile|dumpfile)\\b", Pattern.CASE_INSENSITIVE)
+    );
+
+    /**
+     * 校验 SQL 为合法单条只读 SELECT 并强制施加 LIMIT 上限，返回改写后的安全 SQL。
+     */
+    public String validateAndEnforceLimit(String rawSql, int maxRows) {
+        int limitCap = maxRows > 0 ? Math.min(maxRows, DEFAULT_MAX_ROWS) : DEFAULT_MAX_ROWS;
+        String cleaned = stripCodeFences(rawSql);
+        if (!StringUtils.hasText(cleaned)) {
+            throw DenApiException.badRequest("empty_sql", "SQL 语句不能为空");
+        }
+        // 去掉末尾单个分号，防止合法单语句被误判，但内部仍存在分号会被 parseStatements 拦住
+        cleaned = cleaned.replaceAll(";\\s*$", "").trim();
+
+        for (Pattern p : FORBIDDEN_PATTERNS) {
+            if (p.matcher(cleaned).find()) {
+                throw DenApiException.badRequest("sql_forbidden_target", "安全护栏已拦截：SQL 包含受限系统表或危险函数");
+            }
+        }
+
+        Statements stmts;
+        try {
+            stmts = CCJSqlParserUtil.parseStatements(cleaned);
+        } catch (Exception ex) {
+            throw DenApiException.badRequest("sql_syntax_error", "SQL 语法解析失败：" + ex.getMessage());
+        }
+
+        if (stmts == null || stmts.size() != 1) {
+            throw DenApiException.badRequest("sql_multi_statement_blocked", "安全护栏已拦截：仅允许执行单条只读 SELECT 语句");
+        }
+
+        Statement stmt = stmts.get(0);
+        if (!(stmt instanceof Select select)) {
+            throw DenApiException.badRequest("sql_write_blocked",
+                    "安全护栏已拦截非只读语句（检测到 " + stmt.getClass().getSimpleName() + "）");
+        }
+
+        if (select instanceof PlainSelect plainSelect) {
+            if (plainSelect.getIntoTables() != null && !plainSelect.getIntoTables().isEmpty()) {
+                throw DenApiException.badRequest("sql_select_into_blocked", "安全护栏已拦截 SELECT INTO 写入语句");
+            }
+            enforceLimit(plainSelect, limitCap);
+            return plainSelect.toString();
+        }
+
+        if (select instanceof SetOperationList setOp) {
+            Limit existing = setOp.getLimit();
+            if (existing == null || exceedsLimit(existing, limitCap)) {
+                Limit cap = new Limit();
+                cap.setRowCount(new LongValue(limitCap));
+                setOp.setLimit(cap);
+            }
+            return setOp.toString();
+        }
+
+        String rendered = select.toString();
+        if (!rendered.toLowerCase(Locale.ROOT).contains(" limit ")) {
+            rendered = rendered + " LIMIT " + limitCap;
+        }
+        return rendered;
+    }
+
+    private void enforceLimit(PlainSelect plainSelect, int limitCap) {
+        Limit existing = plainSelect.getLimit();
+        if (existing == null || exceedsLimit(existing, limitCap)) {
+            Limit cap = new Limit();
+            cap.setRowCount(new LongValue(limitCap));
+            if (existing != null && existing.getOffset() != null) {
+                cap.setOffset(existing.getOffset());
+            }
+            plainSelect.setLimit(cap);
+        }
+    }
+
+    private boolean exceedsLimit(Limit limit, int cap) {
+        if (limit.getRowCount() instanceof LongValue lv) {
+            return lv.getValue() > cap || lv.getValue() <= 0;
+        }
+        return true;
+    }
+
+    private String stripCodeFences(String sql) {
+        if (sql == null) {
+            return "";
+        }
+        String t = sql.trim();
+        if (t.startsWith("```")) {
+            t = t.replaceFirst("^```[a-zA-Z]*\\s*", "");
+            int end = t.lastIndexOf("```");
+            if (end >= 0) {
+                t = t.substring(0, end);
+            }
+        }
+        return t.trim();
+    }
+}

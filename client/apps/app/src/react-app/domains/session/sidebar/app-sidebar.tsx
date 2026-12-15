@@ -15,6 +15,7 @@ import {
   Archive,
   ArchiveRestore,
   Blocks,
+  BookOpen,
   Folder,
   Clock3,
   ChevronRight,
@@ -685,8 +686,10 @@ export type AppSidebarProps = {
   onStartResize?: React.PointerEventHandler<HTMLButtonElement>;
   onOpenAccountSettings?: () => void;
   onOpenExtensions: () => void;
+  onOpenKnowledge?: () => void;
   mobileChatActions?: React.ReactNode;
   extensionsActive?: boolean;
+  knowledgeActive?: boolean;
   status: Omit<AccountStatusMenuProps, "onOpenAccountSettings">;
 };
 
@@ -913,6 +916,14 @@ export function AppSidebar(props: AppSidebarProps) {
               label={t("settings.tab_extensions")}
               onSelect={props.onOpenExtensions}
             />
+            {props.onOpenKnowledge ? (
+              <SidebarDestination
+                active={props.knowledgeActive === true}
+                icon={BookOpen}
+                label="知识库"
+                onSelect={props.onOpenKnowledge}
+              />
+            ) : null}
             {props.mobileChatActions}
           </SidebarMenu>
         </SidebarHeader>

@@ -286,6 +286,7 @@ export type SessionPageProps = {
   onSendFeedback: () => void;
   onOpenSettings: () => void;
   onOpenExtensions: () => void;
+  onOpenKnowledge?: () => void;
   sidebar: SessionPageSidebarProps;
   runtimeSessionStatusById: Record<string, string>;
   surface?: SessionPageSurfaceProps | null;
@@ -308,6 +309,7 @@ export type SessionPageProps = {
   mainContentTitle?: string;
   mainContentHeaderActionsRef?: React.Ref<HTMLDivElement>;
   extensionsActive?: boolean;
+  knowledgeActive?: boolean;
   onOpenProviderAuth?: () => void;
   onChatFirstTask?: (prompt: string, attachments?: ComposerAttachment[], handoff?: NewTaskComposerHandoff) => Promise<void>;
   chatFirstBusy?: boolean;
@@ -1828,6 +1830,7 @@ export function SessionPage(props: SessionPageProps) {
           onStartResize={startLeftSidebarResize}
           onOpenAccountSettings={props.onOpenSettings}
           onOpenExtensions={props.onOpenExtensions}
+          onOpenKnowledge={props.onOpenKnowledge}
           mobileChatActions={sidebarOnlyChrome ? (
             <MobileChatActions
               onFind={findButtonSessionId ? () => useSessionFindStore.getState().openFind({ sessionId: findButtonSessionId }) : undefined}
@@ -1838,6 +1841,7 @@ export function SessionPage(props: SessionPageProps) {
             />
           ) : undefined}
           extensionsActive={props.extensionsActive}
+          knowledgeActive={props.knowledgeActive}
           status={{
             clientConnected: props.clientConnected,
             openworkServerStatus: props.openworkServerStatus,

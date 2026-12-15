@@ -6,6 +6,7 @@ import { newSessionDraftSlot, newSessionDraftOwnerKey, openNewSessionDraft } fro
 import { getSessionDraft, clearSessionDraft } from "@/react-app/domains/session/sync/draft-store";
 import { acknowledgePendingSession, beginPendingConversation, bindPendingConversationWorkspace, createPendingConversation, ensurePendingConversationGroup, pendingConversationAutoSendPayload, pendingConversationForRoute, publishPendingSideChat, usePendingConversationStore, withPendingSessionPublication, type PendingConversation } from "@/react-app/domains/session/chat/pending-conversation-store";
 import { PendingConversationView } from "@/react-app/domains/session/chat/pending-conversation";
+import { KnowledgeBaseView } from "@/react-app/domains/knowledge/knowledge-base-view";
 import { assignNewSessionGroup } from "@/react-app/domains/session/sidebar/session-management-store";
 import {
   useCallback,
@@ -1661,6 +1662,10 @@ export function SessionRoute() {
   }, [navigate, selectedSessionId, sidebarActiveWorkspaceId]);
 
   const extensionsMainOpen = /^\/(?:workspace\/[^/]+\/)?extensions(?:\/|$)/.test(location.pathname);
+  const [knowledgeMainOpen, setKnowledgeMainOpen] = useState(false);
+  useEffect(() => {
+    setKnowledgeMainOpen(false);
+  }, [location.pathname, location.search]);
   const [libraryHeaderActionsTarget, setLibraryHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
   const [dashboardHeaderActionsTarget, setDashboardHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
   const [automationsHeaderActionsTarget, setAutomationsHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
@@ -4287,7 +4292,9 @@ export function SessionRoute() {
       }}
       notFoundMessage={activityRouteActive || standingChatSlot ? null : gatedRouteNotFoundMessage}
       mainContentTakeover={
-        activityRouteActive ? null : extensionsMainOpen ? (
+        knowledgeMainOpen ? (
+          <KnowledgeBaseView />
+        ) : activityRouteActive ? null : extensionsMainOpen ? (
           <SettingsSurface
             standaloneExtensions
             libraryHeaderActionsTarget={libraryHeaderActionsTarget}
@@ -4295,13 +4302,15 @@ export function SessionRoute() {
           />
         ) : standingChatSlot ? null : cloudWorkspaceMainContentTakeover
       }
-      mainContentTitle={extensionsMainOpen ? t("settings.tab_extensions") : cloudWorkspaceMainContentTakeover && !standingChatSlot ? "Cloud workspace" : undefined}
-      mainContentHeaderActionsRef={extensionsMainOpen ? setLibraryHeaderActionsTarget
+      mainContentTitle={knowledgeMainOpen ? "企业知识库" : extensionsMainOpen ? t("settings.tab_extensions") : cloudWorkspaceMainContentTakeover && !standingChatSlot ? "Cloud workspace" : undefined}
+      mainContentHeaderActionsRef={knowledgeMainOpen ? undefined : extensionsMainOpen ? setLibraryHeaderActionsTarget
         : cloudWorkspaceMainContentTakeover ? undefined
         : dashboardRouteActive ? setDashboardHeaderActionsTarget
         : automationsRouteActive ? setAutomationsHeaderActionsTarget
         : undefined}
-      extensionsActive={extensionsMainOpen}
+      extensionsActive={!knowledgeMainOpen && extensionsMainOpen}
+      knowledgeActive={knowledgeMainOpen}
+      onOpenKnowledge={() => setKnowledgeMainOpen(true)}
       onAccessibleTargetsChange={setPaletteAccessibleTargets}
     />
     </SessionExtensionsProvider>

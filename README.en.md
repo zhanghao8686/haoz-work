@@ -225,11 +225,14 @@ cd admin-web && pnpm run build:prod
 
 ## Roadmap
 
-- [x] **V1 · Enterprise Control Plane**: Multi-tenant orgs, Password/OTP/OIDC SSO, desktop policies, managed MCP (SSRF-safe discovery, shared/member OAuth), enterprise plugin marketplace, library sync, tool approvals, audit logs.
-- [x] **V1 · Multi-Protocol AI Gateway**: OpenAI Chat/Responses, Anthropic, Gemini streaming passthrough, one-click model discovery, fine-grained access rules, member OAuth upstream credentials, multi-upstream fallback, online master key rotation, quotas & reset approvals.
+- [x] **V1.0 · Enterprise Control Plane**: Multi-tenant orgs, Password/OTP/OIDC SSO, desktop policies, managed MCP (SSRF-safe discovery, shared/member OAuth), enterprise plugin marketplace, library sync, tool approvals, audit logs.
+- [x] **V1.0 · Multi-Protocol AI Gateway**: OpenAI Chat/Responses, Anthropic, Gemini streaming passthrough, one-click model discovery, fine-grained access rules, member OAuth upstream credentials, multi-upstream fallback, online master key rotation, quotas & reset approvals.
 - [x] **V1.5 · Console Redesign & DeepSeek-Style Usage Governance**: De-templated UI, 4 switchable enterprise themes, 2.5D holographic login, dual-side usage analytics with ECharts trends, CNY/USD toggle, and CSV export.
 - [x] **V1.6 · Endpoint Device Management & WebSocket Reverse Relay**: Auto-registration & 10-minute online window, org remote-access ceiling, Spring WebSocket `/v1/relay/ws` + Redis Pub/Sub cross-node routing, SSE dispatch, admin Ping probe, and instant force-disconnect closed loop.
-- [ ] **V2 · Enterprise Chatbots & Cloud Sandboxes (Planned)**: Feishu / WeCom / DingTalk Workbots over the WebSocket relay, cloud container sandboxes, and scheduled automations.
+- [ ] **V2.0 · AI Gateway Guardrails & Cost Optimization (Planned)**: Streaming bidirectional DLP masking (PII / secrets protection), prompt-injection & custom enterprise keyword filtering, Redis semantic caching, and end-to-end Tracing.
+- [ ] **V2.1 · Permission-Aware Enterprise Knowledge Base & Long-Term Memory (Planned)**: PostgreSQL 17 + `pgvector` hybrid retrieval (Vector + BM25 RRF) with tenant/role pre-filtering, source citations, built-in MCP exposure, and cross-device personal long-term memory.
+- [ ] **V2.2 · Governed Text-to-SQL & Digital Workers (Planned)**: Read-only MySQL/PG analytics with SQL AST guardrails (schema-driven + auto `LIMIT`), enterprise expert/digital worker marketplace, Human-in-the-Loop approval resume, and Feishu/WeCom bots over the WebSocket relay.
+- [ ] **V3.0 · Cloud Sandboxes & Model Eval Center (Long-Term)**: Cloud container sandboxes, 24/7 scheduled automations, and automated multi-model evaluation (Eval).
 
 ---
 

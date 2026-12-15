@@ -1,0 +1,300 @@
+package com.haoz.openwork.den.module.kb.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.haoz.openwork.den.module.kb.dao.KbBaseDao;
+import com.haoz.openwork.den.module.kb.domain.entity.KbBaseEntity;
+import com.haoz.openwork.den.module.kb.store.KbVectorStore;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 权限预过滤混合检索服务（pgvector 语义检索 + pg_trgm 中文关键词检索 + RRF 融合 + 可选外部 Rerank）。
+ *
+ * @author haoz
+ * @date 2026-12-15
+ */
+@Service
+@RequiredArgsConstructor
+public class KbRetrievalService {
+
+    private static final double RRF_K = 60.0;
+    private static final Pattern TERM_PATTERN = Pattern.compile("[A-Za-z0-9_.-]{2,}|[\\u4e00-\\u9fa5]{2,}");
+
+    private final KbBaseService kbBaseService;
+    private final KbBaseDao kbBaseDao;
+    private final KbEmbeddingClient embeddingClient;
+    private final KbVectorStore vectorStore;
+
+    /**
+     * 成员侧检索：严格按组织 + 角色 + 成员 ID 预过滤有权限的知识库后执行混合召回。
+     */
+    public Map<String, Object> searchForMember(
+            String organizationId,
+            String userId,
+            String memberRole,
+            String query,
+            List<Long> requestedKbIds,
+            int topK,
+            boolean mcpOnly) {
+        List<Long> authorizedIds = kbBaseService.resolveAuthorizedKbIds(
+                organizationId, userId, memberRole, requestedKbIds, mcpOnly);
+        return executeRetrieval(organizationId, authorizedIds, query, topK, "hybrid");
+    }
+
+    /**
+     * 管理员后台召回命中测试：支持指定检索模式（hybrid / vector / keyword）并展示各路打分明细。
+     */
+    public Map<String, Object> hitTestForAdmin(
+            String organizationId,
+            List<Long> kbIds,
+            String query,
+            int topK,
+            String mode) {
+        List<Long> targetIds;
+        if (kbIds != null && !kbIds.isEmpty()) {
+            targetIds = kbIds.stream()
+                    .filter(id -> {
+                        KbBaseEntity kb = kbBaseDao.selectById(id);
+                        return kb != null && !Boolean.TRUE.equals(kb.getDeletedFlag())
+                                && organizationId.equals(kb.getOrganizationId());
+                    })
+                    .toList();
+        } else {
+            targetIds = kbBaseDao.selectList(new LambdaQueryWrapper<KbBaseEntity>()
+                            .eq(KbBaseEntity::getOrganizationId, organizationId)
+                            .apply("deleted_flag = FALSE")
+                            .eq(KbBaseEntity::getStatus, "active"))
+                    .stream()
+                    .map(KbBaseEntity::getId)
+                    .toList();
+        }
+        String safeMode = StringUtils.hasText(mode) ? mode.trim().toLowerCase() : "hybrid";
+        return executeRetrieval(organizationId, targetIds, query, topK, safeMode);
+    }
+
+    private Map<String, Object> executeRetrieval(
+            String organizationId, List<Long> authorizedKbIds, String query, int topK, String mode) {
+        int safeTopK = Math.max(1, Math.min(20, topK <= 0 ? 5 : topK));
+        String cleanedQuery = query == null ? "" : query.trim();
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("query", cleanedQuery);
+        response.put("topK", safeTopK);
+
+        if (authorizedKbIds.isEmpty() || cleanedQuery.isEmpty()) {
+            response.put("retrievalMode", "empty");
+            response.put("hits", List.of());
+            return response;
+        }
+
+        int recallLimit = Math.max(safeTopK * 4, 20);
+        List<KbBaseEntity> targetKbs = kbBaseDao.selectList(
+                new LambdaQueryWrapper<KbBaseEntity>().in(KbBaseEntity::getId, authorizedKbIds));
+
+        // 1. 向量检索路（按不同 embeddingProvider + model 分组查询，天然支持不同维度知识库共存）
+        List<Map<String, Object>> vectorRows = new ArrayList<>();
+        boolean usedVector = false;
+        if (!"keyword".equals(mode)) {
+            Map<String, List<KbBaseEntity>> modelGroups = new LinkedHashMap<>();
+            for (KbBaseEntity kb : targetKbs) {
+                if (StringUtils.hasText(kb.getEmbeddingProviderId()) && StringUtils.hasText(kb.getEmbeddingModel())) {
+                    String key = kb.getEmbeddingProviderId() + "::" + kb.getEmbeddingModel();
+                    modelGroups.computeIfAbsent(key, k -> new ArrayList<>()).add(kb);
+                }
+            }
+            for (List<KbBaseEntity> group : modelGroups.values()) {
+                KbBaseEntity sample = group.get(0);
+                Optional<float[]> qVec = embeddingClient.embed(
+                        organizationId, sample.getEmbeddingProviderId(), sample.getEmbeddingModel(), cleanedQuery);
+                if (qVec.isPresent()) {
+                    usedVector = true;
+                    List<Long> groupKbIds = group.stream().map(KbBaseEntity::getId).toList();
+                    vectorRows.addAll(vectorStore.searchByVector(organizationId, groupKbIds, qVec.get(), recallLimit));
+                }
+            }
+            vectorRows.sort(Comparator.comparingDouble((Map<String, Object> m) -> toDouble(m.get("vectorScore"))).reversed());
+        }
+
+        // 2. 中文关键词检索路（pg_trgm + 多词项匹配，无向量时独立兜底）
+        List<Map<String, Object>> keywordRows = List.of();
+        if (!"vector".equals(mode) || !usedVector) {
+            List<String> terms = extractTerms(cleanedQuery);
+            keywordRows = vectorStore.searchByKeyword(organizationId, authorizedKbIds, cleanedQuery, terms, recallLimit);
+        }
+
+        // 3. RRF 倒数排名融合
+        Map<Long, CandidateHit> merged = new LinkedHashMap<>();
+        for (int i = 0; i < vectorRows.size(); i++) {
+            Map<String, Object> row = vectorRows.get(i);
+            Long id = toLong(row.get("id"));
+            CandidateHit hit = merged.computeIfAbsent(id, k -> CandidateHit.fromRow(row));
+            hit.vectorScore = toDouble(row.get("vectorScore"));
+            hit.vectorRank = i + 1;
+            hit.rrfScore += 1.0 / (RRF_K + hit.vectorRank);
+        }
+        for (int i = 0; i < keywordRows.size(); i++) {
+            Map<String, Object> row = keywordRows.get(i);
+            Long id = toLong(row.get("id"));
+            CandidateHit hit = merged.computeIfAbsent(id, k -> CandidateHit.fromRow(row));
+            hit.keywordScore = toDouble(row.get("keywordScore"));
+            hit.keywordRank = i + 1;
+            hit.rrfScore += 1.0 / (RRF_K + hit.keywordRank);
+        }
+
+        List<CandidateHit> ranked = new ArrayList<>(merged.values());
+        ranked.sort(Comparator.comparingDouble((CandidateHit h) -> h.rrfScore).reversed()
+                .thenComparingDouble((CandidateHit h) -> h.vectorScore + h.keywordScore).reversed());
+
+        List<CandidateHit> topCandidates = ranked.size() > recallLimit ? ranked.subList(0, recallLimit) : ranked;
+
+        // 4. 可选外部 Rerank 精排
+        KbBaseEntity rerankKb = targetKbs.stream()
+                .filter(k -> StringUtils.hasText(k.getRerankProviderId()) && StringUtils.hasText(k.getRerankModel()))
+                .findFirst()
+                .orElse(null);
+        boolean usedRerank = false;
+        if (rerankKb != null && !topCandidates.isEmpty()) {
+            List<String> docTexts = topCandidates.stream()
+                    .map(h -> "qa".equals(h.chunkType) && StringUtils.hasText(h.question)
+                            ? h.question + "\n" + h.content
+                            : h.content)
+                    .toList();
+            Optional<Map<Integer, Double>> rerankScores = embeddingClient.rerank(
+                    organizationId, rerankKb.getRerankProviderId(), rerankKb.getRerankModel(), cleanedQuery, docTexts);
+            if (rerankScores.isPresent()) {
+                usedRerank = true;
+                for (Map.Entry<Integer, Double> entry : rerankScores.get().entrySet()) {
+                    int idx = entry.getKey();
+                    if (idx >= 0 && idx < topCandidates.size()) {
+                        topCandidates.get(idx).rerankScore = entry.getValue();
+                    }
+                }
+                topCandidates.sort(Comparator.comparingDouble((CandidateHit h) -> h.rerankScore != null ? h.rerankScore : 0.0).reversed());
+            }
+        }
+
+        List<Map<String, Object>> hits = new ArrayList<>();
+        int limit = Math.min(safeTopK, topCandidates.size());
+        for (int i = 0; i < limit; i++) {
+            hits.add(topCandidates.get(i).toMap(i + 1));
+        }
+
+        String actualMode = usedVector
+                ? (usedRerank ? "hybrid_rerank" : "hybrid")
+                : "keyword_only";
+        response.put("retrievalMode", actualMode);
+        response.put("hits", hits);
+        return response;
+    }
+
+    /**
+     * 提取中文词段与 2-gram、英文/数字词项（最多 8 个），兼顾无中文分词插件场景下的高召回。
+     */
+    private List<String> extractTerms(String query) {
+        Set<String> terms = new LinkedHashSet<>();
+        Matcher matcher = TERM_PATTERN.matcher(query);
+        while (matcher.find() && terms.size() < 8) {
+            String token = matcher.group();
+            if (token.matches("[\\u4e00-\\u9fa5]+") && token.length() > 4) {
+                for (int i = 0; i <= token.length() - 2 && terms.size() < 8; i += 2) {
+                    terms.add(token.substring(i, Math.min(token.length(), i + 2)));
+                }
+            } else {
+                terms.add(token);
+            }
+        }
+        return new ArrayList<>(terms);
+    }
+
+    private static Long toLong(Object v) {
+        if (v instanceof Number n) {
+            return n.longValue();
+        }
+        return v == null ? 0L : Long.parseLong(String.valueOf(v));
+    }
+
+    private static double toDouble(Object v) {
+        if (v instanceof Number n) {
+            return n.doubleValue();
+        }
+        return 0.0;
+    }
+
+    private static String toStr(Object v) {
+        return v == null ? null : String.valueOf(v);
+    }
+
+    private static class CandidateHit {
+        Long id;
+        Long kbId;
+        String kbName;
+        Long documentId;
+        String fileName;
+        Integer chunkIndex;
+        String chunkType;
+        String sectionTitle;
+        Integer pageNumber;
+        String question;
+        String content;
+        double vectorScore;
+        double keywordScore;
+        int vectorRank;
+        int keywordRank;
+        double rrfScore;
+        Double rerankScore;
+
+        static CandidateHit fromRow(Map<String, Object> row) {
+            CandidateHit h = new CandidateHit();
+            h.id = toLong(row.get("id"));
+            h.kbId = toLong(row.get("kbId"));
+            h.kbName = toStr(row.get("kbName"));
+            h.documentId = toLong(row.get("documentId"));
+            h.fileName = toStr(row.get("fileName"));
+            h.chunkIndex = row.get("chunkIndex") instanceof Number n ? n.intValue() : 0;
+            h.chunkType = toStr(row.get("chunkType"));
+            h.sectionTitle = toStr(row.get("sectionTitle"));
+            h.pageNumber = row.get("pageNumber") instanceof Number n ? n.intValue() : null;
+            h.question = toStr(row.get("question"));
+            h.content = toStr(row.get("content"));
+            return h;
+        }
+
+        Map<String, Object> toMap(int rank) {
+            double finalScore = rerankScore != null ? rerankScore : rrfScore;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("rank", rank);
+            m.put("chunkId", String.valueOf(id));
+            m.put("kbId", String.valueOf(kbId));
+            m.put("kbName", kbName);
+            m.put("documentId", String.valueOf(documentId));
+            m.put("fileName", fileName);
+            m.put("chunkIndex", chunkIndex);
+            m.put("chunkType", chunkType);
+            m.put("sectionTitle", sectionTitle);
+            m.put("pageNumber", pageNumber);
+            m.put("question", question);
+            m.put("content", content);
+            m.put("vectorScore", round4(vectorScore));
+            m.put("keywordScore", round4(keywordScore));
+            m.put("rrfScore", round4(rrfScore));
+            m.put("rerankScore", rerankScore != null ? round4(rerankScore) : null);
+            m.put("finalScore", round4(finalScore));
+            return m;
+        }
+
+        private double round4(double v) {
+            return Math.round(v * 10000.0) / 10000.0;
+        }
+    }
+}

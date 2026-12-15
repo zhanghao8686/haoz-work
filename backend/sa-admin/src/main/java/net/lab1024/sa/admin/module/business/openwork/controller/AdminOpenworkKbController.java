@@ -1,0 +1,243 @@
+package net.lab1024.sa.admin.module.business.openwork.controller;
+
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.haoz.openwork.den.module.kb.service.KbBaseService;
+import com.haoz.openwork.den.module.kb.service.KbIngestionService;
+import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import net.lab1024.sa.base.common.domain.ResponseDTO;
+import net.lab1024.sa.base.common.util.SmartRequestUtil;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 企业运营后台：权限感知企业知识库、文档导入预览、分块微调与召回测试接口。
+ *
+ * @author haoz
+ * @date 2026-12-15
+ */
+@Tag(name = "OpenWork 运营后台-企业知识库")
+@RestController
+@RequestMapping("/admin/openwork/den/org/{orgId}/kbs")
+@RequiredArgsConstructor
+public class AdminOpenworkKbController {
+
+    private final KbBaseService kbBaseService;
+    private final KbIngestionService ingestionService;
+    private final KbRetrievalService retrievalService;
+
+    @Operation(summary = "查询组织知识库列表")
+    @GetMapping
+    @SaCheckPermission("openwork:kb:query")
+    public ResponseDTO<List<Map<String, Object>>> listKbs(
+            @PathVariable("orgId") String orgId,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "visibility", required = false) String visibility) {
+        return ResponseDTO.ok(kbBaseService.listKbsForAdmin(orgId, keyword, visibility));
+    }
+
+    @Operation(summary = "新建知识库")
+    @PostMapping
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> createKb(
+            @PathVariable("orgId") String orgId,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(kbBaseService.createKb(orgId, body, currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "更新知识库配置与权限")
+    @PutMapping("/{kbId}")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> updateKb(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(kbBaseService.updateKb(orgId, kbId, body, currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "更新知识库配置与权限（POST 兼容）")
+    @PostMapping("/{kbId}/update")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> updateKbPost(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(kbBaseService.updateKb(orgId, kbId, body, currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "删除知识库")
+    @DeleteMapping("/{kbId}")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<String> deleteKb(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId) {
+        kbBaseService.deleteKb(orgId, kbId, currentActorId(), currentActorName());
+        return ResponseDTO.ok();
+    }
+
+    @Operation(summary = "删除知识库（POST 兼容）")
+    @PostMapping("/{kbId}/delete")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<String> deleteKbPost(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId) {
+        kbBaseService.deleteKb(orgId, kbId, currentActorId(), currentActorName());
+        return ResponseDTO.ok();
+    }
+
+    @Operation(summary = "查询知识库文档列表")
+    @GetMapping("/{kbId}/documents")
+    @SaCheckPermission("openwork:kb:query")
+    public ResponseDTO<List<Map<String, Object>>> listDocuments(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @RequestParam(value = "keyword", required = false) String keyword,
+            @RequestParam(value = "status", required = false) String status) {
+        return ResponseDTO.ok(ingestionService.listDocuments(orgId, kbId, keyword, status));
+    }
+
+    @Operation(summary = "纯内存文档分块预览（不落库、不消耗向量额度）")
+    @PostMapping(value = "/{kbId}/documents/preview-chunks", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> previewChunks(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "chunkSize", required = false) Integer chunkSize,
+            @RequestParam(value = "chunkOverlap", required = false) Integer chunkOverlap,
+            @RequestParam(value = "separator", required = false) String separator) throws IOException {
+        return ResponseDTO.ok(kbBaseService.previewChunks(
+                orgId, kbId, file.getOriginalFilename(), file.getBytes(), chunkSize, chunkOverlap, separator));
+    }
+
+    @Operation(summary = "上传并解析入库文档（支持 direct / qa 模式与覆盖上传）")
+    @PostMapping(value = "/{kbId}/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> uploadDocument(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "processMode", defaultValue = "direct") String processMode,
+            @RequestParam(value = "chunkSize", required = false) Integer chunkSize,
+            @RequestParam(value = "chunkOverlap", required = false) Integer chunkOverlap,
+            @RequestParam(value = "separator", required = false) String separator,
+            @RequestParam(value = "overwrite", defaultValue = "false") boolean overwrite) throws IOException {
+        return ResponseDTO.ok(ingestionService.uploadAndProcessDocument(
+                orgId, kbId, file.getOriginalFilename(), file.getBytes(),
+                processMode, chunkSize, chunkOverlap, separator, overwrite,
+                currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "异常文档一键重试")
+    @PostMapping("/{kbId}/documents/{docId}/retry")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> retryDocument(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @PathVariable("docId") Long docId) {
+        return ResponseDTO.ok(ingestionService.retryDocument(orgId, kbId, docId, currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "删除文档")
+    @PostMapping("/{kbId}/documents/{docId}/delete")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<String> deleteDocument(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @PathVariable("docId") Long docId) {
+        ingestionService.deleteDocument(orgId, kbId, docId, currentActorId(), currentActorName());
+        return ResponseDTO.ok();
+    }
+
+    @Operation(summary = "查看文档分块列表")
+    @GetMapping("/{kbId}/documents/{docId}/chunks")
+    @SaCheckPermission("openwork:kb:query")
+    public ResponseDTO<List<Map<String, Object>>> listChunks(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @PathVariable("docId") Long docId) {
+        return ResponseDTO.ok(ingestionService.listDocumentChunks(orgId, kbId, docId));
+    }
+
+    @Operation(summary = "手工补录单条分块或 QA")
+    @PostMapping("/{kbId}/documents/{docId}/chunks")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> addManualChunk(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @PathVariable("docId") Long docId,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(ingestionService.addManualChunk(orgId, kbId, docId, body, currentActorId()));
+    }
+
+    @Operation(summary = "编辑单条分块或切换启停")
+    @PostMapping("/{kbId}/chunks/{chunkId}/update")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> updateChunk(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @PathVariable("chunkId") Long chunkId,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(ingestionService.updateChunk(orgId, kbId, chunkId, body, currentActorId()));
+    }
+
+    @Operation(summary = "删除单条分块")
+    @PostMapping("/{kbId}/chunks/{chunkId}/delete")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<String> deleteChunk(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @PathVariable("chunkId") Long chunkId) {
+        ingestionService.deleteChunk(orgId, kbId, chunkId);
+        return ResponseDTO.ok();
+    }
+
+    @Operation(summary = "一键重建知识库向量")
+    @PostMapping("/{kbId}/reindex")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> reindexKb(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId) {
+        return ResponseDTO.ok(ingestionService.reindexKb(orgId, kbId, currentActorId()));
+    }
+
+    @Operation(summary = "后台召回命中测试")
+    @PostMapping("/hit-test")
+    @SaCheckPermission("openwork:kb:query")
+    public ResponseDTO<Map<String, Object>> hitTest(
+            @PathVariable("orgId") String orgId,
+            @RequestBody Map<String, Object> body) {
+        String query = body.get("query") == null ? "" : String.valueOf(body.get("query"));
+        int topK = body.get("topK") instanceof Number n ? n.intValue() : 5;
+        String mode = body.get("mode") == null ? "hybrid" : String.valueOf(body.get("mode"));
+        List<Long> kbIds = body.get("kbIds") instanceof List<?> rawList
+                ? rawList.stream().map(v -> Long.parseLong(String.valueOf(v))).toList()
+                : List.of();
+        return ResponseDTO.ok(retrievalService.hitTestForAdmin(orgId, kbIds, query, topK, mode));
+    }
+
+    private String currentActorId() {
+        Long id = SmartRequestUtil.getRequestUserId();
+        return id != null ? "admin:" + id : "admin";
+    }
+
+    private String currentActorName() {
+        var user = SmartRequestUtil.getRequestUser();
+        return user != null && user.getUserName() != null ? user.getUserName() : "系统管理员";
+    }
+}

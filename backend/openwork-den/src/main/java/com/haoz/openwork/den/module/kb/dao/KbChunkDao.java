@@ -24,7 +24,7 @@ public interface KbChunkDao extends BaseMapper<KbChunkEntity> {
      */
     @Update("""
             UPDATE knowledge.kb_chunk
-            SET embedding = CAST(#{embeddingLiteral} AS vector),
+            SET embedding = CAST(#{embeddingLiteral} AS public.vector),
                 embedding_dim = #{embeddingDim},
                 update_time = CURRENT_TIMESTAMP
             WHERE id = #{chunkId}
@@ -62,7 +62,7 @@ public interface KbChunkDao extends BaseMapper<KbChunkEntity> {
                    c.content,
                    d.file_name AS "fileName",
                    k.name AS "kbName",
-                   GREATEST(0.0, 1.0 - (c.embedding &lt;=&gt; CAST(#{queryVectorLiteral} AS vector))) AS "vectorScore"
+                   GREATEST(0.0, 1.0 - (c.embedding OPERATOR(public.&lt;=&gt;) CAST(#{queryVectorLiteral} AS public.vector))) AS "vectorScore"
             FROM knowledge.kb_chunk c
             INNER JOIN knowledge.kb_document d ON d.id = c.document_id AND d.deleted_flag = FALSE
             INNER JOIN knowledge.kb_base k ON k.id = c.kb_id AND k.deleted_flag = FALSE
@@ -74,7 +74,7 @@ public interface KbChunkDao extends BaseMapper<KbChunkEntity> {
               <foreach collection="kbIds" item="kid" open="(" separator="," close=")">
                   #{kid}
               </foreach>
-            ORDER BY c.embedding &lt;=&gt; CAST(#{queryVectorLiteral} AS vector) ASC
+            ORDER BY c.embedding OPERATOR(public.&lt;=&gt;) CAST(#{queryVectorLiteral} AS public.vector) ASC
             LIMIT #{limit}
             </script>
             """)
@@ -102,8 +102,8 @@ public interface KbChunkDao extends BaseMapper<KbChunkEntity> {
                    d.file_name AS "fileName",
                    k.name AS "kbName",
                    (
-                       COALESCE(word_similarity(#{query}, c.search_text), 0.0) * 0.65
-                       + COALESCE(similarity(#{query}, c.search_text), 0.0) * 0.35
+                       COALESCE(public.word_similarity(CAST(#{query} AS text), c.search_text), 0.0) * 0.65
+                       + COALESCE(public.similarity(CAST(#{query} AS text), c.search_text), 0.0) * 0.35
                        <if test="terms != null and terms.size() > 0">
                        + (
                            <foreach collection="terms" item="term" separator=" + ">
@@ -122,7 +122,7 @@ public interface KbChunkDao extends BaseMapper<KbChunkEntity> {
                   #{kid}
               </foreach>
               AND (
-                  word_similarity(#{query}, c.search_text) &gt; 0.08
+                  public.word_similarity(CAST(#{query} AS text), c.search_text) &gt; 0.08
                   OR c.search_text ILIKE CONCAT('%', #{query}, '%')
                   <if test="terms != null and terms.size() > 0">
                       <foreach collection="terms" item="term">

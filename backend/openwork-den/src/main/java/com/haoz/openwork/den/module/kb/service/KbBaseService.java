@@ -83,7 +83,7 @@ public class KbBaseService {
     public List<Map<String, Object>> listKbsForAdmin(String organizationId, String keyword, String visibility) {
         LambdaQueryWrapper<KbBaseEntity> wrapper = new LambdaQueryWrapper<KbBaseEntity>()
                 .eq(KbBaseEntity::getOrganizationId, organizationId)
-                .eq(KbBaseEntity::getDeletedFlag, false)
+                .apply("deleted_flag = FALSE")
                 .orderByDesc(KbBaseEntity::getUpdateTime);
         if (StringUtils.hasText(visibility) && !"all".equalsIgnoreCase(visibility)) {
             wrapper.eq(KbBaseEntity::getVisibility, visibility.trim());
@@ -104,7 +104,7 @@ public class KbBaseService {
             for (KbDocumentEntity doc : kbDocumentDao.selectList(
                     new LambdaQueryWrapper<KbDocumentEntity>()
                             .in(KbDocumentEntity::getKbId, kbIds)
-                            .eq(KbDocumentEntity::getDeletedFlag, false))) {
+                            .apply("deleted_flag = FALSE"))) {
                 docCountMap.merge(doc.getKbId(), 1, Integer::sum);
                 chunkCountMap.merge(doc.getKbId(), doc.getChunkCount() != null ? doc.getChunkCount() : 0, Integer::sum);
             }
@@ -236,7 +236,7 @@ public class KbBaseService {
 
         Long docCount = kbDocumentDao.selectCount(new LambdaQueryWrapper<KbDocumentEntity>()
                 .eq(KbDocumentEntity::getKbId, kbId)
-                .eq(KbDocumentEntity::getDeletedFlag, false));
+                .apply("deleted_flag = FALSE"));
         Long chunkCount = kbChunkDao.selectCount(new LambdaQueryWrapper<KbChunkEntity>()
                 .eq(KbChunkEntity::getKbId, kbId));
         return toAdminKbVo(kb, rules, docCount.intValue(), chunkCount.intValue());
@@ -251,14 +251,14 @@ public class KbBaseService {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         kbBaseDao.update(null, new LambdaUpdateWrapper<KbBaseEntity>()
                 .eq(KbBaseEntity::getId, kbId)
-                .set(KbBaseEntity::getDeletedFlag, true)
+                .setSql("deleted_flag = TRUE")
                 .set(KbBaseEntity::getStatus, "archived")
                 .set(KbBaseEntity::getUpdateUserId, actorId)
                 .set(KbBaseEntity::getUpdateUserName, actorName)
                 .set(KbBaseEntity::getUpdateTime, now));
         kbDocumentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
                 .eq(KbDocumentEntity::getKbId, kbId)
-                .set(KbDocumentEntity::getDeletedFlag, true)
+                .setSql("deleted_flag = TRUE")
                 .set(KbDocumentEntity::getUpdateTime, now));
         kbChunkDao.delete(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getKbId, kbId));
         kbAccessDao.delete(new LambdaQueryWrapper<KbAccessEntity>().eq(KbAccessEntity::getKbId, kbId));
@@ -304,10 +304,10 @@ public class KbBaseService {
             String organizationId, String userId, String memberRole, List<Long> requestedKbIds, boolean mcpOnly) {
         LambdaQueryWrapper<KbBaseEntity> kbQuery = new LambdaQueryWrapper<KbBaseEntity>()
                 .eq(KbBaseEntity::getOrganizationId, organizationId)
-                .eq(KbBaseEntity::getDeletedFlag, false)
+                .apply("deleted_flag = FALSE")
                 .eq(KbBaseEntity::getStatus, "active");
         if (mcpOnly) {
-            kbQuery.eq(KbBaseEntity::getMcpEnabled, true);
+            kbQuery.apply("mcp_enabled = TRUE");
         }
         List<KbBaseEntity> activeKbs = kbBaseDao.selectList(kbQuery);
         if (activeKbs.isEmpty()) {
@@ -364,7 +364,7 @@ public class KbBaseService {
         Map<Long, Integer> docCounts = new HashMap<>();
         for (KbDocumentEntity doc : kbDocumentDao.selectList(new LambdaQueryWrapper<KbDocumentEntity>()
                 .in(KbDocumentEntity::getKbId, allowedIds)
-                .eq(KbDocumentEntity::getDeletedFlag, false)
+                .apply("deleted_flag = FALSE")
                 .eq(KbDocumentEntity::getStatus, "ready"))) {
             docCounts.merge(doc.getKbId(), 1, Integer::sum);
         }

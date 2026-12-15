@@ -1,13 +1,24 @@
 /** @jsxImportSource react */
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { RemoteSessionAccessMode } from "@openwork/types/automations";
+import { readDenSettings } from "@/app/lib/den";
 import type { RemoteSessionAccessState } from "@/app/lib/desktop";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal";
+import { useAutomationsDenContext } from "../automations/use-automations";
 import { LayoutSection, LayoutSectionHeader, LayoutSectionTitle } from "../settings/settings-layout";
+import { useThisDeviceId } from "./this-device-store";
+import { remoteDevicesQueryKey, useRemoteDevicesQuery } from "./use-remote-devices";
+
+export const RELAY_SYNC_EVENT = "openwork:relay-sync";
+
+function dispatchRelaySync(deviceId: string, effective: string) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(RELAY_SYNC_EVENT, { detail: { deviceId, effective } }));
+}
 
 export const sessionAccessQueryKey = ["desktop", "remote-session-access"] as const;
 const SESSION_ACCESS_REFRESH_MS = 5_000;
@@ -49,16 +60,70 @@ function describeChoices(state: RemoteSessionAccessState) {
 }
 
 export function SessionAccessSection() {
-  const bridge = typeof window === "undefined" ? undefined : window.__OPENWORK_ELECTRON__?.remoteSessionAccess;
-  if (!bridge?.get || !bridge.set) return null;
-  return <SessionAccessChoices read={bridge.get} write={bridge.set} />;
+  const context = useAutomationsDenContext();
+  const queryClient = useQueryClient();
+  const orgId = context.organizationId;
+  const storedDeviceId = useThisDeviceId(orgId);
+  const devicesQuery = useRemoteDevicesQuery(context);
+  const fallbackDesktop = devicesQuery.data?.find((d) => d.kind === "desktop" && d.access === "mine" && !d.disconnectedAt);
+  const deviceId = storedDeviceId ?? fallbackDesktop?.id ?? null;
+
+  if (!context.ready || !orgId || !deviceId) {
+    const bridge = typeof window === "undefined" ? undefined : window.__OPENWORK_ELECTRON__?.remoteSessionAccess;
+    if (!bridge?.get || !bridge.set) return null;
+    return <SessionAccessChoices deviceId={null} read={bridge.get} write={bridge.set} />;
+  }
+
+  const readFromBackend = async (): Promise<RemoteSessionAccessState> => {
+    const settings = readDenSettings();
+    const base = (settings.apiBaseUrl ?? settings.baseUrl).replace(/\/+$/, "");
+    const res = await fetch(`${base}/v1/computers/${encodeURIComponent(deviceId)}/access`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${settings.authToken ?? ""}`,
+        "x-openwork-org-id": orgId,
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as RemoteSessionAccessState;
+    dispatchRelaySync(deviceId, data.effective);
+    return data;
+  };
+
+  const writeToBackend = async (mode: RemoteSessionAccessMode): Promise<RemoteSessionAccessState> => {
+    const settings = readDenSettings();
+    const base = (settings.apiBaseUrl ?? settings.baseUrl).replace(/\/+$/, "");
+    const res = await fetch(`${base}/v1/computers/${encodeURIComponent(deviceId)}/access`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${settings.authToken ?? ""}`,
+        "x-openwork-org-id": orgId,
+      },
+      body: JSON.stringify({ mode }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = (await res.json()) as { accessState?: RemoteSessionAccessState };
+    const nextState = payload.accessState ?? (await readFromBackend());
+    dispatchRelaySync(deviceId, nextState.effective);
+    void queryClient.invalidateQueries({ queryKey: remoteDevicesQueryKey(orgId) });
+    return nextState;
+  };
+
+  return <SessionAccessChoices deviceId={deviceId} read={readFromBackend} write={writeToBackend} />;
 }
 
-function SessionAccessChoices({ read, write }: {
+function SessionAccessChoices({ deviceId, read, write }: {
+  deviceId: string | null;
   read: () => Promise<RemoteSessionAccessState>;
   write: (mode: RemoteSessionAccessMode) => Promise<RemoteSessionAccessState>;
 }) {
-  const query = useQuery({ queryKey: sessionAccessQueryKey, queryFn: () => read(), refetchInterval: SESSION_ACCESS_REFRESH_MS, retry: false });
+  const query = useQuery({
+    queryKey: [...sessionAccessQueryKey, deviceId ?? "local"],
+    queryFn: () => read(),
+    refetchInterval: SESSION_ACCESS_REFRESH_MS,
+    retry: false,
+  });
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);

@@ -190,6 +190,21 @@
             <a-descriptions-item label="生效远程权限">
               {{ formatMode(detailDevice.effectiveRemoteAccessMode) }}
             </a-descriptions-item>
+            <a-descriptions-item label="中继通道状态">
+              <a-space :size="8" align="center">
+                <a-tag :color="detailDevice.relayConnected ? 'success' : 'default'">
+                  {{ detailDevice.relayConnected ? '已建立 WebSocket 长连接' : '未建连' }}
+                </a-tag>
+                <a-button
+                  size="small"
+                  :loading="pinging"
+                  :disabled="detailDevice.status === 'disconnected'"
+                  @click="runPingProbe"
+                >
+                  连通性探测 (Ping)
+                </a-button>
+              </a-space>
+            </a-descriptions-item>
             <a-descriptions-item label="最近心跳时间">
               {{ formatTime(detailDevice.lastSeenAt) }}
             </a-descriptions-item>
@@ -197,6 +212,15 @@
               {{ detailDevice.statusDetail }}
             </a-descriptions-item>
           </a-descriptions>
+
+          <a-alert
+            v-if="pingResult"
+            style="margin-top: 12px"
+            :type="pingResult.reachable ? 'success' : 'warning'"
+            show-icon
+            :message="pingResult.message"
+            :description="pingResult.detail || undefined"
+          />
 
           <div class="events-title">最近活动记录（最多保留 200 条）</div>
           <a-empty v-if="!detailEvents.length" description="暂无活动记录" />
@@ -371,18 +395,36 @@
   const detailLoading = ref(false);
   const detailDevice = ref<any>(null);
   const detailEvents = ref<any[]>([]);
+  const pinging = ref(false);
+  const pingResult = ref<any>(null);
 
   async function openDetail(record: any) {
     detailOpen.value = true;
     detailLoading.value = true;
     detailDevice.value = record;
     detailEvents.value = [];
+    pingResult.value = null;
     try {
       const res = await openworkAdminApi.getOrgDeviceDetail(selectedOrgId.value, record.id);
       detailDevice.value = res.data?.device || record;
       detailEvents.value = res.data?.events || [];
     } finally {
       detailLoading.value = false;
+    }
+  }
+
+  async function runPingProbe() {
+    if (!detailDevice.value?.id || !selectedOrgId.value) return;
+    pinging.value = true;
+    pingResult.value = null;
+    try {
+      const res = await openworkAdminApi.pingOrgDevice(selectedOrgId.value, detailDevice.value.id);
+      pingResult.value = res.data || null;
+      if (res.data && typeof res.data.relayConnected === 'boolean') {
+        detailDevice.value = { ...detailDevice.value, relayConnected: res.data.relayConnected };
+      }
+    } finally {
+      pinging.value = false;
     }
   }
 

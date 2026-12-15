@@ -41,6 +41,12 @@ const AVAILABILITY_ZH: Record<string, string> = {
   unknown: "未知",
 };
 const DISCONNECTED_ZH = "已断开";
+const providers: Array<{ value: RemoteDeviceRegisterableProvider; label: string }> = [
+  { value: "freestyle", label: "Freestyle" },
+  { value: "daytona", label: "Daytona" },
+  { value: "mac_host", label: "Mac 主机" },
+  { value: "other", label: "其他" },
+];
 const platforms = [{ value: "linux", label: "Linux" }, { value: "darwin", label: "macOS" }, { value: "win32", label: "Windows" }];
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "无法保存此设备，请重试。";
 const dateLabel = (value: string) => new Date(value).toLocaleString();

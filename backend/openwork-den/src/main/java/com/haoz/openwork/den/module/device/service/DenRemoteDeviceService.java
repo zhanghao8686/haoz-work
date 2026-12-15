@@ -567,6 +567,41 @@ public class DenRemoteDeviceService {
         }
     }
 
+    /**
+     * 校验设备是否满足 WebSocket 反向中继建连条件：
+     * 1. 设备存在且归属于指定组织与成员；
+     * 2. 设备未被断开（disconnectedAt == null）；
+     * 3. 结合组织最高远程访问策略后的生效模式不为 off。
+     *
+     * @return 生效的远程访问模式（created / all）
+     */
+    public String verifyDeviceForRelay(String organizationId, String userId, String deviceId) {
+        DenRemoteDeviceEntity device = deviceDao.selectById(deviceId);
+        if (device == null || !organizationId.equals(device.getOrganizationId()) || !userId.equals(device.getUserId())) {
+            throw DenApiException.notFound("设备不存在或无权建立中继连接");
+        }
+        if (device.getDisconnectedAt() != null) {
+            throw new DenApiException(403, COMPUTER_DISCONNECTED_ERROR, "该设备已被管理员强制断开，禁止建立中继连接");
+        }
+        String orgMaxMode = getOrgMaxRemoteAccessMode(organizationId);
+        String chosenMode = VALID_ACCESS_MODES.contains(device.getRemoteAccessMode()) ? device.getRemoteAccessMode() : "off";
+        String effective = computeEffectiveMode(chosenMode, orgMaxMode);
+        if ("off".equals(effective)) {
+            String reason = "off".equals(orgMaxMode)
+                    ? "组织策略已禁止远程访问，拒绝建立中继通道"
+                    : "本机未开启远程访问，拒绝建立中继通道";
+            throw new DenApiException(403, "remote_access_disabled", reason);
+        }
+        return effective;
+    }
+
+    /**
+     * 校验指定组织下的设备存在（供管理员 Ping 探测或中继校验使用）。
+     */
+    public DenRemoteDeviceEntity requireDeviceInOrg(String organizationId, String deviceId) {
+        return requireOrgDevice(organizationId, deviceId);
+    }
+
     // ===================== 内部辅助与序列化对齐 =====================
 
     private List<Map<String, Object>> listDeviceEvents(String deviceId) {

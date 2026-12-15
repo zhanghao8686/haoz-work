@@ -2,6 +2,7 @@ package net.lab1024.sa.admin.module.business.openwork.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.haoz.openwork.den.module.device.service.DenRemoteDeviceService;
+import com.haoz.openwork.den.module.relay.DenRelayBrokerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -16,10 +17,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /**
- * 企业运营后台：终端设备台账、远程访问上限策略与强制下线/恢复接口。
+ * 企业运营后台：终端设备台账、远程访问上限策略、强制下线/恢复与中继连通性探测接口。
  *
  * @author haoz
  * @date 2026-12-15
@@ -31,9 +33,10 @@ import java.util.Map;
 public class AdminOpenworkDeviceController {
 
     private final DenRemoteDeviceService deviceService;
+    private final DenRelayBrokerService relayBrokerService;
 
     /**
-     * 查询组织内全部终端设备台账与状态汇总（支持按成员、状态、关键词筛选）。
+     * 查询组织内全部终端设备台账与状态汇总（支持按成员、状态、关键词筛选，并附加实时 WebSocket 中继状态）。
      */
     @Operation(summary = "查询组织设备台账")
     @GetMapping
@@ -43,7 +46,19 @@ public class AdminOpenworkDeviceController {
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "status", required = false) String status,
             @RequestParam(value = "userId", required = false) String userId) {
-        return ResponseDTO.ok(deviceService.listOrgDevicesForAdmin(orgId, keyword, status, userId));
+        Map<String, Object> result = deviceService.listOrgDevicesForAdmin(orgId, keyword, status, userId);
+        Object listObj = result.get("devices");
+        if (listObj instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> rawMap) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> row = (Map<String, Object>) rawMap;
+                    String id = row.get("id") == null ? null : String.valueOf(row.get("id"));
+                    row.put("relayConnected", id != null && relayBrokerService.isRelayOnline(id));
+                }
+            }
+        }
+        return ResponseDTO.ok(result);
     }
 
     /**
@@ -55,7 +70,26 @@ public class AdminOpenworkDeviceController {
     public ResponseDTO<Map<String, Object>> getDeviceDetail(
             @PathVariable("orgId") String orgId,
             @PathVariable("deviceId") String deviceId) {
-        return ResponseDTO.ok(deviceService.getOrgDeviceDetailForAdmin(orgId, deviceId));
+        Map<String, Object> detail = deviceService.getOrgDeviceDetailForAdmin(orgId, deviceId);
+        Object deviceObj = detail.get("device");
+        if (deviceObj instanceof Map<?, ?> rawMap) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> deviceMap = (Map<String, Object>) rawMap;
+            deviceMap.put("relayConnected", relayBrokerService.isRelayOnline(deviceId));
+        }
+        return ResponseDTO.ok(detail);
+    }
+
+    /**
+     * 管理员连通性探测（Ping）：通过 WebSocket 反向中继向在线桌面端发送一次真实探测并返回往返耗时（ms）。
+     */
+    @Operation(summary = "中继连通性探测（Ping）")
+    @PostMapping("/{deviceId}/ping")
+    @SaCheckPermission("openwork:device:query")
+    public ResponseDTO<Map<String, Object>> pingDevice(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("deviceId") String deviceId) {
+        return ResponseDTO.ok(relayBrokerService.probeDevice(orgId, deviceId, 5000L));
     }
 
     /**

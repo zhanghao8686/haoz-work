@@ -53,6 +53,11 @@ public class DenOrganizationEntity {
     private String featureFlagsJson;
 
     /**
+     * 组织允许的最高桌面远程访问级别（off 禁止 / created 仅新任务 / all 全部会话）
+     */
+    private String maxRemoteAccessMode;
+
+    /**
      * 创建人 ID
      */
     private Long createUserId;

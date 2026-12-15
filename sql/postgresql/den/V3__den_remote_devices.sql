@@ -96,4 +96,7 @@ BEGIN
             ADD CONSTRAINT chk_den_organization_max_remote_access_mode
             CHECK (max_remote_access_mode IN ('off', 'created', 'all'));
     END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'openwork_app') THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE den.den_remote_device, den.den_remote_device_event TO openwork_app;
+    END IF;
 END $$;

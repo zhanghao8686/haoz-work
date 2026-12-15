@@ -490,11 +490,15 @@ function renderGraphChart() {
         layout: 'force',
         roam: true,
         draggable: true,
+        center: ['50%', '50%'],
+        zoom: 1,
         edgeSymbol: ['none', 'arrow'],
         edgeSymbolSize: [4, 8],
         force: {
-          repulsion: 320,
-          edgeLength: [90, 150],
+          repulsion: 260,
+          gravity: 0.12,
+          edgeLength: [80, 140],
+          layoutAnimation: false,
         },
         data: nodes,
         links: edges,
@@ -504,6 +508,7 @@ function renderGraphChart() {
       },
     ],
   });
+  chartInstance.resize();
 }
 
 function openNodeModal() {

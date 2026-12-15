@@ -199,16 +199,37 @@ public class KbRetrievalService {
     }
 
     /**
-     * 提取中文词段与 2-gram、英文/数字词项（最多 8 个），兼顾无中文分词插件场景下的高召回。
+     * 提取中文滑动窗口 2-gram 与英文/数字词项（过滤常见虚词，最多 14 个），确保连续中文问句在无向量降级模式下高召回。
      */
     private List<String> extractTerms(String query) {
         Set<String> terms = new LinkedHashSet<>();
+        Set<String> stopBigrams = Set.of(
+                "什么", "怎么", "多少", "可以", "请问", "一下", "我们", "你们", "他们", "是否", "需要", "应该", "哪些", "如何", "哪里", "为什么");
         Matcher matcher = TERM_PATTERN.matcher(query);
-        while (matcher.find() && terms.size() < 8) {
+        while (matcher.find() && terms.size() < 14) {
             String token = matcher.group();
-            if (token.matches("[\\u4e00-\\u9fa5]+") && token.length() > 4) {
-                for (int i = 0; i <= token.length() - 2 && terms.size() < 8; i += 2) {
-                    terms.add(token.substring(i, Math.min(token.length(), i + 2)));
+            if (token.matches("[\\u4e00-\\u9fa5]+")) {
+                if (token.length() <= 3) {
+                    if (!stopBigrams.contains(token)) {
+                        terms.add(token);
+                    }
+                } else {
+                    String cleaned = token.replaceAll("[的地得了吗呢吧啊呀请问怎么什么多少可以需要最多每天]", " ");
+                    for (String seg : cleaned.split("\\s+")) {
+                        if (seg.length() < 2) {
+                            continue;
+                        }
+                        if (seg.length() <= 3 && !stopBigrams.contains(seg)) {
+                            terms.add(seg);
+                        } else {
+                            for (int i = 0; i <= seg.length() - 2 && terms.size() < 14; i++) {
+                                String bg = seg.substring(i, i + 2);
+                                if (!stopBigrams.contains(bg)) {
+                                    terms.add(bg);
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 terms.add(token);

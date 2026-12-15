@@ -116,4 +116,36 @@ export const openworkAdminApi = {
     getRequest(`/admin/openwork/gateway/org/${orgId}/reset-requests`, status ? { status } : undefined),
   reviewResetRequest: (orgId: string, requestId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/gateway/org/${orgId}/reset-requests/${requestId}/review`, form),
+
+  // ========== 权限感知企业知识库（Phase 1） ==========
+  listKbs: (orgId: string, params?: { keyword?: string; visibility?: string }) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/kbs`, params),
+  createKb: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs`, form),
+  updateKb: (orgId: string, kbId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/update`, form),
+  deleteKb: (orgId: string, kbId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/delete`, {}),
+  listKbDocuments: (orgId: string, kbId: string, params?: { keyword?: string; status?: string }) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents`, params),
+  previewKbChunks: (orgId: string, kbId: string, formData: FormData) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/preview-chunks`, formData),
+  uploadKbDocument: (orgId: string, kbId: string, formData: FormData) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/upload`, formData),
+  retryKbDocument: (orgId: string, kbId: string, docId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/retry`, {}),
+  deleteKbDocument: (orgId: string, kbId: string, docId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/delete`, {}),
+  listKbChunks: (orgId: string, kbId: string, docId: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/chunks`),
+  addManualKbChunk: (orgId: string, kbId: string, docId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/chunks`, form),
+  updateKbChunk: (orgId: string, kbId: string, chunkId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/chunks/${chunkId}/update`, form),
+  deleteKbChunk: (orgId: string, kbId: string, chunkId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/chunks/${chunkId}/delete`, {}),
+  reindexKb: (orgId: string, kbId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/reindex`, {}),
+  hitTestKb: (orgId: string, form: { query: string; kbIds?: string[]; topK?: number; mode?: string }) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/hit-test`, form),
 };

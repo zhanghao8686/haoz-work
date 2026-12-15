@@ -63,6 +63,22 @@ export const openworkAdminApi = {
   decideToolApproval: (orgId: string, approvalId: string, form: { decision: string; note?: string }) =>
     postRequest(`/admin/openwork/den/org/${orgId}/tool-approvals/${approvalId}/decision`, form),
 
+  // ========== 企业终端设备管理 ==========
+  listOrgDevices: (orgId: string, params?: { keyword?: string; status?: string; userId?: string }) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/devices`, params),
+  getOrgDeviceDetail: (orgId: string, deviceId: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/devices/${deviceId}`),
+  disconnectOrgDevice: (orgId: string, deviceId: string, reason?: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/devices/${deviceId}/disconnect`, { reason }),
+  restoreOrgDevice: (orgId: string, deviceId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/devices/${deviceId}/restore`, {}),
+  removeOrgDevice: (orgId: string, deviceId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/devices/${deviceId}/remove`, {}),
+  getOrgDevicePolicy: (orgId: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/devices/policy`),
+  saveOrgDevicePolicy: (orgId: string, maxRemoteAccessMode: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/devices/policy`, { maxRemoteAccessMode }),
+
   // ========== AI 模型网关与目录 ==========
   listProviders: (orgId: string) => getRequest(`/admin/openwork/gateway/org/${orgId}/providers`),
   createProvider: (orgId: string, form: Record<string, any>) =>

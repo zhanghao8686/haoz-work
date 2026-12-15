@@ -33,10 +33,14 @@ import { isThisComputer, useThisDeviceId } from "../../devices/this-device-store
 import { remoteDevicesContextQueryKey, useComputersQuery, useRemoteDevicesQuery, useRemoteDeviceDetailQuery, useRemoteDeviceMutations, useSetComputerAccess } from "../../devices/use-remote-devices";
 import { LayoutStack, LayoutSection, LayoutSectionHeader, LayoutSectionTitle } from "../settings-layout";
 
-const providers = [
-  { value: "freestyle", label: "Freestyle 虚拟机" }, { value: "daytona", label: "Daytona 虚拟机" },
-  { value: "mac_host", label: "Mac 沙箱" }, { value: "other", label: "其他虚拟计算机" },
-];
+const AVAILABILITY_ZH: Record<string, string> = {
+  online: "在线",
+  offline: "离线",
+  needs_setup: "需配置",
+  paused: "已暂停",
+  unknown: "未知",
+};
+const DISCONNECTED_ZH = "已断开";
 const platforms = [{ value: "linux", label: "Linux" }, { value: "darwin", label: "macOS" }, { value: "win32", label: "Windows" }];
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "无法保存此设备，请重试。";
 const dateLabel = (value: string) => new Date(value).toLocaleString();
@@ -69,16 +73,15 @@ export function DevicesContent({ context, computersEnabled, SharingSection, orga
       <div className="min-w-0 flex-1"><AlertTitle>此计算机已与{organizationName ?? "您的组织"}断开连接。</AlertTitle><AlertDescription>请退出登录后重新登录以重新连接。</AlertDescription></div>
       {onSignOut ? <Button size="sm" variant="outline" onClick={onSignOut}>退出登录</Button> : null}
     </Alert> : null}
-    <div className="flex justify-end"><Button size="sm" onClick={() => begin({ kind: "register" })}>添加计算机</Button></div>
     {outcome ? <p role="status" data-testid="device-outcome" className="text-sm">{outcome}</p> : null}
     {query.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><span>无法刷新设备。{errorMessage(query.error)}</span><Button size="sm" variant="outline" onClick={() => void query.refetch()}>重试</Button></div> : null}
     {query.isPending ? <div aria-label="正在检查设备" className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded bg-muted motion-reduce:animate-none" />)}</div> : null}
-    {!query.isPending && !query.isError && devices.length === 0 ? <p className="text-sm text-muted-foreground">登录 OpenWork 桌面端以添加您的计算机，或注册云端虚拟机。注册虚拟机不会授予访问权限或启动它。</p> : null}
-    {(["desktop", "vm"] as const).map(kind => <LayoutSection key={kind}>
-      <LayoutSectionHeader><LayoutSectionTitle>{kind === "desktop" ? "您的计算机" : "云端计算机"}</LayoutSectionTitle></LayoutSectionHeader>
-      {devices.filter(device => device.kind === kind).map(device => <DeviceRow key={device.id} device={device} context={context} thisDevice={isThisComputer(device, context.organizationId, thisDeviceId)} computersEnabled={computersEnabled} onAction={begin} />)}
-      {!query.isPending && devices.length > 0 && !devices.some(device => device.kind === kind) ? <p className="text-sm text-muted-foreground">{kind === "desktop" ? "尚未上报桌面端设备。" : "尚未注册云端虚拟机。"}</p> : null}
-    </LayoutSection>)}
+    {!query.isPending && !query.isError && devices.length === 0 ? <p className="text-sm text-muted-foreground">登录 OpenWork 桌面端后，您的电脑会自动出现在此列表中。</p> : null}
+    <LayoutSection>
+      <LayoutSectionHeader><LayoutSectionTitle>我的电脑</LayoutSectionTitle></LayoutSectionHeader>
+      {devices.filter(device => device.kind === "desktop").map(device => <DeviceRow key={device.id} device={device} context={context} thisDevice={isThisComputer(device, context.organizationId, thisDeviceId)} computersEnabled={computersEnabled} onAction={begin} />)}
+      {!query.isPending && devices.length > 0 && !devices.some(device => device.kind === "desktop") ? <p className="text-sm text-muted-foreground">尚未上报桌面端设备。</p> : null}
+    </LayoutSection>
     {computerSharingSection}
     {sessionAccessSection}
     {action ? <DeviceDialog key={action.kind === "register" ? "register" : `${action.kind}:${action.device.id}`} action={action} context={context} computersEnabled={computersEnabled} onClose={result => { setAction(null); if (result) setOutcome(result); }} /> : null}
@@ -94,15 +97,15 @@ function DeviceRow({ device, context, thisDevice, computersEnabled, onAction }: 
   const cloudState = computersEnabled && device.kind === "vm"
     ? computerState(projectComputer({ ...device, ownerMemberId: null }))
     : null;
-  const availabilityLabel = cloudState ? COMPUTER_STATE_LABELS[cloudState] : REMOTE_DEVICE_AVAILABILITY_LABELS[device.availability];
+  const availabilityLabel = cloudState ? COMPUTER_STATE_LABELS[cloudState] : (AVAILABILITY_ZH[device.availability] ?? REMOTE_DEVICE_AVAILABILITY_LABELS[device.availability]);
   const tone = cloudState
     ? cloudState === "has_a_problem" ? "text-amber-11" : "text-muted-foreground"
     : device.availability === "online" ? "text-green-11" : device.availability === "needs_setup" ? "text-amber-11" : "text-muted-foreground";
   return <div className="border-b border-border py-3" data-testid="device-row">
     <div className="flex items-center gap-3">
       {device.kind === "desktop" ? <Laptop aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} /> : <Cloud aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.5} />}
-      <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{device.label}{thisDevice ? <span className="ml-2 font-normal text-muted-foreground">当前计算机</span> : null}</div><div className="text-xs text-muted-foreground">{remoteDeviceTypeLabel(device)}{device.access === "shared" ? " — 已与组织共享" : ""}</div></div>
-      <span role="status" className={`flex shrink-0 items-center gap-1.5 text-sm ${disconnected ? "text-muted-foreground" : tone}`}><span aria-hidden className="size-1.5 rounded-full bg-current" />{disconnected ? REMOTE_DEVICE_DISCONNECTED_LABEL : availabilityLabel}</span>
+      <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{device.label}{thisDevice ? <span className="ml-2 font-normal text-muted-foreground">本机</span> : null}</div><div className="text-xs text-muted-foreground">{remoteDeviceTypeLabel(device)}{device.access === "shared" ? " — 已与组织共享" : ""}</div></div>
+      <span role="status" className={`flex shrink-0 items-center gap-1.5 text-sm ${disconnected ? "text-muted-foreground" : tone}`}><span aria-hidden className="size-1.5 rounded-full bg-current" />{disconnected ? DISCONNECTED_ZH : availabilityLabel}</span>
       <div className="w-8 shrink-0">{device.canRename || canDisconnect || device.canRemove ? <DropdownMenu><DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={`管理 ${device.label}`} />}><MoreHorizontal className="size-4" /></DropdownMenuTrigger><DropdownMenuContent align="end">{device.canRename ? <DropdownMenuItem onClick={() => onAction({ kind: "rename", device })}>{computersEnabled && isOwnRegisteredVm(device) ? t("common.edit") : "重命名"}</DropdownMenuItem> : null}{canDisconnect ? <DropdownMenuItem onClick={() => onAction({ kind: "disconnect", device })}>断开连接</DropdownMenuItem> : null}{device.canRemove ? <DropdownMenuItem onClick={() => onAction({ kind: "remove", device })}>移除</DropdownMenuItem> : null}</DropdownMenuContent></DropdownMenu> : null}</div>
     </div>
     {disconnected ? <p className="mt-1 text-sm text-muted-foreground">请在该设备上重新登录以恢复连接。</p> : device.statusDetail ? <p className="mt-1 text-sm text-muted-foreground">{device.statusDetail}</p> : null}

@@ -87,12 +87,22 @@ public class AdminOpenworkDeviceController {
     }
 
     /**
-     * 管理员移除退役或异常设备记录。
+     * 管理员移除退役或异常设备记录（同时支持 DELETE 与 POST /remove 兼容 admin-web 请求工具）。
      */
     @Operation(summary = "移除设备记录")
     @DeleteMapping("/{deviceId}")
     @SaCheckPermission("openwork:device:manage")
     public ResponseDTO<String> removeDevice(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("deviceId") String deviceId) {
+        deviceService.adminRemoveDevice(orgId, deviceId, currentAdminActor());
+        return ResponseDTO.ok();
+    }
+
+    @Operation(summary = "移除设备记录（POST 兼容）")
+    @PostMapping("/{deviceId}/remove")
+    @SaCheckPermission("openwork:device:manage")
+    public ResponseDTO<String> removeDevicePost(
             @PathVariable("orgId") String orgId,
             @PathVariable("deviceId") String deviceId) {
         deviceService.adminRemoveDevice(orgId, deviceId, currentAdminActor());

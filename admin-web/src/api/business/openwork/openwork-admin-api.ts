@@ -172,4 +172,22 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/den/org/${orgId}/kb-metrics/${metricId}/status`, { status }),
   deleteKbMetric: (orgId: string, metricId: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kb-metrics/${metricId}/delete`, {}),
+
+  // ========== 受控只读数据源与智能问数 ChatBI（Phase 3） ==========
+  listBiDatasources: (orgId: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/bi/datasources`),
+  createBiDatasource: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources`, form),
+  updateBiDatasource: (orgId: string, dsId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/update`, form),
+  deleteBiDatasource: (orgId: string, dsId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/delete`, {}),
+  syncBiSchema: (orgId: string, dsId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/sync-schema`, {}),
+  queryBi: (orgId: string, form: { datasourceId: string; question: string }) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/query`, form),
+  executeBiManualSql: (orgId: string, form: { datasourceId: string; sql: string; question?: string }) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/execute-sql`, form),
+  listBiLogs: (orgId: string, limit = 30) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/bi/logs`, { limit }),
 };

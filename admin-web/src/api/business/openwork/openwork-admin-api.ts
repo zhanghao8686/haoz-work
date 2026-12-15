@@ -148,4 +148,28 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/reindex`, {}),
   hitTestKb: (orgId: string, form: { query: string; kbIds?: string[]; topK?: number; mode?: string }) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/hit-test`, form),
+
+  // ========== 4 层语义图谱与企业指标库（Phase 2） ==========
+  getKbGraph: (orgId: string, kbId: string, params?: { keyword?: string; maxHops?: number }) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/kb-graph/${kbId}`, params),
+  extractKbGraph: (orgId: string, kbId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-graph/${kbId}/extract`, {}),
+  createKbGraphNode: (orgId: string, kbId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-graph/${kbId}/nodes`, form),
+  deleteKbGraphNode: (orgId: string, kbId: string, nodeId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-graph/${kbId}/nodes/${nodeId}/delete`, {}),
+  createKbGraphEdge: (orgId: string, kbId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-graph/${kbId}/edges`, form),
+  deleteKbGraphEdge: (orgId: string, kbId: string, edgeId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-graph/${kbId}/edges/${edgeId}/delete`, {}),
+  listKbMetrics: (orgId: string, params?: { kbId?: string; status?: string; keyword?: string }) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/kb-metrics`, params),
+  createKbMetric: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-metrics`, form),
+  updateKbMetric: (orgId: string, metricId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-metrics/${metricId}/update`, form),
+  updateKbMetricStatus: (orgId: string, metricId: string, status: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-metrics/${metricId}/status`, { status }),
+  deleteKbMetric: (orgId: string, metricId: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kb-metrics/${metricId}/delete`, {}),
 };

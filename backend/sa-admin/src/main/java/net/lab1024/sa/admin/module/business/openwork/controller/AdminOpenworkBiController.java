@@ -1,6 +1,7 @@
 package net.lab1024.sa.admin.module.business.openwork.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.haoz.openwork.den.module.bi.service.BiGoldenSqlService;
 import com.haoz.openwork.den.module.bi.service.BiQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,6 +32,7 @@ import java.util.Map;
 public class AdminOpenworkBiController {
 
     private final BiQueryService biQueryService;
+    private final BiGoldenSqlService goldenSqlService;
 
     @Operation(summary = "查询只读业务数据源列表（密码脱敏）")
     @GetMapping("/datasources")
@@ -125,6 +127,46 @@ public class AdminOpenworkBiController {
             @PathVariable("orgId") String orgId,
             @RequestParam(value = "limit", defaultValue = "30") int limit) {
         return ResponseDTO.ok(biQueryService.listQueryLogs(orgId, limit));
+    }
+
+    @Operation(summary = "查询指定数据源的黄金 SQL 示例库")
+    @GetMapping("/datasources/{dsId}/golden-sql")
+    @SaCheckPermission("openwork:bi:query")
+    public ResponseDTO<List<Map<String, Object>>> listGoldenSql(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("dsId") Long dsId,
+            @RequestParam(value = "keyword", required = false) String keyword) {
+        return ResponseDTO.ok(goldenSqlService.listGoldenSql(orgId, dsId, keyword));
+    }
+
+    @Operation(summary = "新增或一键收藏黄金 SQL（强制过只读/白名单/绝密列护栏）")
+    @PostMapping("/datasources/{dsId}/golden-sql")
+    @SaCheckPermission("openwork:bi:manage")
+    public ResponseDTO<Map<String, Object>> createGoldenSql(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("dsId") Long dsId,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(goldenSqlService.createGoldenSql(orgId, dsId, body, currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "更新黄金 SQL 示例")
+    @PostMapping("/golden-sql/{id}/update")
+    @SaCheckPermission("openwork:bi:manage")
+    public ResponseDTO<Map<String, Object>> updateGoldenSql(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("id") Long id,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(goldenSqlService.updateGoldenSql(orgId, id, body, currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "删除黄金 SQL 示例")
+    @PostMapping("/golden-sql/{id}/delete")
+    @SaCheckPermission("openwork:bi:manage")
+    public ResponseDTO<String> deleteGoldenSql(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("id") Long id) {
+        goldenSqlService.deleteGoldenSql(orgId, id, currentActorId(), currentActorName());
+        return ResponseDTO.ok();
     }
 
     private String currentActorId() {

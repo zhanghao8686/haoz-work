@@ -54,6 +54,7 @@ public class BiQueryService {
     private final BiDatasourceDao datasourceDao;
     private final BiQueryLogDao queryLogDao;
     private final BiSqlGuardrail sqlGuardrail;
+    private final BiGoldenSqlService goldenSqlService;
     private final KbBaseService kbBaseService;
     private final KbGraphMetricService graphMetricService;
     private final KbEmbeddingClient embeddingClient;
@@ -364,16 +365,18 @@ public class BiQueryService {
         String cleanedQuestion = question.trim();
         List<String> allowedTables = parseStringList(ds.getAllowedTablesJson());
 
-        // 1. 匹配已生效企业指标
+        // 1. 匹配已生效企业指标 & 召回黄金 SQL Few-Shot 示例
         List<Map<String, Object>> approvedMetrics = graphMetricService.listMetrics(organizationId, null, "approved", null);
         List<Map<String, Object>> matchedMetrics = matchMetrics(cleanedQuestion, approvedMetrics);
+        List<Map<String, Object>> matchedGoldenSqls = goldenSqlService.recallTopExamples(organizationId, dsId, cleanedQuestion, 3);
 
-        // 2. 生成只读 SQL（按白名单表裁剪 Schema + 枚举样本 + 多轮历史上下文）
+        // 2. 生成只读 SQL（按白名单表裁剪 Schema + 枚举样本 + 黄金 SQL 示例 + 多轮历史上下文）
         String schemaSummary = buildSchemaPrompt(ds.getSchemaSnapshotJson(), allowedTables);
         String metricSummary = buildMetricPrompt(matchedMetrics);
+        String goldenPrompt = buildGoldenSqlPrompt(matchedGoldenSqls);
         String historyPrompt = buildHistoryPrompt(history);
         String rawSql = generateSqlWithLlmOrFallback(
-                organizationId, ds, cleanedQuestion, schemaSummary, metricSummary, historyPrompt, matchedMetrics, allowedTables);
+                organizationId, ds, cleanedQuestion, schemaSummary, metricSummary, goldenPrompt, historyPrompt, matchedMetrics, allowedTables);
 
         // 3. 安全护栏校验（只读 + 白名单表）+ 执行（若 SQL 执行出错，带报错回模型修正 1 轮再过护栏重跑）
         String safeSql = null;
@@ -406,6 +409,7 @@ public class BiQueryService {
             result.put("datasourceId", String.valueOf(dsId));
             result.put("datasourceName", ds.getName());
             result.put("matchedMetrics", matchedMetrics);
+            result.put("matchedGoldenSqls", matchedGoldenSqls);
             result.put("sql", safeSql);
             result.put("autoCorrected", autoCorrected);
             result.put("recommendedChart", recommendedChart);
@@ -551,15 +555,19 @@ public class BiQueryService {
             String question,
             String schemaSummary,
             String metricSummary,
+            String goldenPrompt,
             String historyPrompt,
             List<Map<String, Object>> matchedMetrics,
             List<String> allowedTables) {
-        String systemPrompt = "你是资深企业 BI SQL 专家。请严格基于下方允许查询的数据库表结构、字段枚举样本、已审核企业指标口径及近期对话上下文，编写一条 "
+        String systemPrompt = "你是资深企业 BI SQL 专家。请严格基于下方允许查询的数据库表结构、字段枚举样本、已审核企业指标口径、参考黄金 SQL 示例及近期对话上下文，编写一条 "
                 + ds.getDbType().toUpperCase(Locale.ROOT)
                 + " 只读 SELECT SQL 回答用户问题。严禁查询未列出的表，严禁生成 DDL/DML，仅输出纯 SQL，不要任何解释文字。";
         StringBuilder userPrompt = new StringBuilder();
         userPrompt.append("【允许查询的表结构与枚举样本】\n").append(schemaSummary)
                 .append("\n【已生效企业指标口径】\n").append(metricSummary);
+        if (StringUtils.hasText(goldenPrompt)) {
+            userPrompt.append("\n【参考黄金 SQL 示例（Few-Shot，请优先复用相似写法与字段口径）】\n").append(goldenPrompt);
+        }
         if (StringUtils.hasText(historyPrompt)) {
             userPrompt.append("\n【近期多轮问数上下文（如当前为追问请基于上一轮 SQL 增量修改）】\n").append(historyPrompt);
         }
@@ -585,6 +593,22 @@ public class BiQueryService {
             throw DenApiException.badRequest("schema_not_synced", "当前数据源尚未同步表结构且未配置对话模型，请先点击「同步表结构」");
         }
         return "SELECT * FROM " + targetTable + " LIMIT 20";
+    }
+
+    private String buildGoldenSqlPrompt(List<Map<String, Object>> goldenSqls) {
+        if (goldenSqls == null || goldenSqls.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < goldenSqls.size(); i++) {
+            Map<String, Object> g = goldenSqls.get(i);
+            sb.append("示例 ").append(i + 1).append(" 问题：").append(g.getOrDefault("question", "")).append("\n");
+            if (g.get("description") != null && StringUtils.hasText(String.valueOf(g.get("description")))) {
+                sb.append("口径备注：").append(g.get("description")).append("\n");
+            }
+            sb.append("标准 SQL：").append(g.getOrDefault("sqlText", "")).append("\n");
+        }
+        return sb.toString();
     }
 
     private String buildHistoryPrompt(List<Map<String, Object>> history) {
@@ -834,6 +858,7 @@ public class BiQueryService {
         vo.put("tableCount", tables.size());
         vo.put("tables", tables);
         vo.put("allowedTables", allowedTables);
+        vo.put("goldenSqlCount", goldenSqlService.countEnabled(ds.getOrganizationId(), ds.getId()));
         vo.put("status", ds.getStatus());
         vo.put("lastSyncedAt", ds.getLastSyncedAt() != null ? ds.getLastSyncedAt().toInstant().toString() : null);
         vo.put("updateTime", ds.getUpdateTime() != null ? ds.getUpdateTime().toInstant().toString() : null);

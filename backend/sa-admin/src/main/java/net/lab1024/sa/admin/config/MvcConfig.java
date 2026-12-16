@@ -2,6 +2,7 @@ package net.lab1024.sa.admin.config;
 
 import jakarta.annotation.Resource;
 import net.lab1024.sa.admin.interceptor.AdminInterceptor;
+import net.lab1024.sa.admin.module.business.openwork.interceptor.AdminOrgScopeInterceptor;
 import net.lab1024.sa.base.config.SwaggerConfig;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -23,7 +24,8 @@ public class MvcConfig implements WebMvcConfigurer {
     @Resource
     private AdminInterceptor adminInterceptor;
 
-
+    @Resource
+    private AdminOrgScopeInterceptor adminOrgScopeInterceptor;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
@@ -31,6 +33,8 @@ public class MvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns(SwaggerConfig.SWAGGER_WHITELIST)
                 .excludePathPatterns("/v1/**", "/api/v1/**", "/api/auth/**", "/", "/login", "/invite", "/den-login.html")
                 .addPathPatterns("/**");
+        registry.addInterceptor(adminOrgScopeInterceptor)
+                .addPathPatterns("/admin/openwork/**");
     }
 
     @Override

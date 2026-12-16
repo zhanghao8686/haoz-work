@@ -47,6 +47,7 @@ import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminAuditLogVO;
 import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminInviteResultVO;
 import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminMemberVO;
 import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminOrgVO;
+import net.lab1024.sa.admin.module.business.openwork.interceptor.AdminOrgScopeInterceptor;
 import net.lab1024.sa.base.common.domain.ResponseDTO;
 import net.lab1024.sa.base.common.util.SmartRequestUtil;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -99,7 +100,9 @@ public class AdminOpenworkDenController {
     @GetMapping("/org/list")
     @SaCheckPermission("openwork:org:query")
     public ResponseDTO<List<AdminOrgVO>> listOrganizations(@RequestParam(value = "keyword", required = false) String keyword) {
+        String boundOrgId = AdminOrgScopeInterceptor.resolveCurrentBoundOrgId();
         List<AdminOrgVO> list = organizationFacade.listOrganizations(keyword).stream()
+                .filter(org -> boundOrgId == null || boundOrgId.equals(org.getId()))
                 .map(this::toOrgVO)
                 .toList();
         return ResponseDTO.ok(list);
@@ -112,6 +115,9 @@ public class AdminOpenworkDenController {
     @PostMapping("/org/create")
     @SaCheckPermission("openwork:org:add")
     public ResponseDTO<AdminOrgVO> createOrganization(@Valid @RequestBody AdminOrgCreateForm form) {
+        if (AdminOrgScopeInterceptor.resolveCurrentBoundOrgId() != null) {
+            return ResponseDTO.userErrorParam("企业租户管理员无权新建组织");
+        }
         Long adminId = SmartRequestUtil.getRequestUserId();
         DenOrganizationEntity created = organizationFacade.createOrganization(
                 form.getSlug(), form.getName(), form.getSeatLimit(),
@@ -126,6 +132,10 @@ public class AdminOpenworkDenController {
     @PostMapping("/org/update")
     @SaCheckPermission("openwork:org:update")
     public ResponseDTO<AdminOrgVO> updateOrganization(@Valid @RequestBody AdminOrgUpdateForm form) {
+        String boundOrgId = AdminOrgScopeInterceptor.resolveCurrentBoundOrgId();
+        if (boundOrgId != null && !boundOrgId.equals(form.getOrganizationId())) {
+            return ResponseDTO.userErrorParam("无权修改其他企业组织的信息");
+        }
         DenOrganizationEntity updated = organizationFacade.updateOrganization(
                 form.getOrganizationId(), form.getName(), form.getStatus(), form.getSeatLimit());
         return ResponseDTO.ok(toOrgVO(updated));

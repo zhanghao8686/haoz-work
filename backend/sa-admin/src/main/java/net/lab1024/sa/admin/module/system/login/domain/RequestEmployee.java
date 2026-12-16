@@ -63,6 +63,9 @@ public class RequestEmployee implements RequestUser, Serializable {
     @Schema(description = "备注")
     private String remark;
 
+    @Schema(description = "绑定的企业租户组织 ID（为空表示平台级管理员）")
+    private String boundOrgId;
+
     @Schema(description = "请求ip")
     private String ip;
 

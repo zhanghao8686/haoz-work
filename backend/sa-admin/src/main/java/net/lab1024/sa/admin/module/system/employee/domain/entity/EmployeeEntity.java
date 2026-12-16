@@ -94,6 +94,11 @@ public class EmployeeEntity {
      */
     private String remark;
 
+    /**
+     * 绑定的企业租户组织 ID（NULL 表示平台超管可管理全部组织，非空表示企业租户管理员仅限管理该组织）
+     */
+    private String boundOrgId;
+
     private LocalDateTime updateTime;
 
     private LocalDateTime createTime;

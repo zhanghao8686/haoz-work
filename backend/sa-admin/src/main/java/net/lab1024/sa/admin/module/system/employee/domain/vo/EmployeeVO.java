@@ -65,4 +65,7 @@ public class EmployeeVO {
     @Schema(description = "邮箱")
     private String email;
 
+    @Schema(description = "绑定的企业租户组织 ID（为空表示平台级管理员）")
+    private String boundOrgId;
+
 }

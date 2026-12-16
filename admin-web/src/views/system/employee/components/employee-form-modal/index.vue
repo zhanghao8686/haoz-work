@@ -53,6 +53,20 @@
           <a-select-option v-for="item in roleList" :key="item.roleId" :title="item.roleName">{{ item.roleName }}</a-select-option>
         </a-select>
       </a-form-item>
+
+      <a-form-item label="绑定企业组织（多租户隔离）" name="boundOrgId">
+        <a-select
+          v-model:value="form.boundOrgId"
+          allowClear
+          showSearch
+          optionFilterProp="title"
+          placeholder="留空为平台级管理员（可看全部组织）；绑定后仅限管理该组织"
+        >
+          <a-select-option v-for="org in orgList" :key="org.id" :value="org.id" :title="org.name">
+            {{ org.name }} ({{ org.slug }})
+          </a-select-option>
+        </a-select>
+      </a-form-item>
     </a-form>
     <div class="footer">
       <a-button style="margin-right: 8px" @click="onClose">取消</a-button>
@@ -67,6 +81,7 @@
   import { nextTick, reactive, ref } from 'vue';
   import { employeeApi } from '/@/api/system/employee-api';
   import { roleApi } from '/@/api/system/role-api';
+  import { openworkAdminApi } from '/@/api/business/openwork/openwork-admin-api';
   import DepartmentTreeSelect from '/@/components/system/department-tree-select/index.vue';
   import SmartEnumSelect from '/@/components/framework/smart-enum-select/index.vue';
   import PositionSelect from '/@/components/system/position-select/index.vue';
@@ -96,6 +111,7 @@
     visible.value = true;
     nextTick(() => {
       queryAllRole();
+      queryAllOrgs();
     });
   }
 
@@ -105,6 +121,16 @@
   async function queryAllRole() {
     let res = await roleApi.queryAll();
     roleList.value = res.data;
+  }
+
+  const orgList = ref<any[]>([]); // 可绑定的企业组织列表
+  async function queryAllOrgs() {
+    try {
+      let res = await openworkAdminApi.listOrgs();
+      orgList.value = res.data || [];
+    } catch {
+      orgList.value = [];
+    }
   }
 
   const formRef = ref(); // 组件ref
@@ -120,6 +146,7 @@
     roleIdList: undefined,
     positionId: undefined,
     email: undefined,
+    boundOrgId: undefined,
   };
 
   let form = reactive(_.cloneDeep(formDefault));

@@ -66,4 +66,8 @@ public class EmployeeAddForm {
     @Length(max = 200, message = "备注最多200字符")
     private String remark;
 
+    @Schema(description = "绑定的企业租户组织 ID（可选，留空表示平台级管理员）")
+    @Length(max = 40, message = "绑定组织 ID 最多 40 字符")
+    private String boundOrgId;
+
 }

@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import * as React from "react";
-import { BookOpen, ChevronDown, ChevronRight, FileText, RefreshCw, Search, Send } from "lucide-react";
+import { ArrowUpRight, BookOpen, FileText, RefreshCw, Search, X } from "lucide-react";
 import { readDenSettings } from "@/app/lib/den";
 
 type ClientKbItem = {
@@ -18,10 +18,12 @@ type ClientKbDoc = {
   docNo: string;
   fileName: string;
   fileExt: string;
+  fileSize?: number;
   chunkCount: number;
+  createTime?: string | null;
 };
 
-type CitationHit = {
+type SearchHit = {
   rank: number;
   chunkId: string;
   kbName: string;
@@ -34,26 +36,19 @@ type CitationHit = {
   finalScore?: number;
 };
 
-type QaMessage = {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  citations?: CitationHit[];
-  retrievalMode?: string;
-};
-
-export function KnowledgeBaseView() {
+export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) => void }) {
   const [loadingKbs, setLoadingKbs] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [kbs, setKbs] = React.useState<ClientKbItem[]>([]);
   const [selectedKbId, setSelectedKbId] = React.useState<string>("ALL");
+
   const [docs, setDocs] = React.useState<ClientKbDoc[]>([]);
   const [loadingDocs, setLoadingDocs] = React.useState(false);
 
-  const [question, setQuestion] = React.useState("");
-  const [asking, setAsking] = React.useState(false);
-  const [messages, setMessages] = React.useState<QaMessage[]>([]);
-  const [expandedCitations, setExpandedCitations] = React.useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [searching, setSearching] = React.useState(false);
+  const [hasSearched, setHasSearched] = React.useState(false);
+  const [hits, setHits] = React.useState<SearchHit[]>([]);
 
   const getApiContext = React.useCallback(() => {
     const settings = readDenSettings();
@@ -80,7 +75,8 @@ export function KnowledgeBaseView() {
         throw new Error(`加载失败 (${resp.status})`);
       }
       const data = (await resp.json()) as { items?: ClientKbItem[] };
-      setKbs(Array.isArray(data.items) ? data.items : []);
+      const list = Array.isArray(data.items) ? data.items : [];
+      setKbs(list);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "加载知识库列表失败");
     } finally {
@@ -93,116 +89,87 @@ export function KnowledgeBaseView() {
   }, [loadAuthorizedKbs]);
 
   React.useEffect(() => {
-    if (selectedKbId === "ALL") {
+    const { baseUrl, token } = getApiContext();
+    if (!baseUrl || !token || kbs.length === 0) {
       setDocs([]);
+      return;
+    }
+    const targetIds = selectedKbId === "ALL" ? kbs.map((k) => k.id) : [selectedKbId];
+    setLoadingDocs(true);
+    Promise.all(
+      targetIds.map((id) =>
+        fetch(`${baseUrl}/v1/kb/${id}/documents`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then((r) => (r.ok ? r.json() : { items: [] }))
+          .then((d: { items?: ClientKbDoc[] }) => (Array.isArray(d.items) ? d.items : []))
+          .catch(() => [])
+      )
+    )
+      .then((groups) => setDocs(groups.flat()))
+      .finally(() => setLoadingDocs(false));
+  }, [selectedKbId, kbs, getApiContext]);
+
+  const handleSearch = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const q = searchQuery.trim();
+    if (!q) {
+      setHasSearched(false);
+      setHits([]);
       return;
     }
     const { baseUrl, token } = getApiContext();
     if (!baseUrl || !token) return;
-    setLoadingDocs(true);
-    fetch(`${baseUrl}/v1/kb/${selectedKbId}/documents`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((data: { items?: ClientKbDoc[] }) => {
-        setDocs(Array.isArray(data.items) ? data.items : []);
-      })
-      .catch(() => setDocs([]))
-      .finally(() => setLoadingDocs(false));
-  }, [selectedKbId, getApiContext]);
-
-  const handleAsk = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const q = question.trim();
-    if (!q || asking) return;
-    const { baseUrl, token } = getApiContext();
-    if (!baseUrl || !token) {
-      setErrorMsg("请先登录企业组织账号。");
-      return;
-    }
-
-    const userMsgId = `u_${Date.now()}`;
-    const aiMsgId = `a_${Date.now() + 1}`;
-    setQuestion("");
-    setAsking(true);
-    setMessages((prev) => [
-      ...prev,
-      { id: userMsgId, role: "user", content: q },
-      { id: aiMsgId, role: "assistant", content: "", citations: [] },
-    ]);
-
+    setSearching(true);
+    setHasSearched(true);
     try {
-      const resp = await fetch(`${baseUrl}/v1/kb/ask`, {
+      const resp = await fetch(`${baseUrl}/v1/kb/search`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          question: q,
+          query: q,
           kbIds: selectedKbId === "ALL" ? undefined : [selectedKbId],
-          topK: 5,
+          topK: 8,
         }),
       });
-      if (!resp.ok || !resp.body) {
-        throw new Error(`提问失败 (${resp.status})`);
+      if (!resp.ok) {
+        throw new Error(`检索失败 (${resp.status})`);
       }
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
-      let currentEvent = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() ?? "";
-
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) {
-            currentEvent = "";
-            continue;
-          }
-          if (line.startsWith("event:")) {
-            currentEvent = line.slice(6).trim();
-            continue;
-          }
-          if (line.startsWith("data:")) {
-            const payloadStr = line.slice(5).trim();
-            try {
-              const payload = JSON.parse(payloadStr) as Record<string, unknown>;
-              if (currentEvent === "citations") {
-                const hits = Array.isArray(payload.hits) ? (payload.hits as CitationHit[]) : [];
-                const mode = typeof payload.retrievalMode === "string" ? payload.retrievalMode : undefined;
-                setMessages((prev) =>
-                  prev.map((m) => (m.id === aiMsgId ? { ...m, citations: hits, retrievalMode: mode } : m))
-                );
-                if (hits.length > 0) {
-                  setExpandedCitations((prev) => ({ ...prev, [aiMsgId]: true }));
-                }
-              } else if (currentEvent === "delta" && typeof payload.content === "string") {
-                const delta = payload.content;
-                setMessages((prev) =>
-                  prev.map((m) => (m.id === aiMsgId ? { ...m, content: m.content + delta } : m))
-                );
-              }
-            } catch {
-              // ignore non-json SSE lines
-            }
-          }
-        }
-      }
-    } catch (err) {
-      const errText = err instanceof Error ? err.message : "检索问答异常";
-      setMessages((prev) =>
-        prev.map((m) => (m.id === aiMsgId ? { ...m, content: `请求失败：${errText}` } : m))
-      );
+      const data = (await resp.json()) as { hits?: SearchHit[] };
+      setHits(Array.isArray(data.hits) ? data.hits : []);
+    } catch {
+      setHits([]);
     } finally {
-      setAsking(false);
+      setSearching(false);
     }
+  };
+
+  const clearSearch = () => {
+    setSearchQuery("");
+    setHasSearched(false);
+    setHits([]);
+  };
+
+  const triggerMainChat = (customPrompt?: string) => {
+    if (!props.onAskInMainChat) return;
+    const selectedKb = kbs.find((k) => k.id === selectedKbId);
+    const kbLabel = selectedKb ? selectedKb.name : "企业知识库";
+    const prompt =
+      customPrompt ||
+      (searchQuery.trim()
+        ? `请结合「${kbLabel}」帮我解答：${searchQuery.trim()}`
+        : `请结合「${kbLabel}」帮我解答问题：`);
+    props.onAskInMainChat(prompt);
+  };
+
+  const formatBytes = (size?: number) => {
+    if (!size) return "";
+    if (size < 1024) return `${size} B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+    return `${(size / 1024 / 1024).toFixed(2)} MB`;
   };
 
   return (
@@ -212,22 +179,35 @@ export function KnowledgeBaseView() {
         <div>
           <h1 className="text-base font-semibold tracking-tight">企业知识库</h1>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            仅展示当前账号有权限查看的企业知识库，提问结果自动附带原文出处；平时在普通对话里提问也会通过内置 MCP 自动检索
+            查看您有权限访问的企业文档并毫秒级速查原文（零模型额度消耗）；需要多轮问答或处理任务时，一键带入主对话即可
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadAuthorizedKbs()}
-          disabled={loadingKbs}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted/60"
-        >
-          <RefreshCw className={`size-3.5 ${loadingKbs ? "animate-spin" : ""}`} />
-          刷新
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadAuthorizedKbs()}
+            disabled={loadingKbs}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted/60"
+          >
+            <RefreshCw className={`size-3.5 ${loadingKbs ? "animate-spin" : ""}`} />
+            刷新
+          </button>
+          {props.onAskInMainChat ? (
+            <button
+              type="button"
+              disabled={kbs.length === 0}
+              onClick={() => triggerMainChat()}
+              className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground disabled:opacity-50"
+            >
+              在主对话中提问
+              <ArrowUpRight className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* 主体双栏 */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[270px_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[260px_1fr]">
         {/* 左侧：我可查看的知识库 */}
         <div className="flex min-h-0 flex-col border-r border-border/60 p-4">
           <div className="mb-2.5 text-xs font-medium text-muted-foreground">
@@ -275,128 +255,147 @@ export function KnowledgeBaseView() {
                     <span className="truncate">{kb.name}</span>
                   </div>
                   <div className="text-[11px] text-muted-foreground">
-                    {kb.docCount} 份文档 · {kb.visibility === "restricted" ? "部门/指定权限" : "全员可见"}
+                    {kb.docCount} 份文档 · {kb.visibility === "restricted" ? "指定权限" : "全员可见"}
                   </div>
                 </button>
               ))}
-
-              {selectedKbId !== "ALL" ? (
-                <div className="mt-3 border-t border-border/60 pt-3">
-                  <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">
-                    库内已就绪文档（{docs.length}）
-                  </div>
-                  {loadingDocs ? (
-                    <div className="text-[11px] text-muted-foreground">加载中...</div>
-                  ) : docs.length === 0 ? (
-                    <div className="text-[11px] text-muted-foreground">暂无已就绪文档</div>
-                  ) : (
-                    <div className="flex flex-col gap-1">
-                      {docs.map((d) => (
-                        <div key={d.id} className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-                          <FileText className="size-3 shrink-0" />
-                          <span className="truncate">{d.fileName}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : null}
             </div>
           )}
         </div>
 
-        {/* 右侧：知识库问答画布 */}
+        {/* 右侧：顶部毫秒级原文速查 + 文档目录 / 命中原文片段 */}
         <div className="flex min-h-0 flex-col">
-          <div className="flex-1 space-y-4 overflow-y-auto p-6">
-            {messages.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-center">
-                <BookOpen className="mb-3 size-8 text-muted-foreground/60" />
-                <div className="text-sm font-medium">向企业知识库直接提问</div>
-                <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                  例如：“去北京出差酒店每天最多报销多少钱？”或“审批流程需要哪些附件？”，系统将仅在您有权限的知识库中检索并标明出处页码。
-                </p>
-              </div>
-            ) : (
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
-                >
-                  <div
-                    className={`max-w-2xl rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
-                      msg.role === "user"
-                        ? "bg-primary text-primary-foreground"
-                        : "border border-border/70 bg-card text-card-foreground"
-                    }`}
-                  >
-                    {msg.content || (msg.role === "assistant" && asking ? "正在检索并整理回答..." : "")}
-
-                    {msg.role === "assistant" && msg.citations && msg.citations.length > 0 ? (
-                      <div className="mt-3 border-t border-border/60 pt-2.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedCitations((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
-                          }
-                          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                        >
-                          {expandedCitations[msg.id] ? (
-                            <ChevronDown className="size-3.5" />
-                          ) : (
-                            <ChevronRight className="size-3.5" />
-                          )}
-                          参考来源（{msg.citations.length} 条）
-                        </button>
-
-                        {expandedCitations[msg.id] ? (
-                          <div className="mt-2 space-y-2">
-                            {msg.citations.map((c) => (
-                              <div
-                                key={c.chunkId}
-                                className="rounded-lg border border-border/60 bg-muted/30 p-2.5 text-xs"
-                              >
-                                <div className="font-medium text-foreground">
-                                  [{c.rank}] {c.fileName}
-                                  {c.pageNumber ? ` · 第 ${c.pageNumber} 页` : ""}
-                                  {c.sectionTitle ? ` · ${c.sectionTitle}` : ""}
-                                </div>
-                                <div className="mt-1 line-clamp-3 text-muted-foreground">{c.content}</div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <form onSubmit={handleAsk} className="border-t border-border/60 p-4">
+          <form onSubmit={handleSearch} className="border-b border-border/60 px-6 py-3.5">
             <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                disabled={asking || kbs.length === 0}
-                placeholder={
-                  kbs.length === 0
-                    ? "当前暂无可用知识库"
-                    : "输入关于公司制度、业务规范或产品手册的问题..."
-                }
-                className="flex-1 rounded-lg border border-border bg-background px-3.5 py-2.5 text-sm outline-none focus:border-primary"
-              />
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  disabled={kbs.length === 0}
+                  placeholder={
+                    kbs.length === 0
+                      ? "当前暂无可用知识库"
+                      : "输入关键词毫秒级速查原文片段（不消耗模型额度），按回车检索..."
+                  }
+                  className="w-full rounded-lg border border-border bg-background py-2 pr-8 pl-3.5 text-sm outline-none focus:border-primary"
+                />
+                {searchQuery ? (
+                  <button
+                    type="button"
+                    onClick={clearSearch}
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    title="清空搜索"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : null}
+              </div>
               <button
                 type="submit"
-                disabled={asking || !question.trim() || kbs.length === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                disabled={searching || kbs.length === 0 || !searchQuery.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3.5 py-2 text-xs font-medium hover:bg-muted/60 disabled:opacity-50"
               >
-                <Send className="size-3.5" />
-                发送
+                <Search className="size-3.5" />
+                {searching ? "检索中..." : "原文速查"}
               </button>
             </div>
           </form>
+
+          <div className="flex-1 overflow-y-auto p-6">
+            {hasSearched ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>原文速查命中 {hits.length} 条</span>
+                  <button type="button" onClick={clearSearch} className="text-primary hover:underline">
+                    返回文档目录
+                  </button>
+                </div>
+                {hits.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
+                    未检索到匹配片段，可换个关键词或点击右上角「在主对话中提问」让 AI 深度查找。
+                  </div>
+                ) : (
+                  hits.map((h) => (
+                    <div key={h.chunkId} className="rounded-xl border border-border/70 bg-card p-4">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="font-medium text-foreground">
+                          [{h.rank}] {h.fileName}
+                          {h.pageNumber ? ` · 第 ${h.pageNumber} 页` : ""}
+                          {h.sectionTitle ? ` · ${h.sectionTitle}` : ""}
+                        </div>
+                        {props.onAskInMainChat ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerMainChat(`基于《${h.fileName}》，请结合文档帮我详细说明「${searchQuery.trim()}」`)
+                            }
+                            className="inline-flex items-center gap-0.5 text-primary hover:underline"
+                          >
+                            带此出处去主对话提问
+                            <ArrowUpRight className="size-3" />
+                          </button>
+                        ) : null}
+                      </div>
+                      {h.chunkType === "qa" && h.question ? (
+                        <div className="mb-1 text-xs font-medium text-primary">问：{h.question}</div>
+                      ) : null}
+                      <div className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+                        {h.content}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <div className="text-xs font-medium text-muted-foreground">
+                  已就绪文档目录（{docs.length} 份）
+                </div>
+                {loadingDocs ? (
+                  <div className="py-8 text-center text-xs text-muted-foreground">正在加载文档目录...</div>
+                ) : docs.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
+                    当前范围内暂无已就绪文档。
+                  </div>
+                ) : (
+                  docs.map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card px-4 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="inline-flex shrink-0 items-center justify-center rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-primary">
+                          {d.fileExt || "DOC"}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 truncate text-xs font-medium text-foreground">
+                            <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                            <span className="truncate">{d.fileName}</span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                            {d.docNo} · {d.chunkCount} 个分块
+                            {d.fileSize ? ` · ${formatBytes(d.fileSize)}` : ""}
+                            {d.createTime ? ` · ${d.createTime.replace("T", " ").slice(0, 16)}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      {props.onAskInMainChat ? (
+                        <button
+                          type="button"
+                          onClick={() => triggerMainChat(`请结合《${d.fileName}》帮我解答：`)}
+                          className="inline-flex shrink-0 items-center gap-0.5 text-xs text-primary hover:underline"
+                        >
+                          去主对话提问
+                          <ArrowUpRight className="size-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

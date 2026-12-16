@@ -4293,7 +4293,15 @@ export function SessionRoute() {
       notFoundMessage={activityRouteActive || standingChatSlot ? null : gatedRouteNotFoundMessage}
       mainContentTakeover={
         knowledgeMainOpen ? (
-          <KnowledgeBaseView />
+          <KnowledgeBaseView
+            onAskInMainChat={(prompt) => {
+              setKnowledgeMainOpen(false);
+              if (prompt && navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(prompt).catch(() => {});
+              }
+              toast.success("已切回主对话，提示词已复制到剪贴板，直接粘贴或提问即可");
+            }}
+          />
         ) : activityRouteActive ? null : extensionsMainOpen ? (
           <SettingsSurface
             standaloneExtensions

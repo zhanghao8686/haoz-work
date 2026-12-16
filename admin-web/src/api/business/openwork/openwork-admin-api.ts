@@ -132,6 +132,10 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/preview-chunks`, formData),
   uploadKbDocument: (orgId: string, kbId: string, formData: FormData) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/upload`, formData),
+  uploadKbDocumentAsync: (orgId: string, kbId: string, formData: FormData) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/upload-async`, formData),
+  uploadKbDocumentsBatch: (orgId: string, kbId: string, formData: FormData) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/upload-batch`, formData),
   retryKbDocument: (orgId: string, kbId: string, docId: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/retry`, {}),
   deleteKbDocument: (orgId: string, kbId: string, docId: string) =>
@@ -184,7 +188,9 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/delete`, {}),
   syncBiSchema: (orgId: string, dsId: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/sync-schema`, {}),
-  queryBi: (orgId: string, form: { datasourceId: string; question: string }) =>
+  saveBiAllowedTables: (orgId: string, dsId: string, allowedTables: string[]) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/allowed-tables`, { allowedTables }),
+  queryBi: (orgId: string, form: { datasourceId: string; question: string; history?: Array<Record<string, any>> }) =>
     postRequest(`/admin/openwork/den/org/${orgId}/bi/query`, form),
   executeBiManualSql: (orgId: string, form: { datasourceId: string; sql: string; question?: string }) =>
     postRequest(`/admin/openwork/den/org/${orgId}/bi/execute-sql`, form),

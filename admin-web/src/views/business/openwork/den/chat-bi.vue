@@ -1,33 +1,37 @@
 <!--
-  * 智能问数 ChatBI（Phase 3）
+  * 智能问数 ChatBI（V2.1 多轮分析 + 表白名单与枚举采样）
   * 左侧：已生效企业官方指标速查 + 最近问数审计记录
-  * 右侧：只读数据源切换与 Schema 同步、自然语言问数、可折叠并可手工修改重跑的只读 SQL、6 种 ECharts 视图一键切换与 CSV 导出
+  * 右侧：只读数据源切换、同步表结构、表白名单与枚举预览抽屉、多轮独立卡片流（每轮独立 6 视图/SQL 改写重跑/CSV 导出）与「开启新对话」
 -->
 <template>
   <div class="bi-page">
     <div class="page-head">
       <div>
         <h1 class="page-title">智能问数</h1>
-        <p class="page-desc">用自然语言查询已接入的只读业务库。系统优先匹配已生效的企业指标口径，经 AST 只读护栏校验后执行出图，不会改动任何业务数据</p>
+        <p class="page-desc">用自然语言查询白名单内的只读业务表；支持连续多轮追问下钻，每轮 SQL 均经 AST 只读与表白名单双护栏校验</p>
       </div>
       <a-space wrap>
-        <a-select v-model:value="selectedOrgId" style="width: 200px" placeholder="选择组织" @change="onOrgChange">
+        <a-select v-model:value="selectedOrgId" style="width: 190px" placeholder="选择组织" @change="onOrgChange">
           <a-select-option v-for="org in orgList" :key="org.id" :value="org.id">
             {{ org.name }}
           </a-select-option>
         </a-select>
-        <a-select v-model:value="selectedDsId" style="width: 240px" placeholder="选择只读数据源">
+        <a-select v-model:value="selectedDsId" style="width: 230px" placeholder="选择只读数据源" @change="onDsChange">
           <a-select-option v-for="ds in dsList" :key="ds.id" :value="ds.id">
             {{ ds.name }} ({{ ds.dbType }} · {{ ds.tableCount }}表)
           </a-select-option>
         </a-select>
         <a-button :loading="syncingSchema" :disabled="!selectedDsId" @click="handleSyncSchema">同步表结构</a-button>
+        <a-button :disabled="!currentDs" @click="openWhitelistDrawer">
+          表白名单 ({{ whitelistBadge }})
+        </a-button>
         <a-button :disabled="!selectedOrgId" @click="openDsModal">+ 配置数据源</a-button>
+        <a-button v-if="turns.length > 0" @click="resetConversation">开启新对话</a-button>
       </a-space>
     </div>
 
     <div class="bi-layout">
-      <!-- ==================== 左侧边栏：官方指标速查 + 最近问数 ==================== -->
+      <!-- ==================== 左侧边栏 ==================== -->
       <div class="bi-side">
         <a-card :bordered="false" size="small" class="side-card mb-12" title="已生效指标口径">
           <a-empty v-if="approvedMetrics.length === 0" :image="Empty.PRESENTED_IMAGE_SIMPLE" description="暂无已发布指标" />
@@ -64,18 +68,98 @@
         </a-card>
       </div>
 
-      <!-- ==================== 右侧问数画布 ==================== -->
+      <!-- ==================== 右侧多轮问数画布 ==================== -->
       <div class="bi-main">
-        <a-card :bordered="false" class="ask-card mb-16">
+        <!-- 多轮卡片流 -->
+        <div v-if="turns.length > 0" class="turns-stack mb-16">
+          <a-card v-for="(turn, idx) in turns" :key="turn.uid" :bordered="false" class="result-card">
+            <div class="res-head">
+              <a-space wrap>
+                <span class="turn-badge">第 {{ idx + 1 }} 轮</span>
+                <span class="res-title">{{ turn.question }}</span>
+                <a-tag v-for="m in turn.matchedMetrics" :key="m.id" color="purple">
+                  指标：{{ m.name }}
+                </a-tag>
+                <a-tag color="success">已过只读校验 · LIMIT 200 · {{ turn.durationMs }} ms</a-tag>
+                <a-tag v-if="turn.autoCorrected" color="blue">已自动修正 SQL</a-tag>
+              </a-space>
+              <a-space wrap>
+                <a-segmented
+                  v-model:value="turn.activeChartType"
+                  :options="chartTypeOptions"
+                  @change="() => renderTurnChart(turn)"
+                />
+                <a-button size="small" :disabled="turn.rows.length === 0" @click="exportCsv(turn)">导出 CSV</a-button>
+              </a-space>
+            </div>
+
+            <div class="res-summary">{{ turn.summary }}</div>
+
+            <!-- 可折叠且支持手工微调重跑的只读 SQL -->
+            <div class="sql-box">
+              <a-button type="link" size="small" class="sql-toggle" @click="turn.sqlExpanded = !turn.sqlExpanded">
+                {{ turn.sqlExpanded ? '▼ 收起只读 SQL' : '▶ 查看或微调执行的只读 SQL' }}
+              </a-button>
+              <div v-if="turn.sqlExpanded" class="sql-editor-wrap">
+                <a-textarea v-model:value="turn.editableSql" :rows="4" class="sql-textarea" />
+                <div class="sql-actions">
+                  <span class="muted-text">支持直接微调只读 SELECT 语句，提交后依然强制通过 JSqlParser 只读与白名单护栏</span>
+                  <a-button size="small" type="primary" :loading="turn.rerunning" @click="runManualSqlForTurn(turn)">
+                    按修改后 SQL 重跑
+                  </a-button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 6 种视图渲染区 -->
+            <div class="viz-stage">
+              <div v-if="turn.activeChartType === 'kpi'" class="kpi-grid">
+                <div v-for="(val, col) in (turn.rows[0] || {})" :key="col" class="kpi-card">
+                  <div class="kpi-label">{{ col }}</div>
+                  <div class="kpi-val">{{ val }}</div>
+                </div>
+              </div>
+
+              <a-table
+                v-else-if="turn.activeChartType === 'table'"
+                :data-source="turn.rows"
+                :columns="buildTableColumns(turn.columns)"
+                size="small"
+                :scroll="{ x: true }"
+                :pagination="{ pageSize: 12, showSizeChanger: false }"
+              />
+
+              <div v-else :ref="(el) => bindTurnChartEl(turn.uid, el as HTMLElement | null)" class="bi-chart-canvas" />
+            </div>
+
+            <div v-if="turn.followUps?.length && idx === turns.length - 1" class="followup-row">
+              <span class="muted-text">继续下钻：</span>
+              <a-tag v-for="f in turn.followUps" :key="f" class="sample-tag" @click="fillAndRun(f)">
+                {{ f }}
+              </a-tag>
+            </div>
+          </a-card>
+        </div>
+
+        <a-card v-else :bordered="false" class="empty-result-card mb-16">
+          <a-empty description="选择只读数据源并输入业务问题，支持连续多轮追问下钻与 6 种图表切换" />
+        </a-card>
+
+        <!-- 底部提问框（带当前上下文轮数轻提示） -->
+        <a-card :bordered="false" class="ask-card">
+          <div v-if="turns.length > 0" class="context-strip">
+            <span class="muted-text">当前为连续追问模式（自动关联最近 {{ Math.min(3, turns.length) }} 轮 SQL 上下文）</span>
+            <a-button type="link" size="small" @click="resetConversation">新开话题</a-button>
+          </div>
           <div class="ask-row">
             <a-input
               v-model:value="questionInput"
               size="large"
-              placeholder="输入您想查的业务数据，例如：统计近 6 个月各月销售额趋势"
+              :placeholder="turns.length > 0 ? '继续追问，例如：只看华东区并按金额降序排列' : '输入您想查的业务数据，例如：统计近 6 个月各月销售额趋势'"
               @pressEnter="runNaturalQuery"
             />
             <a-button type="primary" size="large" :loading="querying" :disabled="!selectedDsId" @click="runNaturalQuery">
-              查询并出图
+              {{ turns.length > 0 ? '发送追问' : '查询并出图' }}
             </a-button>
           </div>
           <div class="sample-row">
@@ -83,90 +167,58 @@
             <a-tag v-for="q in sampleQuestions" :key="q" class="sample-tag" @click="fillAndRun(q)">{{ q }}</a-tag>
           </div>
         </a-card>
-
-        <a-card v-if="currentResult" :bordered="false" class="result-card">
-          <div class="res-head">
-            <a-space wrap>
-              <span class="res-title">查询结果</span>
-              <a-tag v-for="m in currentResult.matchedMetrics" :key="m.id" color="purple">
-                命中指标：{{ m.name }} ({{ m.metricNo }})
-              </a-tag>
-              <a-tag color="success">已过只读校验 · LIMIT 200 · {{ currentResult.durationMs }} ms</a-tag>
-              <a-tag v-if="currentResult.autoCorrected" color="blue">已自动修正 SQL</a-tag>
-            </a-space>
-            <a-space wrap>
-              <a-segmented
-                v-model:value="activeChartType"
-                :options="chartTypeOptions"
-                @change="onChartTypeChange"
-              />
-              <a-button size="small" :disabled="currentResult.rows.length === 0" @click="exportCsv">导出 CSV</a-button>
-            </a-space>
-          </div>
-
-          <div class="res-summary">{{ currentResult.summary }}</div>
-
-          <!-- 可折叠且支持手工微调重跑的只读 SQL -->
-          <div class="sql-box">
-            <a-button type="link" size="small" class="sql-toggle" @click="sqlExpanded = !sqlExpanded">
-              {{ sqlExpanded ? '▼ 收起只读 SQL' : '▶ 查看或微调执行的只读 SQL' }}
-            </a-button>
-            <div v-if="sqlExpanded" class="sql-editor-wrap">
-              <a-textarea v-model:value="editableSql" :rows="4" class="sql-textarea" />
-              <div class="sql-actions">
-                <span class="muted-text">支持直接微调只读 SELECT 语句，提交后依然强制通过 JSqlParser 只读安全护栏</span>
-                <a-button size="small" type="primary" :loading="runningManualSql" @click="runManualSql">
-                  按修改后 SQL 重跑
-                </a-button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 6 种视图渲染区 -->
-          <div class="viz-stage">
-            <!-- KPI 指标卡 -->
-            <div v-if="activeChartType === 'kpi'" class="kpi-grid">
-              <div v-for="(val, col) in (currentResult.rows[0] || {})" :key="col" class="kpi-card">
-                <div class="kpi-label">{{ col }}</div>
-                <div class="kpi-val">{{ val }}</div>
-              </div>
-            </div>
-
-            <!-- 明细表 -->
-            <a-table
-              v-else-if="activeChartType === 'table'"
-              :data-source="currentResult.rows"
-              :columns="tableColumns"
-              size="small"
-              :scroll="{ x: true }"
-              :pagination="{ pageSize: 15, showSizeChanger: false }"
-            />
-
-            <!-- ECharts 4 种图形（柱状图 / 折线图 / 水平排行 / 环形占比） -->
-            <div v-else ref="biChartRef" class="bi-chart-canvas" />
-          </div>
-
-          <!-- 下钻追问建议 -->
-          <div v-if="currentResult.followUps?.length" class="followup-row">
-            <span class="muted-text">继续下钻：</span>
-            <a-tag
-              v-for="f in currentResult.followUps"
-              :key="f"
-              class="sample-tag"
-              @click="fillQuestion(f)"
-            >
-              {{ f }}
-            </a-tag>
-          </div>
-        </a-card>
-
-        <a-card v-else :bordered="false" class="empty-result-card">
-          <a-empty description="选择只读数据源并输入业务问题，系统将自动匹配官方指标、生成受控只读 SQL 并渲染可视化图表" />
-        </a-card>
       </div>
     </div>
 
-    <!-- 配置只读数据源弹窗 -->
+    <!-- ==================== 表白名单与枚举采样抽屉 ==================== -->
+    <a-drawer
+      v-model:open="wlDrawerOpen"
+      :title="`表白名单与枚举样本 · ${currentDs?.name || ''}`"
+      width="600px"
+    >
+      <a-alert
+        type="info"
+        show-icon
+        class="mb-16"
+        message="仅勾选的表会进入模型提示词与允许查询；未勾选的表在 SQL 执行前会被安全护栏直接拦截。枚举样本仅采样前 500 行内存去重，不扫描全表。"
+      />
+      <a-empty v-if="schemaTables.length === 0" description="尚未同步表结构，请先点击页面顶部「同步表结构」" />
+      <div v-else class="wl-list">
+        <div v-for="tbl in schemaTables" :key="tableKey(tbl)" class="wl-item">
+          <div class="wl-item-head">
+            <a-checkbox
+              :checked="wlSelected.includes(tbl.table)"
+              @change="(e: any) => toggleWlTable(tbl.table, e.target.checked)"
+            >
+              <strong>{{ tbl.schema ? `${tbl.schema}.` : '' }}{{ tbl.table }}</strong>
+              <span v-if="tbl.comment" class="muted-text">（{{ tbl.comment }}）</span>
+            </a-checkbox>
+            <a-tag :color="wlSelected.includes(tbl.table) ? 'success' : 'default'">
+              {{ wlSelected.includes(tbl.table) ? '允许问数' : '未授权' }}
+            </a-tag>
+          </div>
+          <div class="wl-cols">
+            <span v-for="col in (tbl.columns || []).slice(0, 10)" :key="col.name" class="col-pill">
+              {{ col.name }}
+              <span v-if="col.sampleValues?.length" class="sample-text">
+                [{{ col.sampleValues.slice(0, 4).join('/') }}]
+              </span>
+            </span>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span class="muted-text">已勾选 {{ wlSelected.length }} / {{ schemaTables.length }} 张表（留空表示暂不限制）</span>
+          <a-space>
+            <a-button @click="wlDrawerOpen = false">取消</a-button>
+            <a-button type="primary" :loading="savingWl" @click="saveWhitelist">保存并采样枚举值</a-button>
+          </a-space>
+        </div>
+      </template>
+    </a-drawer>
+
+    <!-- ==================== 配置只读数据源弹窗 ==================== -->
     <a-modal
       v-model:open="dsModalOpen"
       title="新增只读业务数据源"
@@ -193,7 +245,7 @@
         <a-form-item label="JDBC 连接地址" required>
           <a-input
             v-model:value="dsForm.jdbcUrl"
-            :placeholder="dsForm.dbType === 'mysql' ? 'jdbc:mysql://127.0.0.1:3306/sales_db' : 'jdbc:postgresql://127.0.0.1:5432/haoz_work?currentSchema=public'"
+            :placeholder="dsForm.dbType === 'mysql' ? 'jdbc:mysql://127.0.0.1:3306/sales_db' : 'jdbc:postgresql://127.0.0.1:5432/haoz_work?currentSchema=knowledge'"
           />
         </a-form-item>
         <a-row :gutter="12">
@@ -219,6 +271,23 @@ import { Empty, message } from 'ant-design-vue';
 import * as echarts from 'echarts';
 import { openworkAdminApi } from '/@/api/business/openwork/openwork-admin-api';
 
+interface BiTurn {
+  uid: string;
+  question: string;
+  matchedMetrics: any[];
+  sql: string;
+  editableSql: string;
+  sqlExpanded: boolean;
+  rerunning: boolean;
+  autoCorrected: boolean;
+  activeChartType: string;
+  summary: string;
+  columns: string[];
+  rows: any[];
+  durationMs: number;
+  followUps: string[];
+}
+
 const orgList = ref<any[]>([]);
 const selectedOrgId = ref('');
 const dsList = ref<any[]>([]);
@@ -228,15 +297,11 @@ const queryLogs = ref<any[]>([]);
 
 const syncingSchema = ref(false);
 const querying = ref(false);
-const runningManualSql = ref(false);
 const questionInput = ref('');
-const currentResult = ref<any | null>(null);
-const activeChartType = ref<string>('bar');
-const sqlExpanded = ref(false);
-const editableSql = ref('');
+const turns = ref<BiTurn[]>([]);
 
-const biChartRef = ref<HTMLElement | null>(null);
-let biChart: echarts.ECharts | null = null;
+const chartEls = new Map<string, HTMLElement>();
+const chartInstances = new Map<string, echarts.ECharts>();
 
 const sampleQuestions = [
   '统计近 6 个月各月销售额趋势',
@@ -253,6 +318,12 @@ const chartTypeOptions = [
   { label: '明细表', value: 'table' },
 ];
 
+// 白名单抽屉
+const wlDrawerOpen = ref(false);
+const savingWl = ref(false);
+const wlSelected = ref<string[]>([]);
+
+// 数据源弹窗
 const dsModalOpen = ref(false);
 const savingDs = ref(false);
 const dsForm = reactive({
@@ -263,14 +334,29 @@ const dsForm = reactive({
   password: '',
 });
 
-const tableColumns = computed(() =>
-  (currentResult.value?.columns || []).map((col: string) => ({
-    title: col,
-    dataIndex: col,
-    key: col,
-    ellipsis: true,
-  }))
-);
+const currentDs = computed(() => dsList.value.find((d) => d.id === selectedDsId.value) || null);
+const schemaTables = computed<any[]>(() => currentDs.value?.tables || []);
+const whitelistBadge = computed(() => {
+  const total = schemaTables.value.length;
+  const allowed = (currentDs.value?.allowedTables || []).length;
+  return allowed > 0 ? `${allowed}/${total} 表` : `未限制/${total} 表`;
+});
+
+function tableKey(tbl: any) {
+  return `${tbl.schema || ''}.${tbl.table}`;
+}
+
+function buildTableColumns(cols: string[]) {
+  return (cols || []).map((col) => ({ title: col, dataIndex: col, key: col, ellipsis: true }));
+}
+
+function bindTurnChartEl(uid: string, el: HTMLElement | null) {
+  if (el) {
+    chartEls.set(uid, el);
+  } else {
+    chartEls.delete(uid);
+  }
+}
 
 async function initPage() {
   try {
@@ -287,7 +373,7 @@ async function initPage() {
 
 async function onOrgChange() {
   selectedDsId.value = '';
-  currentResult.value = null;
+  resetConversation();
   if (!selectedOrgId.value) return;
   const [dsRes, metricRes, logRes] = await Promise.all([
     openworkAdminApi.listBiDatasources(selectedOrgId.value),
@@ -300,6 +386,10 @@ async function onOrgChange() {
   if (dsList.value.length > 0) {
     selectedDsId.value = dsList.value[0].id;
   }
+}
+
+function onDsChange() {
+  resetConversation();
 }
 
 function openDsModal() {
@@ -334,11 +424,41 @@ async function handleSyncSchema() {
   try {
     const res = await openworkAdminApi.syncBiSchema(selectedOrgId.value, selectedDsId.value);
     message.success(`表结构同步成功，共采集 ${res.data?.tableCount ?? 0} 张表`);
-    await onOrgChange();
+    const dsRes = await openworkAdminApi.listBiDatasources(selectedOrgId.value);
+    dsList.value = dsRes.data || [];
   } catch (e: any) {
     message.error(e?.message || '同步表结构失败');
   } finally {
     syncingSchema.value = false;
+  }
+}
+
+function openWhitelistDrawer() {
+  wlSelected.value = [...(currentDs.value?.allowedTables || [])];
+  wlDrawerOpen.value = true;
+}
+
+function toggleWlTable(tableName: string, checked: boolean) {
+  if (checked && !wlSelected.value.includes(tableName)) {
+    wlSelected.value.push(tableName);
+  } else if (!checked) {
+    wlSelected.value = wlSelected.value.filter((t) => t !== tableName);
+  }
+}
+
+async function saveWhitelist() {
+  if (!selectedDsId.value) return;
+  savingWl.value = true;
+  try {
+    await openworkAdminApi.saveBiAllowedTables(selectedOrgId.value, selectedDsId.value, wlSelected.value);
+    message.success('白名单已保存并完成枚举样本刷新');
+    wlDrawerOpen.value = false;
+    const dsRes = await openworkAdminApi.listBiDatasources(selectedOrgId.value);
+    dsList.value = dsRes.data || [];
+  } catch (e: any) {
+    message.error(e?.message || '保存白名单失败');
+  } finally {
+    savingWl.value = false;
   }
 }
 
@@ -353,22 +473,37 @@ function fillAndRun(q: string) {
   }
 }
 
+function resetConversation() {
+  chartInstances.forEach((inst) => inst.dispose());
+  chartInstances.clear();
+  chartEls.clear();
+  turns.value = [];
+}
+
 async function runNaturalQuery() {
   if (!selectedDsId.value) {
     message.warning('请先配置并选择一个只读数据源');
     return;
   }
-  if (!questionInput.value.trim()) {
+  const q = questionInput.value.trim();
+  if (!q) {
     message.warning('请输入要查询的数据问题');
     return;
   }
   querying.value = true;
   try {
+    const history = turns.value.slice(-3).map((t) => ({
+      question: t.question,
+      sql: t.sql,
+      summary: t.summary,
+    }));
     const res = await openworkAdminApi.queryBi(selectedOrgId.value, {
       datasourceId: selectedDsId.value,
-      question: questionInput.value.trim(),
+      question: q,
+      history,
     });
-    applyQueryResult(res.data);
+    questionInput.value = '';
+    await appendTurn(res.data);
     refreshLogs();
   } catch (e: any) {
     message.error(e?.message || '问数失败');
@@ -377,63 +512,77 @@ async function runNaturalQuery() {
   }
 }
 
-async function runManualSql() {
-  if (!selectedDsId.value || !editableSql.value.trim()) return;
-  runningManualSql.value = true;
+async function runManualSqlForTurn(turn: BiTurn) {
+  if (!selectedDsId.value || !turn.editableSql.trim()) return;
+  turn.rerunning = true;
   try {
     const res = await openworkAdminApi.executeBiManualSql(selectedOrgId.value, {
       datasourceId: selectedDsId.value,
-      sql: editableSql.value.trim(),
-      question: questionInput.value.trim() || '手工微调只读 SQL',
+      sql: turn.editableSql.trim(),
+      question: turn.question,
     });
-    applyQueryResult(res.data);
+    const d = res.data || {};
+    turn.sql = d.sql || turn.editableSql;
+    turn.editableSql = turn.sql;
+    turn.summary = d.summary || '';
+    turn.columns = d.columns || [];
+    turn.rows = d.rows || [];
+    turn.durationMs = d.durationMs || 0;
+    turn.activeChartType = d.recommendedChart || turn.activeChartType;
+    await nextTick();
+    renderTurnChart(turn);
     refreshLogs();
     message.success('已按修改后的只读 SQL 重跑完成');
   } catch (e: any) {
     message.error(e?.message || 'SQL 执行失败');
   } finally {
-    runningManualSql.value = false;
+    turn.rerunning = false;
   }
 }
 
-async function refreshLogs() {
-  if (!selectedOrgId.value) return;
-  try {
-    const res = await openworkAdminApi.listBiLogs(selectedOrgId.value, 20);
-    queryLogs.value = res.data || [];
-  } catch {
-    // ignore
-  }
-}
-
-async function applyQueryResult(data: any) {
-  currentResult.value = data;
-  editableSql.value = data?.sql || '';
-  activeChartType.value = data?.recommendedChart || 'table';
+async function appendTurn(data: any) {
+  const turn: BiTurn = reactive({
+    uid: `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    question: data?.question || '',
+    matchedMetrics: data?.matchedMetrics || [],
+    sql: data?.sql || '',
+    editableSql: data?.sql || '',
+    sqlExpanded: false,
+    rerunning: false,
+    autoCorrected: Boolean(data?.autoCorrected),
+    activeChartType: data?.recommendedChart || 'table',
+    summary: data?.summary || '',
+    columns: data?.columns || [],
+    rows: data?.rows || [],
+    durationMs: data?.durationMs || 0,
+    followUps: data?.followUps || [],
+  });
+  turns.value.push(turn);
   await nextTick();
-  renderBiChart();
+  renderTurnChart(turn);
 }
 
-async function onChartTypeChange() {
+async function renderTurnChart(turn: BiTurn) {
   await nextTick();
-  renderBiChart();
-}
-
-function renderBiChart() {
-  if (!currentResult.value) return;
-  if (activeChartType.value === 'table' || activeChartType.value === 'kpi') {
-    biChart?.dispose();
-    biChart = null;
+  const existing = chartInstances.get(turn.uid);
+  if (turn.activeChartType === 'table' || turn.activeChartType === 'kpi') {
+    if (existing) {
+      existing.dispose();
+      chartInstances.delete(turn.uid);
+    }
     return;
   }
-  if (!biChartRef.value) return;
-  if (!biChart) {
-    biChart = echarts.init(biChartRef.value);
+  const el = chartEls.get(turn.uid);
+  if (!el) return;
+  let inst = existing;
+  if (!inst) {
+    inst = echarts.init(el);
+    chartInstances.set(turn.uid, inst);
   }
-  const cols: string[] = currentResult.value.columns || [];
-  const rows: any[] = currentResult.value.rows || [];
+  const cols = turn.columns || [];
+  const rows = turn.rows || [];
   if (cols.length < 2 || rows.length === 0) {
-    biChart.clear();
+    inst.clear();
     return;
   }
   const xCol = cols[0];
@@ -441,8 +590,8 @@ function renderBiChart() {
   const xData = rows.map((r) => String(r[xCol] ?? ''));
   const yData = rows.map((r) => Number(r[yCol] ?? 0));
 
-  if (activeChartType.value === 'pie') {
-    biChart.setOption(
+  if (turn.activeChartType === 'pie') {
+    inst.setOption(
       {
         tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
         legend: { bottom: 0 },
@@ -460,9 +609,8 @@ function renderBiChart() {
     );
     return;
   }
-
-  if (activeChartType.value === 'hbar') {
-    biChart.setOption(
+  if (turn.activeChartType === 'hbar') {
+    inst.setOption(
       {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
         grid: { left: 110, right: 32, top: 20, bottom: 30 },
@@ -482,9 +630,8 @@ function renderBiChart() {
     );
     return;
   }
-
-  const isLine = activeChartType.value === 'line';
-  biChart.setOption(
+  const isLine = turn.activeChartType === 'line';
+  inst.setOption(
     {
       tooltip: { trigger: 'axis' },
       grid: { left: 56, right: 24, top: 24, bottom: 40 },
@@ -506,12 +653,23 @@ function renderBiChart() {
   );
 }
 
-function exportCsv() {
-  if (!currentResult.value?.columns?.length) return;
-  const cols: string[] = currentResult.value.columns;
-  const rows: any[] = currentResult.value.rows || [];
+async function refreshLogs() {
+  if (!selectedOrgId.value) return;
+  try {
+    const res = await openworkAdminApi.listBiLogs(selectedOrgId.value, 20);
+    queryLogs.value = res.data || [];
+  } catch {
+    // ignore
+  }
+}
+
+function exportCsv(turn: BiTurn) {
+  if (!turn.columns?.length) return;
   const escape = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [cols.map(escape).join(','), ...rows.map((r) => cols.map((c) => escape(r[c])).join(','))];
+  const lines = [
+    turn.columns.map(escape).join(','),
+    ...turn.rows.map((r) => turn.columns.map((c) => escape(r[c])).join(',')),
+  ];
   const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -522,7 +680,7 @@ function exportCsv() {
 }
 
 function onResize() {
-  biChart?.resize();
+  chartInstances.forEach((inst) => inst.resize());
 }
 
 onMounted(() => {
@@ -532,244 +690,54 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize);
-  biChart?.dispose();
-  biChart = null;
+  resetConversation();
 });
 </script>
 
 <style scoped lang="less">
-.bi-page {
-  padding: 4px 0 24px;
-}
-
-.page-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-
-.page-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.page-desc {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #6b7280;
-}
-
-.bi-layout {
-  display: grid;
-  grid-template-columns: 290px 1fr;
-  gap: 16px;
-
-  @media (max-width: 1024px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.side-card,
-.ask-card,
-.result-card,
-.empty-result-card {
-  border-radius: 12px;
-}
-
-.mb-12 {
-  margin-bottom: 12px;
-}
-
-.mb-16 {
-  margin-bottom: 16px;
-}
-
-.metric-quick-list,
-.log-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 280px;
-  overflow-y: auto;
-}
-
-.metric-quick-item,
-.log-item {
-  border: 1px solid var(--hw-border, #e5e7eb);
-  border-radius: 8px;
-  padding: 8px 10px;
-  cursor: pointer;
-  transition: border-color 0.15s ease;
-
-  &:hover {
-    border-color: #2563eb;
-  }
-}
-
-.mq-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-}
-
-.mq-name {
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.mq-no {
-  font-size: 11px;
-  color: #6b7280;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.mq-def {
-  font-size: 12px;
-  color: #4b5563;
-  margin-top: 2px;
-}
-
-.mq-formula {
-  font-size: 11px;
-  color: #4f46e5;
-  margin-top: 2px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.log-q {
-  font-size: 12px;
-  font-weight: 500;
-  margin-bottom: 4px;
-}
-
-.log-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.ask-row {
-  display: flex;
-  gap: 10px;
-}
-
-.sample-row {
-  margin-top: 10px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.sample-tag {
-  cursor: pointer;
-}
-
-.res-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.res-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.res-summary {
-  padding: 10px 14px;
-  border-radius: 8px;
-  background: rgba(37, 99, 235, 0.05);
-  color: #1f2937;
-  font-size: 13px;
-  margin-bottom: 12px;
-}
-
-.sql-box {
-  margin-bottom: 14px;
-}
-
-.sql-toggle {
-  padding-left: 0;
-}
-
-.sql-editor-wrap {
-  margin-top: 6px;
-  padding: 10px;
-  border: 1px solid var(--hw-border, #e5e7eb);
-  border-radius: 8px;
-  background: #f8fafc;
-}
-
-.sql-textarea {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
-}
-
-.sql-actions {
-  margin-top: 8px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.viz-stage {
-  min-height: 320px;
-}
-
-.bi-chart-canvas {
-  width: 100%;
-  height: 360px;
-}
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 12px;
-  padding: 12px 0;
-}
-
-.kpi-card {
-  border: 1px solid var(--hw-border, #e5e7eb);
-  border-radius: 10px;
-  padding: 16px;
-  background: var(--hw-surface, #ffffff);
-}
-
-.kpi-label {
-  font-size: 12px;
-  color: #6b7280;
-}
-
-.kpi-val {
-  margin-top: 6px;
-  font-size: 26px;
-  font-weight: 700;
-  color: #111827;
-}
-
-.followup-row {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--hw-border, #f3f4f6);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.muted-text {
-  font-size: 12px;
-  color: #6b7280;
-}
+.bi-page { padding: 4px 0 24px; }
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.page-title { margin: 0; font-size: 20px; font-weight: 600; }
+.page-desc { margin: 4px 0 0; font-size: 13px; color: #6b7280; }
+.bi-layout { display: grid; grid-template-columns: 290px 1fr; gap: 16px; @media (max-width: 1024px) { grid-template-columns: 1fr; } }
+.side-card, .ask-card, .result-card, .empty-result-card { border-radius: 12px; }
+.mb-12 { margin-bottom: 12px; }
+.mb-16 { margin-bottom: 16px; }
+.turns-stack { display: flex; flex-direction: column; gap: 16px; }
+.turn-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #111827; color: #fff; font-size: 11px; font-weight: 600; }
+.metric-quick-list, .log-list { display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow-y: auto; }
+.metric-quick-item, .log-item { border: 1px solid var(--hw-border, #e5e7eb); border-radius: 8px; padding: 8px 10px; cursor: pointer; &:hover { border-color: #2563eb; } }
+.mq-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.mq-name { font-weight: 600; font-size: 13px; }
+.mq-no { font-size: 11px; color: #6b7280; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mq-def { font-size: 12px; color: #4b5563; margin-top: 2px; }
+.mq-formula { font-size: 11px; color: #4f46e5; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.log-q { font-size: 12px; font-weight: 500; margin-bottom: 4px; }
+.log-meta { display: flex; justify-content: space-between; align-items: center; }
+.context-strip { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.ask-row { display: flex; gap: 10px; }
+.sample-row { margin-top: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sample-tag { cursor: pointer; }
+.res-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.res-title { font-size: 15px; font-weight: 600; }
+.res-summary { padding: 10px 14px; border-radius: 8px; background: rgba(37, 99, 235, 0.05); color: #1f2937; font-size: 13px; margin-bottom: 12px; }
+.sql-box { margin-bottom: 14px; }
+.sql-toggle { padding-left: 0; }
+.sql-editor-wrap { margin-top: 6px; padding: 10px; border: 1px solid var(--hw-border, #e5e7eb); border-radius: 8px; background: #f8fafc; }
+.sql-textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.sql-actions { margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.viz-stage { min-height: 280px; }
+.bi-chart-canvas { width: 100%; height: 340px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; padding: 12px 0; }
+.kpi-card { border: 1px solid var(--hw-border, #e5e7eb); border-radius: 10px; padding: 16px; background: var(--hw-surface, #ffffff); }
+.kpi-label { font-size: 12px; color: #6b7280; }
+.kpi-val { margin-top: 6px; font-size: 26px; font-weight: 700; color: #111827; }
+.followup-row { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hw-border, #f3f4f6); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wl-list { display: flex; flex-direction: column; gap: 10px; }
+.wl-item { border: 1px solid var(--hw-border, #e5e7eb); border-radius: 8px; padding: 10px 12px; }
+.wl-item-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.wl-cols { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+.col-pill { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: #f3f4f6; color: #374151; }
+.sample-text { color: #2563eb; margin-left: 3px; }
+.muted-text { font-size: 12px; color: #6b7280; }
 </style>

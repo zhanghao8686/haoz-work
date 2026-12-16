@@ -51,6 +51,14 @@
           <span class="muted-text">（{{ graphNodes.length }} 节点 / {{ graphEdges.length }} 关系）</span>
         </div>
         <a-space wrap>
+          <a-segmented
+            v-model:value="graphLayoutMode"
+            :options="[
+              { label: '4 层分层图', value: 'layered' },
+              { label: '力导向图', value: 'force' },
+            ]"
+            @change="renderGraphChart"
+          />
           <a-input
             v-model:value="graphKeyword"
             placeholder="输入节点词查 3~4 跳关联路径"
@@ -134,6 +142,9 @@
           <template v-if="column.key === 'name'">
             <div class="m-name">{{ record.name }}</div>
             <div class="m-sub">{{ record.metricNo }} · <code>{{ record.code }}</code></div>
+            <div v-if="record.aliases?.length" style="margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap;">
+              <a-tag v-for="a in record.aliases" :key="a" color="purple" size="small">{{ a }}</a-tag>
+            </div>
           </template>
           <template v-else-if="column.key === 'definition'">
             <div class="m-def">{{ record.definition }}</div>
@@ -249,6 +260,9 @@
             </a-form-item>
           </a-col>
         </a-row>
+        <a-form-item label="同义词 / 口语别名（逗号分隔，智能问数自动匹配）">
+          <a-input v-model:value="metricForm.aliasesText" placeholder="例如：GMV, 有效营收, 实收金额" />
+        </a-form-item>
         <a-form-item label="业务口径与排除条件" required>
           <a-textarea v-model:value="metricForm.definition" :rows="2" placeholder="说明统计口径、排除条件（如剔除已退货订单）" />
         </a-form-item>
@@ -286,6 +300,7 @@ const selectedKbId = ref('');
 const loadingGraph = ref(false);
 const extracting = ref(false);
 const graphStatus = ref('idle');
+const graphLayoutMode = ref<'layered' | 'force'>('layered');
 const graphKeyword = ref('');
 const maxHops = ref(3);
 const graphNodes = ref<any[]>([]);
@@ -325,6 +340,7 @@ const editingMetric = ref<any | null>(null);
 const metricForm = reactive({
   name: '',
   code: '',
+  aliasesText: '',
   domainName: '',
   definition: '',
   formulaExpr: '',
@@ -436,23 +452,40 @@ function renderGraphChart() {
     });
   }
 
-  const nodes = graphNodes.value.map((n) => ({
-    id: n.id,
-    name: n.name,
-    symbolSize: n.isSeed ? 44 : n.layer === 1 ? 40 : n.layer === 3 ? 34 : 30,
-    itemStyle: {
-      color: LAYER_COLORS[n.layer] || '#475569',
-      borderColor: n.isSeed ? '#111827' : '#ffffff',
-      borderWidth: n.isSeed ? 3 : 1.5,
-    },
-    label: {
-      show: true,
-      position: 'bottom',
-      fontSize: 12,
-      color: '#1f2937',
-    },
-    raw: n,
-  }));
+  const isLayered = graphLayoutMode.value === 'layered';
+  const layerBuckets: Record<number, any[]> = { 1: [], 2: [], 3: [], 4: [] };
+  graphNodes.value.forEach((n) => {
+    const l = Math.max(1, Math.min(4, Number(n.layer) || 3));
+    layerBuckets[l].push(n);
+  });
+
+  const nodes = graphNodes.value.map((n) => {
+    const layer = Math.max(1, Math.min(4, Number(n.layer) || 3));
+    const bucket = layerBuckets[layer];
+    const idxInLayer = bucket.indexOf(n);
+    const totalInLayer = Math.max(1, bucket.length);
+    const xPos = isLayered ? (layer - 1) * 260 + 120 : undefined;
+    const yPos = isLayered ? ((idxInLayer + 1) * 420) / (totalInLayer + 1) : undefined;
+    return {
+      id: n.id,
+      name: n.name,
+      x: xPos,
+      y: yPos,
+      symbolSize: n.isSeed ? 44 : n.layer === 1 ? 40 : n.layer === 3 ? 34 : 30,
+      itemStyle: {
+        color: LAYER_COLORS[n.layer] || '#475569',
+        borderColor: n.isSeed ? '#111827' : '#ffffff',
+        borderWidth: n.isSeed ? 3 : 1.5,
+      },
+      label: {
+        show: true,
+        position: 'bottom',
+        fontSize: 12,
+        color: '#1f2937',
+      },
+      raw: n,
+    };
+  });
 
   const edges = graphEdges.value.map((e) => ({
     source: e.source,
@@ -466,48 +499,53 @@ function renderGraphChart() {
     lineStyle: {
       color: '#cbd5e1',
       width: 1.5,
-      curveness: 0.12,
+      curveness: isLayered ? 0.08 : 0.12,
     },
     raw: e,
   }));
 
-  chartInstance.setOption({
-    tooltip: {
-      formatter: (p: any) => {
-        if (p.dataType === 'node' && p.data?.raw) {
-          const r = p.data.raw;
-          return `<b>[L${r.layer} ${layerLabel(r.layer)}] ${r.name}</b><br/>${r.description || '无说明'}`;
-        }
-        if (p.dataType === 'edge' && p.data?.raw) {
-          return `<b>关系：${p.data.raw.relationType}</b><br/>${p.data.raw.evidence || ''}`;
-        }
-        return '';
+  chartInstance.setOption(
+    {
+      tooltip: {
+        formatter: (p: any) => {
+          if (p.dataType === 'node' && p.data?.raw) {
+            const r = p.data.raw;
+            return `<b>[L${r.layer} ${layerLabel(r.layer)}] ${r.name}</b><br/>${r.description || '无说明'}`;
+          }
+          if (p.dataType === 'edge' && p.data?.raw) {
+            return `<b>关系：${p.data.raw.relationType}</b><br/>${p.data.raw.evidence || ''}`;
+          }
+          return '';
+        },
       },
+      series: [
+        {
+          type: 'graph',
+          layout: isLayered ? 'none' : 'force',
+          roam: true,
+          draggable: true,
+          center: isLayered ? undefined : ['50%', '50%'],
+          zoom: 1,
+          edgeSymbol: ['none', 'arrow'],
+          edgeSymbolSize: [4, 8],
+          force: isLayered
+            ? undefined
+            : {
+                repulsion: 260,
+                gravity: 0.12,
+                edgeLength: [80, 140],
+                layoutAnimation: false,
+              },
+          data: nodes,
+          links: edges,
+          emphasis: {
+            focus: 'adjacency',
+          },
+        },
+      ],
     },
-    series: [
-      {
-        type: 'graph',
-        layout: 'force',
-        roam: true,
-        draggable: true,
-        center: ['50%', '50%'],
-        zoom: 1,
-        edgeSymbol: ['none', 'arrow'],
-        edgeSymbolSize: [4, 8],
-        force: {
-          repulsion: 260,
-          gravity: 0.12,
-          edgeLength: [80, 140],
-          layoutAnimation: false,
-        },
-        data: nodes,
-        links: edges,
-        emphasis: {
-          focus: 'adjacency',
-        },
-      },
-    ],
-  });
+    true
+  );
   chartInstance.resize();
 }
 
@@ -592,6 +630,7 @@ function openMetricModal(record: any | null) {
     Object.assign(metricForm, {
       name: record.name || '',
       code: record.code || '',
+      aliasesText: Array.isArray(record.aliases) ? record.aliases.join(', ') : '',
       domainName: record.domainName || '',
       definition: record.definition || '',
       formulaExpr: record.formulaExpr || '',
@@ -603,6 +642,7 @@ function openMetricModal(record: any | null) {
     Object.assign(metricForm, {
       name: '',
       code: '',
+      aliasesText: '',
       domainName: '',
       definition: '',
       formulaExpr: '',
@@ -625,10 +665,15 @@ async function submitMetric() {
       .split(/[,，]/)
       .map((s) => s.trim())
       .filter(Boolean);
+    const aliases = metricForm.aliasesText
+      .split(/[,，、]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
     const payload = {
       kbId: selectedKbId.value || undefined,
       name: metricForm.name.trim(),
       code: metricForm.code.trim() || undefined,
+      aliases,
       domainName: metricForm.domainName.trim() || undefined,
       definition: metricForm.definition.trim(),
       formulaExpr: metricForm.formulaExpr.trim() || undefined,

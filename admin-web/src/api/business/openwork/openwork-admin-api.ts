@@ -190,6 +190,16 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/sync-schema`, {}),
   saveBiAllowedTables: (orgId: string, dsId: string, allowedTables: string[]) =>
     postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/allowed-tables`, { allowedTables }),
+  saveBiSensitiveColumns: (orgId: string, dsId: string, sensitiveColumns: string[]) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/sensitive-columns`, { sensitiveColumns }),
+  listBiGoldenSql: (orgId: string, dsId: string, keyword?: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/golden-sql`, keyword ? { keyword } : undefined),
+  createBiGoldenSql: (orgId: string, dsId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/datasources/${dsId}/golden-sql`, form),
+  updateBiGoldenSql: (orgId: string, id: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/golden-sql/${id}/update`, form),
+  deleteBiGoldenSql: (orgId: string, id: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/bi/golden-sql/${id}/delete`, {}),
   queryBi: (orgId: string, form: { datasourceId: string; question: string; history?: Array<Record<string, any>> }) =>
     postRequest(`/admin/openwork/den/org/${orgId}/bi/query`, form),
   executeBiManualSql: (orgId: string, form: { datasourceId: string; sql: string; question?: string }) =>

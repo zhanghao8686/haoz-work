@@ -22,8 +22,11 @@
           </a-select-option>
         </a-select>
         <a-button :loading="syncingSchema" :disabled="!selectedDsId" @click="handleSyncSchema">同步表结构</a-button>
+        <a-button :disabled="!currentDs" @click="openGoldenDrawer">
+          黄金 SQL 库 ({{ currentDs?.goldenSqlCount ?? 0 }})
+        </a-button>
         <a-button :disabled="!currentDs" @click="openWhitelistDrawer">
-          表白名单 ({{ whitelistBadge }})
+          白名单与敏感列 ({{ whitelistBadge }})
         </a-button>
         <a-button :disabled="!selectedOrgId" @click="openDsModal">+ 配置数据源</a-button>
         <a-button v-if="turns.length > 0" @click="resetConversation">开启新对话</a-button>
@@ -78,7 +81,10 @@
                 <span class="turn-badge">第 {{ idx + 1 }} 轮</span>
                 <span class="res-title">{{ turn.question }}</span>
                 <a-tag v-for="m in turn.matchedMetrics" :key="m.id" color="purple">
-                  指标：{{ m.name }}
+                  指标：{{ m.matchedAlias ? `${m.matchedAlias} → ${m.name}` : m.name }}
+                </a-tag>
+                <a-tag v-if="turn.matchedGoldenSqls?.length" color="blue">
+                  参考了 {{ turn.matchedGoldenSqls.length }} 条黄金 SQL
                 </a-tag>
                 <a-tag color="success">已过只读校验 · LIMIT 200 · {{ turn.durationMs }} ms</a-tag>
                 <a-tag v-if="turn.autoCorrected" color="blue">已自动修正 SQL</a-tag>
@@ -89,9 +95,20 @@
                   :options="chartTypeOptions"
                   @change="() => renderTurnChart(turn)"
                 />
+                <a-button size="small" type="primary" ghost :disabled="!turn.sql" @click="openCollectGoldenModal(turn)">
+                  收藏为黄金 SQL
+                </a-button>
                 <a-button size="small" :disabled="turn.rows.length === 0" @click="exportCsv(turn)">导出 CSV</a-button>
               </a-space>
             </div>
+
+            <a-alert
+              v-if="turn.maskedColumns?.length"
+              type="warning"
+              show-icon
+              class="mb-12"
+              :message="`已对 ${turn.maskedColumns.length} 个敏感列（${turn.maskedColumns.join('、')}）自动掩码脱敏，导出 CSV 同步脱敏。`"
+            />
 
             <div class="res-summary">{{ turn.summary }}</div>
 
@@ -170,53 +187,152 @@
       </div>
     </div>
 
-    <!-- ==================== 表白名单与枚举采样抽屉 ==================== -->
+    <!-- ==================== 表白名单与敏感列治理抽屉 ==================== -->
     <a-drawer
       v-model:open="wlDrawerOpen"
-      :title="`表白名单与枚举样本 · ${currentDs?.name || ''}`"
-      width="600px"
+      :title="`表白名单与敏感列治理 · ${currentDs?.name || ''}`"
+      width="620px"
     >
-      <a-alert
-        type="info"
-        show-icon
-        class="mb-16"
-        message="仅勾选的表会进入模型提示词与允许查询；未勾选的表在 SQL 执行前会被安全护栏直接拦截。枚举样本仅采样前 500 行内存去重，不扫描全表。"
-      />
-      <a-empty v-if="schemaTables.length === 0" description="尚未同步表结构，请先点击页面顶部「同步表结构」" />
-      <div v-else class="wl-list">
-        <div v-for="tbl in schemaTables" :key="tableKey(tbl)" class="wl-item">
-          <div class="wl-item-head">
-            <a-checkbox
-              :checked="wlSelected.includes(tbl.table)"
-              @change="(e: any) => toggleWlTable(tbl.table, e.target.checked)"
-            >
-              <strong>{{ tbl.schema ? `${tbl.schema}.` : '' }}{{ tbl.table }}</strong>
-              <span v-if="tbl.comment" class="muted-text">（{{ tbl.comment }}）</span>
-            </a-checkbox>
-            <a-tag :color="wlSelected.includes(tbl.table) ? 'success' : 'default'">
-              {{ wlSelected.includes(tbl.table) ? '允许问数' : '未授权' }}
-            </a-tag>
+      <a-tabs v-model:activeKey="govTab">
+        <a-tab-pane key="whitelist" tab="表白名单与枚举样本">
+          <a-alert
+            type="info"
+            show-icon
+            class="mb-16"
+            message="仅勾选的表会进入模型提示词与允许查询；未勾选的表在 SQL 执行前会被安全护栏直接拦截。枚举样本仅采样前 500 行内存去重，不扫描全表。"
+          />
+          <a-empty v-if="schemaTables.length === 0" description="尚未同步表结构，请先点击页面顶部「同步表结构」" />
+          <div v-else class="wl-list">
+            <div v-for="tbl in schemaTables" :key="tableKey(tbl)" class="wl-item">
+              <div class="wl-item-head">
+                <a-checkbox
+                  :checked="wlSelected.includes(tbl.table)"
+                  @change="(e: any) => toggleWlTable(tbl.table, e.target.checked)"
+                >
+                  <strong>{{ tbl.schema ? `${tbl.schema}.` : '' }}{{ tbl.table }}</strong>
+                  <span v-if="tbl.comment" class="muted-text">（{{ tbl.comment }}）</span>
+                </a-checkbox>
+                <a-tag :color="wlSelected.includes(tbl.table) ? 'success' : 'default'">
+                  {{ wlSelected.includes(tbl.table) ? '允许问数' : '未授权' }}
+                </a-tag>
+              </div>
+              <div class="wl-cols">
+                <span v-for="col in (tbl.columns || []).slice(0, 10)" :key="col.name" class="col-pill">
+                  {{ col.name }}
+                  <span v-if="col.sampleValues?.length" class="sample-text">
+                    [{{ col.sampleValues.slice(0, 4).join('/') }}]
+                  </span>
+                </span>
+              </div>
+            </div>
           </div>
-          <div class="wl-cols">
-            <span v-for="col in (tbl.columns || []).slice(0, 10)" :key="col.name" class="col-pill">
-              {{ col.name }}
-              <span v-if="col.sampleValues?.length" class="sample-text">
-                [{{ col.sampleValues.slice(0, 4).join('/') }}]
-              </span>
-            </span>
-          </div>
-        </div>
-      </div>
+        </a-tab-pane>
+
+        <a-tab-pane key="sensitive" tab="敏感列脱敏规则">
+          <a-alert
+            type="error"
+            show-icon
+            class="mb-16"
+            message="绝密凭证列（password / secret / token / private_key / api_key）默认从模型视野隐藏且在 SQL AST 层强制禁止查询，不可关闭。"
+          />
+          <a-form layout="vertical">
+            <a-form-item label="PII 与业务敏感列（查询结果与导出 CSV 自动打码脱敏）">
+              <a-select
+                v-model:value="sensitiveSelected"
+                mode="tags"
+                style="width: 100%"
+                placeholder="输入列名（如 phone）或表名.列名（如 crm_customer.email），回车添加"
+                :options="commonSensitivePresets"
+              />
+            </a-form-item>
+            <div class="muted-text">
+              常用快捷预设：phone（手机号）、id_card（身份证）、email（邮箱）、bank_card（银行卡）、salary（薪资）。
+            </div>
+          </a-form>
+        </a-tab-pane>
+      </a-tabs>
       <template #footer>
         <div style="display: flex; justify-content: space-between; align-items: center;">
-          <span class="muted-text">已勾选 {{ wlSelected.length }} / {{ schemaTables.length }} 张表（留空表示暂不限制）</span>
+          <span class="muted-text">
+            {{ govTab === 'whitelist' ? `已勾选 ${wlSelected.length} / ${schemaTables.length} 张表（留空不限制）` : `已配置 ${sensitiveSelected.length} 条敏感列脱敏规则` }}
+          </span>
           <a-space>
             <a-button @click="wlDrawerOpen = false">取消</a-button>
-            <a-button type="primary" :loading="savingWl" @click="saveWhitelist">保存并采样枚举值</a-button>
+            <a-button v-if="govTab === 'whitelist'" type="primary" :loading="savingWl" @click="saveWhitelist">
+              保存白名单并采样
+            </a-button>
+            <a-button v-else type="primary" :loading="savingSensitive" @click="saveSensitiveColumns">
+              保存脱敏规则
+            </a-button>
           </a-space>
         </div>
       </template>
     </a-drawer>
+
+    <!-- ==================== 黄金 SQL 示例库抽屉 ==================== -->
+    <a-drawer
+      v-model:open="goldenDrawerOpen"
+      :title="`黄金 SQL 示例库 · ${currentDs?.name || ''}`"
+      width="640px"
+    >
+      <div class="mb-12" style="display: flex; gap: 8px;">
+        <a-input
+          v-model:value="goldenKeyword"
+          placeholder="搜索问题、SQL 或备注"
+          allow-clear
+          @pressEnter="loadGoldenSqls"
+        />
+        <a-button @click="loadGoldenSqls">搜索</a-button>
+        <a-button type="primary" @click="openCreateGoldenModal">+ 新增示例</a-button>
+      </div>
+      <a-spin :spinning="loadingGolden">
+        <a-empty v-if="goldenList.length === 0" description="暂无黄金 SQL 示例，可在问数结果卡片一键收藏或点击右上角新增" />
+        <div v-else class="wl-list">
+          <div v-for="item in goldenList" :key="item.id" class="wl-item">
+            <div class="wl-item-head">
+              <strong>{{ item.question }}</strong>
+              <a-space size="small">
+                <a-tag color="blue">命中 {{ item.useCount }} 次</a-tag>
+                <a-switch :checked="item.enabled" size="small" @change="(v: any) => toggleGoldenEnabled(item, Boolean(v))" />
+                <a-button type="link" size="small" @click="tryGoldenQuestion(item)">试跑</a-button>
+                <a-popconfirm title="确认删除该黄金 SQL 示例？" ok-text="删除" cancel-text="取消" @confirm="removeGoldenSql(item)">
+                  <a-button type="link" danger size="small">删除</a-button>
+                </a-popconfirm>
+              </a-space>
+            </div>
+            <div v-if="item.description" class="muted-text" style="margin-bottom: 6px;">{{ item.description }}</div>
+            <pre class="golden-sql-pre">{{ item.sqlText }}</pre>
+          </div>
+        </div>
+      </a-spin>
+    </a-drawer>
+
+    <!-- ==================== 收藏 / 新增黄金 SQL 弹窗 ==================== -->
+    <a-modal
+      v-model:open="goldenModalOpen"
+      title="收藏为黄金 SQL 示例"
+      :confirm-loading="savingGolden"
+      width="600px"
+      @ok="submitGoldenSql"
+    >
+      <a-alert
+        type="info"
+        show-icon
+        class="mb-12"
+        message="保存前强制校验只读 SELECT、表白名单与绝密列护栏；后续相似提问会自动召回 Top-3 示例提升准确率。"
+      />
+      <a-form :model="goldenForm" layout="vertical">
+        <a-form-item label="典型业务问题" required>
+          <a-input v-model:value="goldenForm.question" placeholder="例如：统计华东区今年各月净销售额趋势" />
+        </a-form-item>
+        <a-form-item label="标准只读 SQL" required>
+          <a-textarea v-model:value="goldenForm.sqlText" :rows="5" class="sql-textarea" />
+        </a-form-item>
+        <a-form-item label="口径备注（可选）">
+          <a-input v-model:value="goldenForm.description" placeholder="说明过滤条件、特殊编码含义等" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
 
     <!-- ==================== 配置只读数据源弹窗 ==================== -->
     <a-modal
@@ -275,6 +391,8 @@ interface BiTurn {
   uid: string;
   question: string;
   matchedMetrics: any[];
+  matchedGoldenSqls: any[];
+  maskedColumns: string[];
   sql: string;
   editableSql: string;
   sqlExpanded: boolean;
@@ -318,10 +436,30 @@ const chartTypeOptions = [
   { label: '明细表', value: 'table' },
 ];
 
-// 白名单抽屉
+// 白名单与敏感列治理抽屉
 const wlDrawerOpen = ref(false);
+const govTab = ref('whitelist');
 const savingWl = ref(false);
+const savingSensitive = ref(false);
 const wlSelected = ref<string[]>([]);
+const sensitiveSelected = ref<string[]>([]);
+const commonSensitivePresets = [
+  { value: 'phone', label: 'phone（手机号）' },
+  { value: 'mobile', label: 'mobile（手机号）' },
+  { value: 'id_card', label: 'id_card（身份证号）' },
+  { value: 'email', label: 'email（邮箱）' },
+  { value: 'bank_card', label: 'bank_card（银行卡号）' },
+  { value: 'salary', label: 'salary（薪资）' },
+];
+
+// 黄金 SQL 示例库抽屉与收藏弹窗
+const goldenDrawerOpen = ref(false);
+const loadingGolden = ref(false);
+const goldenKeyword = ref('');
+const goldenList = ref<any[]>([]);
+const goldenModalOpen = ref(false);
+const savingGolden = ref(false);
+const goldenForm = reactive({ question: '', sqlText: '', description: '' });
 
 // 数据源弹窗
 const dsModalOpen = ref(false);
@@ -434,8 +572,108 @@ async function handleSyncSchema() {
 }
 
 function openWhitelistDrawer() {
+  govTab.value = 'whitelist';
   wlSelected.value = [...(currentDs.value?.allowedTables || [])];
+  sensitiveSelected.value = [...(currentDs.value?.sensitiveColumns || [])];
   wlDrawerOpen.value = true;
+}
+
+async function saveSensitiveColumns() {
+  if (!selectedDsId.value) return;
+  savingSensitive.value = true;
+  try {
+    await openworkAdminApi.saveBiSensitiveColumns(selectedOrgId.value, selectedDsId.value, sensitiveSelected.value);
+    message.success('敏感列脱敏规则已保存');
+    wlDrawerOpen.value = false;
+    const dsRes = await openworkAdminApi.listBiDatasources(selectedOrgId.value);
+    dsList.value = dsRes.data || [];
+  } catch (e: any) {
+    message.error(e?.message || '保存敏感列规则失败');
+  } finally {
+    savingSensitive.value = false;
+  }
+}
+
+async function openGoldenDrawer() {
+  goldenDrawerOpen.value = true;
+  await loadGoldenSqls();
+}
+
+async function loadGoldenSqls() {
+  if (!selectedOrgId.value || !selectedDsId.value) return;
+  loadingGolden.value = true;
+  try {
+    const res = await openworkAdminApi.listBiGoldenSql(selectedOrgId.value, selectedDsId.value, goldenKeyword.value.trim() || undefined);
+    goldenList.value = res.data || [];
+  } catch (e: any) {
+    message.error(e?.message || '加载黄金 SQL 列表失败');
+  } finally {
+    loadingGolden.value = false;
+  }
+}
+
+function openCollectGoldenModal(turn: BiTurn) {
+  Object.assign(goldenForm, { question: turn.question, sqlText: turn.editableSql || turn.sql, description: '' });
+  goldenModalOpen.value = true;
+}
+
+function openCreateGoldenModal() {
+  Object.assign(goldenForm, { question: '', sqlText: '', description: '' });
+  goldenModalOpen.value = true;
+}
+
+async function submitGoldenSql() {
+  if (!goldenForm.question.trim() || !goldenForm.sqlText.trim()) {
+    message.warning('请填写业务问题与标准 SQL');
+    return;
+  }
+  savingGolden.value = true;
+  try {
+    await openworkAdminApi.createBiGoldenSql(selectedOrgId.value, selectedDsId.value, {
+      question: goldenForm.question.trim(),
+      sqlText: goldenForm.sqlText.trim(),
+      description: goldenForm.description.trim() || undefined,
+    });
+    message.success('已通过安全护栏校验并收藏至黄金 SQL 库');
+    goldenModalOpen.value = false;
+    const dsRes = await openworkAdminApi.listBiDatasources(selectedOrgId.value);
+    dsList.value = dsRes.data || [];
+    if (goldenDrawerOpen.value) {
+      await loadGoldenSqls();
+    }
+  } catch (e: any) {
+    message.error(e?.message || '收藏失败');
+  } finally {
+    savingGolden.value = false;
+  }
+}
+
+async function toggleGoldenEnabled(item: any, enabled: boolean) {
+  try {
+    await openworkAdminApi.updateBiGoldenSql(selectedOrgId.value, item.id, { enabled });
+    item.enabled = enabled;
+    const dsRes = await openworkAdminApi.listBiDatasources(selectedOrgId.value);
+    dsList.value = dsRes.data || [];
+  } catch (e: any) {
+    message.error(e?.message || '更新状态失败');
+  }
+}
+
+async function removeGoldenSql(item: any) {
+  try {
+    await openworkAdminApi.deleteBiGoldenSql(selectedOrgId.value, item.id);
+    message.success('已删除');
+    await loadGoldenSqls();
+    const dsRes = await openworkAdminApi.listBiDatasources(selectedOrgId.value);
+    dsList.value = dsRes.data || [];
+  } catch (e: any) {
+    message.error(e?.message || '删除失败');
+  }
+}
+
+function tryGoldenQuestion(item: any) {
+  goldenDrawerOpen.value = false;
+  fillAndRun(item.question);
 }
 
 function toggleWlTable(tableName: string, checked: boolean) {
@@ -524,6 +762,7 @@ async function runManualSqlForTurn(turn: BiTurn) {
     const d = res.data || {};
     turn.sql = d.sql || turn.editableSql;
     turn.editableSql = turn.sql;
+    turn.maskedColumns = d.maskedColumns || [];
     turn.summary = d.summary || '';
     turn.columns = d.columns || [];
     turn.rows = d.rows || [];
@@ -545,6 +784,8 @@ async function appendTurn(data: any) {
     uid: `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     question: data?.question || '',
     matchedMetrics: data?.matchedMetrics || [],
+    matchedGoldenSqls: data?.matchedGoldenSqls || [],
+    maskedColumns: data?.maskedColumns || [],
     sql: data?.sql || '',
     editableSql: data?.sql || '',
     sqlExpanded: false,
@@ -739,5 +980,6 @@ onBeforeUnmount(() => {
 .wl-cols { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
 .col-pill { font-size: 11px; padding: 2px 7px; border-radius: 4px; background: #f3f4f6; color: #374151; }
 .sample-text { color: #2563eb; margin-left: 3px; }
+.golden-sql-pre { margin: 0; padding: 8px 10px; border-radius: 6px; background: #111827; color: #e5e7eb; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
 .muted-text { font-size: 12px; color: #6b7280; }
 </style>

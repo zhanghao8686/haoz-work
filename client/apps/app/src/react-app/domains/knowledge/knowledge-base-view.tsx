@@ -49,6 +49,7 @@ export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) =>
   const [searching, setSearching] = React.useState(false);
   const [hasSearched, setHasSearched] = React.useState(false);
   const [hits, setHits] = React.useState<SearchHit[]>([]);
+  const [graphPaths, setGraphPaths] = React.useState<string[]>([]);
 
   const getApiContext = React.useCallback(() => {
     const settings = readDenSettings();
@@ -116,6 +117,7 @@ export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) =>
     if (!q) {
       setHasSearched(false);
       setHits([]);
+      setGraphPaths([]);
       return;
     }
     const { baseUrl, token } = getApiContext();
@@ -138,10 +140,12 @@ export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) =>
       if (!resp.ok) {
         throw new Error(`检索失败 (${resp.status})`);
       }
-      const data = (await resp.json()) as { hits?: SearchHit[] };
+      const data = (await resp.json()) as { hits?: SearchHit[]; graphPaths?: string[] };
       setHits(Array.isArray(data.hits) ? data.hits : []);
+      setGraphPaths(Array.isArray(data.graphPaths) ? data.graphPaths : []);
     } catch {
       setHits([]);
+      setGraphPaths([]);
     } finally {
       setSearching(false);
     }
@@ -151,6 +155,7 @@ export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) =>
     setSearchQuery("");
     setHasSearched(false);
     setHits([]);
+    setGraphPaths([]);
   };
 
   const triggerMainChat = (customPrompt?: string) => {
@@ -311,6 +316,23 @@ export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) =>
                     返回文档目录
                   </button>
                 </div>
+                {graphPaths.length > 0 ? (
+                  <div className="rounded-xl border border-violet-500/25 bg-violet-500/5 p-3">
+                    <div className="mb-1.5 text-[11px] font-medium text-violet-600 dark:text-violet-300">
+                      图谱跨文档关联路径（GraphRAG 自动发现）
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {graphPaths.map((p) => (
+                        <span
+                          key={p}
+                          className="rounded-md border border-violet-500/20 bg-background/80 px-2 py-0.5 text-[11px] text-foreground"
+                        >
+                          {p}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 {hits.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
                     未检索到匹配片段，可换个关键词或点击右上角「在主对话中提问」让 AI 深度查找。

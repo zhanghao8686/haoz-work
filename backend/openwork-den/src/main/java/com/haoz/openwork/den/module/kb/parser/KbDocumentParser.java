@@ -4,6 +4,19 @@ import com.haoz.openwork.common.exception.DenApiException;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFShape;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTable;
+import org.apache.poi.xslf.usermodel.XSLFTableCell;
+import org.apache.poi.xslf.usermodel.XSLFTableRow;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
@@ -13,6 +26,10 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,9 +48,10 @@ import java.util.regex.Pattern;
 @Component
 public class KbDocumentParser {
 
-    public static final Set<String> SUPPORTED_EXTS = Set.of("md", "txt", "pdf", "docx");
+    public static final Set<String> SUPPORTED_EXTS = Set.of("md", "txt", "pdf", "docx", "xlsx", "csv", "pptx");
     public static final int DEFAULT_CHUNK_SIZE = 500;
     public static final int DEFAULT_CHUNK_OVERLAP = 80;
+    private static final int MAX_TABLE_ROWS_PER_CHUNK = 20;
 
     private static final Pattern MD_HEADING_PATTERN = Pattern.compile("^(#{1,6})\\s+(.+)$");
 
@@ -51,18 +69,28 @@ public class KbDocumentParser {
         }
         String ext = extractExtension(fileName);
         if (!SUPPORTED_EXTS.contains(ext)) {
-            throw DenApiException.badRequest("unsupported_file_type", "仅支持 .md / .txt / .pdf / .docx 格式文件");
+            throw DenApiException.badRequest("unsupported_file_type",
+                    "仅支持 .md / .txt / .pdf / .docx / .xlsx / .csv / .pptx 格式文件");
         }
 
         int chunkSize = normalizeChunkSize(chunkSizeParam);
         int chunkOverlap = normalizeChunkOverlap(chunkOverlapParam, chunkSize);
         String sep = normalizeSeparator(customSeparator);
 
+        // Excel / CSV 走表头重复保真切分，直接返回分块列表
+        if ("xlsx".equals(ext)) {
+            return parseXlsxToChunks(contentBytes, chunkSize);
+        }
+        if ("csv".equals(ext)) {
+            return parseCsvToChunks(contentBytes, chunkSize);
+        }
+
         List<SectionUnit> units = switch (ext) {
-            case "md" -> extractMarkdownUnits(new String(contentBytes, StandardCharsets.UTF_8));
-            case "txt" -> extractPlainTextUnits(new String(contentBytes, StandardCharsets.UTF_8));
+            case "md" -> extractMarkdownUnits(decodeTextSafely(contentBytes));
+            case "txt" -> extractPlainTextUnits(decodeTextSafely(contentBytes));
             case "pdf" -> extractPdfUnits(contentBytes);
             case "docx" -> extractDocxUnits(contentBytes);
+            case "pptx" -> extractPptxUnits(contentBytes);
             default -> List.of();
         };
 
@@ -152,33 +180,36 @@ public class KbDocumentParser {
         try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(bytes))) {
             String currentTitle = null;
             StringBuilder buf = new StringBuilder();
-            for (XWPFParagraph p : doc.getParagraphs()) {
-                String text = p.getText();
-                if (text == null || text.trim().isEmpty()) {
-                    continue;
-                }
-                String style = p.getStyle();
-                boolean isHeading = style != null && (style.toLowerCase(Locale.ROOT).contains("heading")
-                        || style.contains("标题"));
-                if (isHeading) {
-                    flushUnit(units, currentTitle, null, buf);
-                    currentTitle = truncateTitle(text.trim());
-                    buf.append(text.trim()).append("\n");
-                } else {
-                    buf.append(text.trim()).append("\n\n");
-                }
-            }
-            for (XWPFTable table : doc.getTables()) {
-                StringBuilder tableBuf = new StringBuilder();
-                for (XWPFTableRow row : table.getRows()) {
-                    List<String> cells = new ArrayList<>();
-                    for (XWPFTableCell cell : row.getTableCells()) {
-                        cells.add(cell.getText() == null ? "" : cell.getText().replaceAll("\\s+", " ").trim());
+            for (IBodyElement element : doc.getBodyElements()) {
+                if (element instanceof XWPFParagraph p) {
+                    String text = p.getText();
+                    if (text == null || text.trim().isEmpty()) {
+                        continue;
                     }
-                    tableBuf.append(String.join(" | ", cells)).append("\n");
-                }
-                if (!tableBuf.isEmpty()) {
-                    buf.append(tableBuf).append("\n");
+                    String style = p.getStyle();
+                    boolean isHeading = style != null && (style.toLowerCase(Locale.ROOT).contains("heading")
+                            || style.contains("标题"));
+                    if (isHeading) {
+                        flushUnit(units, currentTitle, null, buf);
+                        currentTitle = truncateTitle(text.trim());
+                        buf.append(text.trim()).append("\n");
+                    } else {
+                        buf.append(text.trim()).append("\n\n");
+                    }
+                } else if (element instanceof XWPFTable table) {
+                    List<List<String>> rows = new ArrayList<>();
+                    for (XWPFTableRow row : table.getRows()) {
+                        List<String> cells = new ArrayList<>();
+                        for (XWPFTableCell cell : row.getTableCells()) {
+                            cells.add(cleanTableCell(cell.getText()));
+                        }
+                        if (cells.stream().anyMatch(s -> !s.isEmpty())) {
+                            rows.add(cells);
+                        }
+                    }
+                    if (!rows.isEmpty()) {
+                        buf.append(formatMarkdownTable(rows.get(0), rows.subList(1, rows.size()))).append("\n\n");
+                    }
                 }
             }
             flushUnit(units, currentTitle, null, buf);
@@ -186,6 +217,253 @@ public class KbDocumentParser {
             throw DenApiException.badRequest("docx_parse_failed", "Word (.docx) 解析失败：" + ex.getMessage());
         }
         return units;
+    }
+
+    /**
+     * 解析 PowerPoint (.pptx)：按幻灯片页提取标题、文本框与表格，保留页码。
+     */
+    private List<SectionUnit> extractPptxUnits(byte[] bytes) {
+        List<SectionUnit> units = new ArrayList<>();
+        try (XMLSlideShow ppt = new XMLSlideShow(new ByteArrayInputStream(bytes))) {
+            List<XSLFSlide> slides = ppt.getSlides();
+            for (int i = 0; i < slides.size(); i++) {
+                XSLFSlide slide = slides.get(i);
+                String slideTitle = truncateTitle(slide.getTitle());
+                StringBuilder buf = new StringBuilder();
+                for (XSLFShape shape : slide.getShapes()) {
+                    if (shape instanceof XSLFTextShape textShape) {
+                        String text = textShape.getText();
+                        if (text != null && !text.trim().isEmpty()) {
+                            if (slideTitle == null) {
+                                slideTitle = truncateTitle(firstNonBlankLine(text));
+                            }
+                            buf.append(text.trim()).append("\n\n");
+                        }
+                    } else if (shape instanceof XSLFTable table) {
+                        List<List<String>> rows = new ArrayList<>();
+                        for (XSLFTableRow row : table.getRows()) {
+                            List<String> cells = new ArrayList<>();
+                            for (XSLFTableCell cell : row.getCells()) {
+                                cells.add(cleanTableCell(cell.getText()));
+                            }
+                            if (cells.stream().anyMatch(s -> !s.isEmpty())) {
+                                rows.add(cells);
+                            }
+                        }
+                        if (!rows.isEmpty()) {
+                            buf.append(formatMarkdownTable(rows.get(0), rows.subList(1, rows.size()))).append("\n\n");
+                        }
+                    }
+                }
+                flushUnit(units, slideTitle != null ? slideTitle : "第 " + (i + 1) + " 页", i + 1, buf);
+            }
+        } catch (IOException ex) {
+            throw DenApiException.badRequest("pptx_parse_failed", "PPT (.pptx) 解析失败：" + ex.getMessage());
+        }
+        return units;
+    }
+
+    /**
+     * 解析 Excel (.xlsx)：按 Sheet 保留首行表头，每块自动重复拼接表头并输出 Markdown 表格。
+     */
+    private List<KbParsedChunk> parseXlsxToChunks(byte[] bytes, int chunkSize) {
+        List<KbParsedChunk> result = new ArrayList<>();
+        DataFormatter formatter = new DataFormatter();
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            int chunkIdx = 0;
+            for (int s = 0; s < workbook.getNumberOfSheets(); s++) {
+                Sheet sheet = workbook.getSheetAt(s);
+                if (sheet == null) {
+                    continue;
+                }
+                String sheetName = truncateTitle(sheet.getSheetName());
+                List<List<String>> rows = new ArrayList<>();
+                int maxCols = 0;
+                for (Row row : sheet) {
+                    if (row == null || row.getLastCellNum() <= 0) {
+                        continue;
+                    }
+                    List<String> cells = new ArrayList<>();
+                    boolean hasText = false;
+                    for (int c = 0; c < row.getLastCellNum(); c++) {
+                        Cell cell = row.getCell(c);
+                        String val = cleanTableCell(cell == null ? "" : formatter.formatCellValue(cell));
+                        if (!val.isEmpty()) {
+                            hasText = true;
+                        }
+                        cells.add(val);
+                    }
+                    if (hasText) {
+                        maxCols = Math.max(maxCols, cells.size());
+                        rows.add(cells);
+                    }
+                }
+                if (rows.isEmpty()) {
+                    continue;
+                }
+                chunkIdx = appendTableChunks(result, chunkIdx, sheetName, rows, maxCols, chunkSize);
+            }
+        } catch (IOException ex) {
+            throw DenApiException.badRequest("xlsx_parse_failed", "Excel (.xlsx) 解析失败：" + ex.getMessage());
+        }
+        return result;
+    }
+
+    /**
+     * 解析 CSV (.csv)：UTF-8/GBK 容错，支持引号包裹逗号，按表头重复策略输出 Markdown 表格分块。
+     */
+    private List<KbParsedChunk> parseCsvToChunks(byte[] bytes, int chunkSize) {
+        String text = decodeTextSafely(bytes).replace("\r\n", "\n").replace("\r", "\n");
+        if (text.startsWith("\uFEFF")) {
+            text = text.substring(1);
+        }
+        List<List<String>> rows = new ArrayList<>();
+        int maxCols = 0;
+        for (String line : text.split("\n")) {
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            List<String> cells = parseCsvLine(line);
+            if (cells.stream().anyMatch(s -> !s.isEmpty())) {
+                maxCols = Math.max(maxCols, cells.size());
+                rows.add(cells);
+            }
+        }
+        List<KbParsedChunk> result = new ArrayList<>();
+        if (!rows.isEmpty()) {
+            appendTableChunks(result, 0, "CSV 数据表", rows, maxCols, chunkSize);
+        }
+        return result;
+    }
+
+    private int appendTableChunks(
+            List<KbParsedChunk> target,
+            int startIdx,
+            String sectionTitle,
+            List<List<String>> rows,
+            int maxCols,
+            int chunkSize) {
+        List<String> headers = padRow(rows.get(0), maxCols);
+        String headerBlock = "### " + (sectionTitle != null ? sectionTitle : "表格") + "\n"
+                + formatMarkdownRow(headers) + "\n"
+                + formatMarkdownSeparator(maxCols);
+
+        if (rows.size() == 1) {
+            target.add(KbParsedChunk.builder()
+                    .chunkIndex(startIdx++)
+                    .sectionTitle(sectionTitle)
+                    .content(headerBlock)
+                    .charCount(headerBlock.length())
+                    .build());
+            return startIdx;
+        }
+
+        int effectiveLimit = Math.max(chunkSize, headerBlock.length() + 120);
+        StringBuilder current = new StringBuilder(headerBlock);
+        int rowsInChunk = 0;
+        for (int i = 1; i < rows.size(); i++) {
+            String rowLine = "\n" + formatMarkdownRow(padRow(rows.get(i), maxCols));
+            if (rowsInChunk > 0 && (rowsInChunk >= MAX_TABLE_ROWS_PER_CHUNK || current.length() + rowLine.length() > effectiveLimit)) {
+                String content = current.toString().trim();
+                target.add(KbParsedChunk.builder()
+                        .chunkIndex(startIdx++)
+                        .sectionTitle(sectionTitle)
+                        .content(content)
+                        .charCount(content.length())
+                        .build());
+                current = new StringBuilder(headerBlock);
+                rowsInChunk = 0;
+            }
+            current.append(rowLine);
+            rowsInChunk++;
+        }
+        if (rowsInChunk > 0) {
+            String content = current.toString().trim();
+            target.add(KbParsedChunk.builder()
+                    .chunkIndex(startIdx++)
+                    .sectionTitle(sectionTitle)
+                    .content(content)
+                    .charCount(content.length())
+                    .build());
+        }
+        return startIdx;
+    }
+
+    private List<String> parseCsvLine(String line) {
+        List<String> cols = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (ch == '"') {
+                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    cur.append('"');
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                }
+            } else if (ch == ',' && !inQuotes) {
+                cols.add(cleanTableCell(cur.toString()));
+                cur.setLength(0);
+            } else {
+                cur.append(ch);
+            }
+        }
+        cols.add(cleanTableCell(cur.toString()));
+        return cols;
+    }
+
+    private String decodeTextSafely(byte[] bytes) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
+        } catch (CharacterCodingException ex) {
+            return new String(bytes, Charset.forName("GB18030"));
+        }
+    }
+
+    private String formatMarkdownTable(List<String> headers, List<List<String>> dataRows) {
+        int cols = headers.size();
+        for (List<String> r : dataRows) {
+            cols = Math.max(cols, r.size());
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(formatMarkdownRow(padRow(headers, cols))).append("\n");
+        sb.append(formatMarkdownSeparator(cols));
+        for (List<String> r : dataRows) {
+            sb.append("\n").append(formatMarkdownRow(padRow(r, cols)));
+        }
+        return sb.toString();
+    }
+
+    private List<String> padRow(List<String> row, int cols) {
+        List<String> padded = new ArrayList<>(cols);
+        for (int i = 0; i < cols; i++) {
+            padded.add(i < row.size() ? row.get(i) : "");
+        }
+        return padded;
+    }
+
+    private String formatMarkdownRow(List<String> cells) {
+        return "| " + String.join(" | ", cells) + " |";
+    }
+
+    private String formatMarkdownSeparator(int cols) {
+        StringBuilder sb = new StringBuilder("|");
+        for (int i = 0; i < cols; i++) {
+            sb.append(" --- |");
+        }
+        return sb.toString();
+    }
+
+    private String cleanTableCell(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replace("|", "\\|").replaceAll("\\s+", " ").trim();
     }
 
     private List<String> splitText(String text, int chunkSize, int chunkOverlap, String separator) {

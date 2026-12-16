@@ -7,8 +7,15 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTextBox;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -93,5 +100,73 @@ class KbDocumentParserTest {
         assertEquals(1, chunks.get(0).getPageNumber());
         assertEquals(2, chunks.get(1).getPageNumber());
         assertTrue(chunks.get(1).getContent().contains("Refund Deduction"));
+    }
+
+    @Test
+    void shouldParseXlsxRepeatingHeadersAcrossChunks() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XSSFWorkbook wb = new XSSFWorkbook()) {
+            Sheet sheet = wb.createSheet("华东报价单");
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("产品型号");
+            header.createCell(1).setCellValue("标准价");
+            for (int i = 1; i <= 25; i++) {
+                Row r = sheet.createRow(i);
+                r.createCell(0).setCellValue("A" + i + "-Pro");
+                r.createCell(1).setCellValue(1000 + i * 100);
+            }
+            wb.write(out);
+        }
+        List<KbParsedChunk> chunks = parser.parseAndChunk("price.xlsx", out.toByteArray(), 400, 50, null);
+        assertTrue(chunks.size() >= 2, "25 行表格应切出至少 2 块");
+        for (KbParsedChunk c : chunks) {
+            assertEquals("华东报价单", c.getSectionTitle());
+            assertTrue(c.getContent().contains("| 产品型号 | 标准价 |"), "每块都必须自动保留表头");
+        }
+    }
+
+    @Test
+    void shouldParseCsvWithQuotedFieldsAndHeaderPreservation() {
+        String csv = "城市,员工上限,备注\n北京,600,\"一线城市,含税\"\n上海,600,一线城市\n";
+        List<KbParsedChunk> chunks = parser.parseAndChunk("travel.csv", csv.getBytes(StandardCharsets.UTF_8), 300, 20, null);
+        assertEquals(1, chunks.size());
+        assertTrue(chunks.get(0).getContent().contains("| 城市 | 员工上限 | 备注 |"));
+        assertTrue(chunks.get(0).getContent().contains("一线城市,含税"));
+    }
+
+    @Test
+    void shouldParsePptxSlidesWithPageNumbers() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XMLSlideShow ppt = new XMLSlideShow()) {
+            XSLFSlide s1 = ppt.createSlide();
+            XSLFTextBox box1 = s1.createTextBox();
+            box1.setText("Q4 销售政策\n华东区返点比例提升至 5%");
+            XSLFSlide s2 = ppt.createSlide();
+            XSLFTextBox box2 = s2.createTextBox();
+            box2.setText("新客激励规则\n首单超 10 万元额外奖励");
+            ppt.write(out);
+        }
+        List<KbParsedChunk> chunks = parser.parseAndChunk("sales.pptx", out.toByteArray(), 300, 20, null);
+        assertEquals(2, chunks.size());
+        assertEquals(1, chunks.get(0).getPageNumber());
+        assertEquals(2, chunks.get(1).getPageNumber());
+        assertTrue(chunks.get(1).getContent().contains("首单超 10 万元"));
+    }
+
+    @Test
+    void shouldConvertDocxTableToMarkdown() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XWPFDocument doc = new XWPFDocument()) {
+            XWPFTable table = doc.createTable(2, 2);
+            table.getRow(0).getCell(0).setText("职级");
+            table.getRow(0).getCell(1).setText("住宿上限");
+            table.getRow(1).getCell(0).setText("经理级");
+            table.getRow(1).getCell(1).setText("800 元/晚");
+            doc.write(out);
+        }
+        List<KbParsedChunk> chunks = parser.parseAndChunk("table.docx", out.toByteArray(), 300, 20, null);
+        assertEquals(1, chunks.size());
+        assertTrue(chunks.get(0).getContent().contains("| 职级 | 住宿上限 |"));
+        assertTrue(chunks.get(0).getContent().contains("| 经理级 | 800 元/晚 |"));
     }
 }

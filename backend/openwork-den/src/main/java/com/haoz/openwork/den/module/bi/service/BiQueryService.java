@@ -717,9 +717,27 @@ public class BiQueryService {
         for (Map<String, Object> m : approvedMetrics) {
             String name = String.valueOf(m.getOrDefault("name", ""));
             String code = String.valueOf(m.getOrDefault("code", "")).toLowerCase(Locale.ROOT);
-            if ((StringUtils.hasText(name) && question.contains(name))
-                    || (StringUtils.hasText(code) && qLower.contains(code))) {
-                matched.add(m);
+            boolean hit = (StringUtils.hasText(name) && question.contains(name))
+                    || (StringUtils.hasText(code) && qLower.contains(code));
+            String hitAlias = null;
+            if (!hit && m.get("aliases") instanceof List<?> aliases) {
+                for (Object a : aliases) {
+                    String aliasStr = a == null ? "" : String.valueOf(a).trim();
+                    if (StringUtils.hasText(aliasStr) && qLower.contains(aliasStr.toLowerCase(Locale.ROOT))) {
+                        hit = true;
+                        hitAlias = aliasStr;
+                        break;
+                    }
+                }
+            }
+            if (hit) {
+                if (hitAlias != null) {
+                    Map<String, Object> copy = new LinkedHashMap<>(m);
+                    copy.put("matchedAlias", hitAlias);
+                    matched.add(copy);
+                } else {
+                    matched.add(m);
+                }
             }
         }
         return matched;

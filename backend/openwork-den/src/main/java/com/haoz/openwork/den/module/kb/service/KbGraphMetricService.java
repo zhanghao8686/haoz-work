@@ -327,6 +327,7 @@ public class KbGraphMetricService {
         m.setKbId(kbId);
         m.setName(name);
         m.setCode(code);
+        m.setAliasesJson(normalizeAliasesJson(body.get("aliases")));
         m.setDomainName(trimToNull(asString(body.get("domainName"))));
         m.setDefinition(definition);
         m.setFormulaExpr(trimToNull(asString(body.get("formulaExpr"))));
@@ -364,6 +365,9 @@ public class KbGraphMetricService {
         if (body.containsKey("code")) {
             String code = trimToNull(asString(body.get("code")));
             if (code != null) m.setCode(normalizeMetricCode(code, m.getName()));
+        }
+        if (body.containsKey("aliases")) {
+            m.setAliasesJson(normalizeAliasesJson(body.get("aliases")));
         }
         if (body.containsKey("domainName")) m.setDomainName(trimToNull(asString(body.get("domainName"))));
         if (body.containsKey("definition")) {
@@ -456,6 +460,7 @@ public class KbGraphMetricService {
         m.setKbId(kbId);
         m.setName(item.name());
         m.setCode(code);
+        m.setAliasesJson("[]");
         m.setDomainName(domainName);
         m.setDefinition(item.definition());
         m.setFormulaExpr(item.formulaExpr());
@@ -608,6 +613,7 @@ public class KbGraphMetricService {
         vo.put("kbId", m.getKbId() != null ? String.valueOf(m.getKbId()) : null);
         vo.put("name", m.getName());
         vo.put("code", m.getCode());
+        vo.put("aliases", parseJson(m.getAliasesJson(), List.of()));
         vo.put("domainName", m.getDomainName());
         vo.put("definition", m.getDefinition());
         vo.put("formulaExpr", m.getFormulaExpr());
@@ -629,6 +635,26 @@ public class KbGraphMetricService {
         } catch (Exception ex) {
             return fallback;
         }
+    }
+
+    private String normalizeAliasesJson(Object raw) {
+        List<String> list = new ArrayList<>();
+        if (raw instanceof List<?> items) {
+            for (Object o : items) {
+                String t = trimToNull(asString(o));
+                if (t != null && !list.contains(t)) {
+                    list.add(t);
+                }
+            }
+        } else if (raw instanceof String s && StringUtils.hasText(s)) {
+            for (String part : s.split("[,，、]")) {
+                String t = trimToNull(part);
+                if (t != null && !list.contains(t)) {
+                    list.add(t);
+                }
+            }
+        }
+        return toJsonString(list, "[]");
     }
 
     private String toJsonString(Object raw, String fallback) {

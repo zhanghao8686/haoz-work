@@ -2,7 +2,14 @@ package com.haoz.openwork.den.module.kb.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.haoz.openwork.den.module.kb.dao.KbBaseDao;
+import com.haoz.openwork.den.module.kb.dao.KbChunkDao;
+import com.haoz.openwork.den.module.kb.dao.KbDocumentDao;
 import com.haoz.openwork.den.module.kb.domain.entity.KbBaseEntity;
+import com.haoz.openwork.den.module.kb.domain.entity.KbChunkEntity;
+import com.haoz.openwork.den.module.kb.domain.entity.KbDocumentEntity;
+import com.haoz.openwork.den.module.kb.domain.entity.KbGraphEdgeEntity;
+import com.haoz.openwork.den.module.kb.domain.entity.KbGraphNodeEntity;
+import com.haoz.openwork.den.module.kb.store.KbGraphStore;
 import com.haoz.openwork.den.module.kb.store.KbVectorStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -30,10 +37,14 @@ import java.util.regex.Pattern;
 public class KbRetrievalService {
 
     private static final double RRF_K = 60.0;
+    private static final double GRAPH_RRF_WEIGHT = 0.85;
     private static final Pattern TERM_PATTERN = Pattern.compile("[A-Za-z0-9_.-]{2,}|[\\u4e00-\\u9fa5]{2,}");
 
     private final KbBaseService kbBaseService;
     private final KbBaseDao kbBaseDao;
+    private final KbChunkDao chunkDao;
+    private final KbDocumentDao documentDao;
+    private final KbGraphStore graphStore;
     private final KbEmbeddingClient embeddingClient;
     private final KbVectorStore vectorStore;
 
@@ -94,6 +105,8 @@ public class KbRetrievalService {
 
         if (authorizedKbIds.isEmpty() || cleanedQuery.isEmpty()) {
             response.put("retrievalMode", "empty");
+            response.put("graphEnhanced", false);
+            response.put("graphPaths", List.of());
             response.put("hits", List.of());
             return response;
         }
@@ -127,13 +140,16 @@ public class KbRetrievalService {
         }
 
         // 2. 中文关键词检索路（pg_trgm + 多词项匹配，无向量时独立兜底）
+        List<String> terms = extractTerms(cleanedQuery);
         List<Map<String, Object>> keywordRows = List.of();
         if (!"vector".equals(mode) || !usedVector) {
-            List<String> terms = extractTerms(cleanedQuery);
             keywordRows = vectorStore.searchByKeyword(organizationId, authorizedKbIds, cleanedQuery, terms, recallLimit);
         }
 
-        // 3. RRF 倒数排名融合
+        // 2.5 GraphRAG 第 3 路：仅对已构建图谱（graph_status = 'ready'）的授权库自动触发 2 跳子图扩展
+        GraphRecallResult graphRecall = recallByGraphSubgraph(organizationId, targetKbs, cleanedQuery, terms);
+
+        // 3. 三路 RRF 倒数排名融合（向量 + 关键词 + 图谱 2 跳关联）
         Map<Long, CandidateHit> merged = new LinkedHashMap<>();
         for (int i = 0; i < vectorRows.size(); i++) {
             Map<String, Object> row = vectorRows.get(i);
@@ -150,6 +166,14 @@ public class KbRetrievalService {
             hit.keywordScore = toDouble(row.get("keywordScore"));
             hit.keywordRank = i + 1;
             hit.rrfScore += 1.0 / (RRF_K + hit.keywordRank);
+        }
+        for (int i = 0; i < graphRecall.rows().size(); i++) {
+            Map<String, Object> row = graphRecall.rows().get(i);
+            Long id = toLong(row.get("id"));
+            CandidateHit hit = merged.computeIfAbsent(id, k -> CandidateHit.fromRow(row));
+            hit.graphScore = toDouble(row.get("graphScore"));
+            hit.graphRank = i + 1;
+            hit.rrfScore += GRAPH_RRF_WEIGHT / (RRF_K + hit.graphRank);
         }
 
         List<CandidateHit> ranked = new ArrayList<>(merged.values());
@@ -190,13 +214,141 @@ public class KbRetrievalService {
             hits.add(topCandidates.get(i).toMap(i + 1));
         }
 
+        boolean graphEnhanced = !graphRecall.rows().isEmpty() || !graphRecall.paths().isEmpty();
         String actualMode = usedVector
-                ? (usedRerank ? "hybrid_rerank" : "hybrid")
-                : "keyword_only";
+                ? (usedRerank ? "hybrid_rerank" : (graphEnhanced ? "hybrid_graph" : "hybrid"))
+                : (graphEnhanced ? "keyword_graph" : "keyword_only");
         response.put("retrievalMode", actualMode);
+        response.put("graphEnhanced", graphEnhanced);
+        response.put("graphPaths", graphRecall.paths());
         response.put("hits", hits);
         return response;
     }
+
+    /**
+     * GraphRAG 第 3 路召回：仅针对 graph_status = 'ready' 的授权知识库执行 2 跳递归 CTE 扩展，
+     * 找出跨文档关联的 L2 文档分块并生成可读关联路径（未建图谱时自动跳过、零额外延迟）。
+     */
+    private GraphRecallResult recallByGraphSubgraph(
+            String organizationId, List<KbBaseEntity> targetKbs, String cleanedQuery, List<String> terms) {
+        List<KbBaseEntity> readyKbs = targetKbs.stream()
+                .filter(k -> "ready".equalsIgnoreCase(k.getGraphStatus()))
+                .toList();
+        if (readyKbs.isEmpty()) {
+            return new GraphRecallResult(List.of(), List.of());
+        }
+        List<String> searchKeywords = new ArrayList<>();
+        if (terms != null && !terms.isEmpty()) {
+            searchKeywords.addAll(terms.stream().limit(5).toList());
+        } else if (StringUtils.hasText(cleanedQuery)) {
+            searchKeywords.add(cleanedQuery);
+        }
+        if (searchKeywords.isEmpty()) {
+            return new GraphRecallResult(List.of(), List.of());
+        }
+
+        List<Map<String, Object>> graphRows = new ArrayList<>();
+        Set<String> pathSet = new LinkedHashSet<>();
+
+        for (KbBaseEntity kb : readyKbs) {
+            Map<Long, KbGraphNodeEntity> nodeMap = new LinkedHashMap<>();
+            Map<Long, KbGraphEdgeEntity> edgeMap = new LinkedHashMap<>();
+            for (String kw : searchKeywords) {
+                KbGraphStore.GraphData sub = graphStore.querySubgraphByKeyword(kb.getId(), kw, 2);
+                if (sub == null || sub.nodes() == null || sub.nodes().isEmpty()) {
+                    continue;
+                }
+                for (KbGraphNodeEntity n : sub.nodes()) {
+                    nodeMap.putIfAbsent(n.getId(), n);
+                }
+                if (sub.edges() != null) {
+                    for (KbGraphEdgeEntity e : sub.edges()) {
+                        edgeMap.putIfAbsent(e.getId(), e);
+                    }
+                }
+            }
+            if (nodeMap.isEmpty()) {
+                continue;
+            }
+            // 组装人类可读的跨文档/实体关联路径（最多 5 条）
+            for (KbGraphEdgeEntity edge : edgeMap.values()) {
+                if (pathSet.size() >= 5) {
+                    break;
+                }
+                KbGraphNodeEntity src = nodeMap.get(edge.getSourceNodeId());
+                KbGraphNodeEntity tgt = nodeMap.get(edge.getTargetNodeId());
+                if (src != null && tgt != null) {
+                    pathSet.add(src.getName() + " → " + relationLabel(edge.getRelationType()) + " → " + tgt.getName());
+                }
+            }
+            // 收集 2 跳子图触达的 L2 文档 ID，拉取对应已启用分块参与三路 RRF 融合
+            Set<Long> docIds = new LinkedHashSet<>();
+            for (KbGraphNodeEntity node : nodeMap.values()) {
+                if (Integer.valueOf(2).equals(node.getLayer()) && StringUtils.hasText(node.getRefId())) {
+                    try {
+                        docIds.add(Long.parseLong(node.getRefId().trim()));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            if (docIds.isEmpty()) {
+                continue;
+            }
+            Map<Long, KbDocumentEntity> docMap = new LinkedHashMap<>();
+            for (KbDocumentEntity doc : documentDao.selectList(new LambdaQueryWrapper<KbDocumentEntity>()
+                    .in(KbDocumentEntity::getId, docIds)
+                    .eq(KbDocumentEntity::getKbId, kb.getId())
+                    .apply("deleted_flag = FALSE"))) {
+                docMap.put(doc.getId(), doc);
+            }
+            if (docMap.isEmpty()) {
+                continue;
+            }
+            List<KbChunkEntity> chunks = chunkDao.selectList(new LambdaQueryWrapper<KbChunkEntity>()
+                    .eq(KbChunkEntity::getOrganizationId, organizationId)
+                    .eq(KbChunkEntity::getKbId, kb.getId())
+                    .in(KbChunkEntity::getDocumentId, docMap.keySet())
+                    .apply("enabled = TRUE")
+                    .orderByAsc(KbChunkEntity::getChunkIndex)
+                    .last("LIMIT 10"));
+            int rankIdx = 0;
+            for (KbChunkEntity c : chunks) {
+                KbDocumentEntity doc = docMap.get(c.getDocumentId());
+                if (doc == null) {
+                    continue;
+                }
+                rankIdx++;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", c.getId());
+                row.put("kbId", kb.getId());
+                row.put("kbName", kb.getName());
+                row.put("documentId", c.getDocumentId());
+                row.put("fileName", doc.getFileName());
+                row.put("chunkIndex", c.getChunkIndex());
+                row.put("chunkType", c.getChunkType());
+                row.put("sectionTitle", c.getSectionTitle());
+                row.put("pageNumber", c.getPageNumber());
+                row.put("question", c.getQuestion());
+                row.put("content", c.getContent());
+                row.put("graphScore", Math.max(0.5, 1.0 - rankIdx * 0.05));
+                graphRows.add(row);
+            }
+        }
+        return new GraphRecallResult(graphRows, new ArrayList<>(pathSet));
+    }
+
+    private String relationLabel(String rel) {
+        if (rel == null) return "关联";
+        return switch (rel.toLowerCase()) {
+            case "contains" -> "包含";
+            case "defines" -> "定义";
+            case "depends_on" -> "依赖";
+            case "maps_to" -> "映射";
+            default -> "关联";
+        };
+    }
+
+    private record GraphRecallResult(List<Map<String, Object>> rows, List<String> paths) {}
 
     /**
      * 提取中文滑动窗口 2-gram 与英文/数字词项（过滤常见虚词，最多 14 个），确保连续中文问句在无向量降级模式下高召回。
@@ -270,8 +422,10 @@ public class KbRetrievalService {
         String content;
         double vectorScore;
         double keywordScore;
+        double graphScore;
         int vectorRank;
         int keywordRank;
+        int graphRank;
         double rrfScore;
         Double rerankScore;
 
@@ -308,6 +462,7 @@ public class KbRetrievalService {
             m.put("content", content);
             m.put("vectorScore", round4(vectorScore));
             m.put("keywordScore", round4(keywordScore));
+            m.put("graphScore", round4(graphScore));
             m.put("rrfScore", round4(rrfScore));
             m.put("rerankScore", rerankScore != null ? round4(rerankScore) : null);
             m.put("finalScore", round4(finalScore));

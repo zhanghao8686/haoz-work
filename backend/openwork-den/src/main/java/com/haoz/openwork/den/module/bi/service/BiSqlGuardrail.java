@@ -44,6 +44,37 @@ public class BiSqlGuardrail {
     );
 
     /**
+     * 绝密凭证列关键词（强制从 Schema Prompt 隐藏且在 SQL 层拦截，不可关闭）。
+     */
+    private static final List<String> SECRET_COLUMN_KEYWORDS = List.of(
+            "password", "passwd", "pwd", "secret", "token", "access_key", "private_key", "api_key", "salt"
+    );
+
+    private static final Pattern SINGLE_QUOTED_LITERAL = Pattern.compile("'([^']|'')*'");
+    private static final Pattern SQL_IDENTIFIER_PATTERN = Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)\\b");
+
+    /**
+     * 判断列名是否属于绝密凭证列。
+     */
+    public static boolean isSecretColumnName(String columnName) {
+        if (!StringUtils.hasText(columnName)) {
+            return false;
+        }
+        String lower = columnName.trim().replace("\"", "").replace("`", "").toLowerCase(Locale.ROOT);
+        // 放行 AI 用量统计中的 tokens 计数字段（如 prompt_tokens / total_tokens）
+        if (lower.endsWith("_tokens") || lower.equals("tokens")) {
+            return false;
+        }
+        for (String kw : SECRET_COLUMN_KEYWORDS) {
+            if (lower.equals(kw) || lower.contains("_" + kw) || lower.contains(kw + "_")
+                    || (lower.endsWith(kw) && lower.length() > kw.length() + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * 校验 SQL 为合法单条只读 SELECT 并强制施加 LIMIT 上限，返回改写后的安全 SQL。
      */
     public String validateAndEnforceLimit(String rawSql, int maxRows) {
@@ -67,6 +98,9 @@ public class BiSqlGuardrail {
                 throw DenApiException.badRequest("sql_forbidden_target", "安全护栏已拦截：SQL 包含受限系统表或危险函数");
             }
         }
+
+        // 绝密凭证列强制拦截（先剥离单引号字符串字面量，避免 WHERE status = 'token' 误伤）
+        enforceNoSecretColumns(cleaned);
 
         Statements stmts;
         try {
@@ -113,6 +147,33 @@ public class BiSqlGuardrail {
             rendered = rendered + " LIMIT " + limitCap;
         }
         return rendered;
+    }
+
+    /**
+     * 提取 SQL 中引用的物理表名集合（用于结果集按表名.列名匹配敏感脱敏规则）。
+     */
+    public Set<String> extractReferencedTables(String safeSql) {
+        if (!StringUtils.hasText(safeSql)) {
+            return Set.of();
+        }
+        try {
+            Statement stmt = CCJSqlParserUtil.parse(safeSql);
+            return new TablesNamesFinder<>().getTables(stmt);
+        } catch (Exception ex) {
+            return Set.of();
+        }
+    }
+
+    private void enforceNoSecretColumns(String cleanedSql) {
+        String withoutLiterals = SINGLE_QUOTED_LITERAL.matcher(cleanedSql).replaceAll("''");
+        var matcher = SQL_IDENTIFIER_PATTERN.matcher(withoutLiterals);
+        while (matcher.find()) {
+            String ident = matcher.group(1);
+            if (isSecretColumnName(ident)) {
+                throw DenApiException.badRequest("sql_secret_column_blocked",
+                        "安全护栏已拦截：禁止查询高危凭证字段「" + ident + "」");
+            }
+        }
     }
 
     private void enforceAllowedTables(Select select, Collection<String> allowedTables) {

@@ -93,6 +93,19 @@ public class AdminOpenworkBiController {
         return ResponseDTO.ok(biQueryService.updateAllowedTables(orgId, dsId, allowedTables, currentActorId(), currentActorName()));
     }
 
+    @Operation(summary = "配置数据源 PII 敏感脱敏列规则")
+    @PostMapping("/datasources/{dsId}/sensitive-columns")
+    @SaCheckPermission("openwork:bi:manage")
+    public ResponseDTO<Map<String, Object>> updateSensitiveColumns(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("dsId") Long dsId,
+            @RequestBody Map<String, Object> body) {
+        List<String> sensitiveColumns = body.get("sensitiveColumns") instanceof List<?> raw
+                ? raw.stream().map(String::valueOf).toList()
+                : List.of();
+        return ResponseDTO.ok(biQueryService.updateSensitiveColumns(orgId, dsId, sensitiveColumns, currentActorId(), currentActorName()));
+    }
+
     @Operation(summary = "自然语言智能问数（支持多轮上下文、白名单表校验与自动图表推荐）")
     @PostMapping("/query")
     @SaCheckPermission("openwork:bi:query")

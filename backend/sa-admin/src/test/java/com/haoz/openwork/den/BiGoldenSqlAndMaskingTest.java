@@ -3,6 +3,8 @@ package com.haoz.openwork.den;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.bi.service.BiGoldenSqlService;
 import com.haoz.openwork.den.module.bi.service.BiQueryService;
+import com.haoz.openwork.den.module.bi.service.BiSensitiveMasker;
+import com.haoz.openwork.den.module.bi.service.BiSqlGuardrail;
 import net.lab1024.sa.admin.AdminApplication;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +34,12 @@ class BiGoldenSqlAndMaskingTest {
 
     @Autowired
     private BiGoldenSqlService goldenSqlService;
+
+    @Autowired
+    private BiSqlGuardrail sqlGuardrail;
+
+    @Autowired
+    private BiSensitiveMasker sensitiveMasker;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -88,5 +96,43 @@ class BiGoldenSqlAndMaskingTest {
         List<Map<String, Object>> list = goldenSqlService.listGoldenSql(orgId, dsId, "知识库");
         assertThat(list).hasSize(1);
         assertThat(((Number) list.get(0).get("useCount")).intValue()).isEqualTo(1);
+    }
+
+    @Test
+    void sensitiveGovernance_blocksSecretColumns_andMasksPiiColumns() {
+        // 1. 绝密凭证列（password/token/secret）强制拦截，同时放行普通字面量与 prompt_tokens
+        assertThatThrownBy(() -> sqlGuardrail.validateAndEnforceLimit(
+                "SELECT id, password_enc FROM knowledge.bi_datasource", 50))
+                .isInstanceOf(DenApiException.class)
+                .hasMessageContaining("高危凭证字段");
+
+        assertThatThrownBy(() -> sqlGuardrail.validateAndEnforceLimit(
+                "SELECT id FROM users WHERE access_token = 'abc'", 50))
+                .isInstanceOf(DenApiException.class)
+                .hasMessageContaining("高危凭证字段");
+
+        String okSql = sqlGuardrail.validateAndEnforceLimit(
+                "SELECT model_name, SUM(prompt_tokens) AS total_tokens FROM usage_log WHERE type = 'token' GROUP BY model_name", 50);
+        assertThat(okSql.toUpperCase()).contains("LIMIT 50");
+
+        // 2. PII 敏感列脱敏器校验（手机号/身份证/邮箱/银行卡/薪资）
+        List<String> cols = List.of("customer_name", "phone", "id_card", "email", "salary");
+        List<Map<String, Object>> rows = List.of(Map.of(
+                "customer_name", "示例客户",
+                "phone", "13" + "0".repeat(9),
+                "id_card", "0".repeat(18),
+                "email", "sample@example.invalid",
+                "salary", 28500
+        ));
+        BiSensitiveMasker.MaskResult masked = sensitiveMasker.maskRows(
+                cols, rows, List.of("crm_customer"),
+                List.of("phone", "id_card", "crm_customer.email", "salary"));
+        assertThat(masked.maskedColumns()).containsExactly("phone", "id_card", "email", "salary");
+        Map<String, Object> row = masked.rows().get(0);
+        assertThat(row.get("customer_name")).isEqualTo("示例客户");
+        assertThat(row.get("phone")).isEqualTo("130****0000");
+        assertThat(row.get("id_card")).isEqualTo("000***********0000");
+        assertThat(row.get("email")).isEqualTo("s***@example.invalid");
+        assertThat(row.get("salary")).isEqualTo("***");
     }
 }

@@ -55,6 +55,7 @@ public class BiQueryService {
     private final BiQueryLogDao queryLogDao;
     private final BiSqlGuardrail sqlGuardrail;
     private final BiGoldenSqlService goldenSqlService;
+    private final BiSensitiveMasker sensitiveMasker;
     private final KbBaseService kbBaseService;
     private final KbGraphMetricService graphMetricService;
     private final KbEmbeddingClient embeddingClient;
@@ -345,6 +346,31 @@ public class BiQueryService {
         return ident != null && ident.matches("[A-Za-z0-9_]+");
     }
 
+    /**
+     * 更新数据源的 PII 敏感脱敏列配置（支持全局列名如 phone 或精确表列如 crm_customer.email）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> updateSensitiveColumns(
+            String organizationId, Long dsId, List<String> sensitiveColumns, String actorId, String actorName) {
+        BiDatasourceEntity ds = requireDatasourceInOrg(organizationId, dsId);
+        List<String> cleaned = sensitiveColumns == null ? List.of()
+                : sensitiveColumns.stream()
+                        .filter(StringUtils::hasText)
+                        .map(s -> s.trim().toLowerCase(Locale.ROOT))
+                        .distinct()
+                        .toList();
+        try {
+            ds.setSensitiveColumnsJson(objectMapper.writeValueAsString(cleaned));
+        } catch (Exception ex) {
+            throw DenApiException.badRequest("invalid_sensitive_columns", "敏感列配置序列化失败");
+        }
+        ds.setUpdateUserId(actorId);
+        ds.setUpdateUserName(actorName);
+        ds.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
+        datasourceDao.updateById(ds);
+        return toDatasourceVo(ds);
+    }
+
     // ==================== 自然语言智能问数 & 手工改写 SQL 重跑 ====================
 
     public Map<String, Object> askNaturalLanguage(
@@ -397,12 +423,15 @@ public class BiQueryService {
                 }
             }
             int durationMs = (int) (System.currentTimeMillis() - start);
-            String recommendedChart = recommendChartType(execRes.columns(), execRes.rows(), cleanedQuestion);
-            String summary = buildResultSummary(cleanedQuestion, execRes.columns(), execRes.rows(), matchedMetrics);
+            List<String> sensitiveColumns = parseStringList(ds.getSensitiveColumnsJson());
+            BiSensitiveMasker.MaskResult maskRes = sensitiveMasker.maskRows(
+                    execRes.columns(), execRes.rows(), sqlGuardrail.extractReferencedTables(safeSql), sensitiveColumns);
+            String recommendedChart = recommendChartType(execRes.columns(), maskRes.rows(), cleanedQuestion);
+            String summary = buildResultSummary(cleanedQuestion, execRes.columns(), maskRes.rows(), matchedMetrics);
             List<String> followUps = buildFollowUpSuggestions(cleanedQuestion, execRes.columns());
 
             recordQueryLog(organizationId, dsId, cleanedQuestion, matchedMetrics, safeSql,
-                    recommendedChart, execRes.rows().size(), durationMs, "success", null, actorId);
+                    recommendedChart, maskRes.rows().size(), durationMs, "success", null, actorId);
 
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("question", cleanedQuestion);
@@ -410,13 +439,14 @@ public class BiQueryService {
             result.put("datasourceName", ds.getName());
             result.put("matchedMetrics", matchedMetrics);
             result.put("matchedGoldenSqls", matchedGoldenSqls);
+            result.put("maskedColumns", maskRes.maskedColumns());
             result.put("sql", safeSql);
             result.put("autoCorrected", autoCorrected);
             result.put("recommendedChart", recommendedChart);
             result.put("summary", summary);
             result.put("columns", execRes.columns());
-            result.put("rows", execRes.rows());
-            result.put("rowCount", execRes.rows().size());
+            result.put("rows", maskRes.rows());
+            result.put("rowCount", maskRes.rows().size());
             result.put("durationMs", durationMs);
             result.put("followUps", followUps);
             return result;
@@ -447,23 +477,27 @@ public class BiQueryService {
             safeSql = sqlGuardrail.validateAndEnforceLimit(rawSql, BiSqlGuardrail.DEFAULT_MAX_ROWS, allowedTables);
             QueryExecutionResult execRes = executeReadOnlySql(ds, safeSql);
             int durationMs = (int) (System.currentTimeMillis() - start);
-            String recommendedChart = recommendChartType(execRes.columns(), execRes.rows(), labelQuestion);
-            String summary = buildResultSummary(labelQuestion, execRes.columns(), execRes.rows(), List.of());
+            List<String> sensitiveColumns = parseStringList(ds.getSensitiveColumnsJson());
+            BiSensitiveMasker.MaskResult maskRes = sensitiveMasker.maskRows(
+                    execRes.columns(), execRes.rows(), sqlGuardrail.extractReferencedTables(safeSql), sensitiveColumns);
+            String recommendedChart = recommendChartType(execRes.columns(), maskRes.rows(), labelQuestion);
+            String summary = buildResultSummary(labelQuestion, execRes.columns(), maskRes.rows(), List.of());
 
             recordQueryLog(organizationId, dsId, labelQuestion, List.of(), safeSql,
-                    recommendedChart, execRes.rows().size(), durationMs, "success", null, actorId);
+                    recommendedChart, maskRes.rows().size(), durationMs, "success", null, actorId);
 
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("question", labelQuestion);
             result.put("datasourceId", String.valueOf(dsId));
             result.put("datasourceName", ds.getName());
             result.put("matchedMetrics", List.of());
+            result.put("maskedColumns", maskRes.maskedColumns());
             result.put("sql", safeSql);
             result.put("recommendedChart", recommendedChart);
             result.put("summary", summary);
             result.put("columns", execRes.columns());
-            result.put("rows", execRes.rows());
-            result.put("rowCount", execRes.rows().size());
+            result.put("rows", maskRes.rows());
+            result.put("rowCount", maskRes.rows().size());
             result.put("durationMs", durationMs);
             result.put("followUps", buildFollowUpSuggestions(labelQuestion, execRes.columns()));
             return result;
@@ -759,10 +793,15 @@ public class BiQueryService {
                 sb.append(": ");
                 @SuppressWarnings("unchecked")
                 List<Map<String, Object>> cols = (List<Map<String, Object>>) t.getOrDefault("columns", List.of());
-                for (int i = 0; i < cols.size(); i++) {
-                    if (i > 0) sb.append(", ");
-                    Map<String, Object> c = cols.get(i);
-                    sb.append(c.get("name")).append(" ").append(c.get("type"));
+                int written = 0;
+                for (Map<String, Object> c : cols) {
+                    String colName = String.valueOf(c.getOrDefault("name", ""));
+                    // 绝密凭证列自动从 Schema Prompt 中隐藏，禁止暴露给大模型
+                    if (BiSqlGuardrail.isSecretColumnName(colName)) {
+                        continue;
+                    }
+                    if (written++ > 0) sb.append(", ");
+                    sb.append(colName).append(" ").append(c.get("type"));
                     List<String> extras = new ArrayList<>();
                     if (c.get("comment") != null && StringUtils.hasText(String.valueOf(c.get("comment")))) {
                         extras.add(String.valueOf(c.get("comment")));
@@ -858,6 +897,7 @@ public class BiQueryService {
         vo.put("tableCount", tables.size());
         vo.put("tables", tables);
         vo.put("allowedTables", allowedTables);
+        vo.put("sensitiveColumns", parseStringList(ds.getSensitiveColumnsJson()));
         vo.put("goldenSqlCount", goldenSqlService.countEnabled(ds.getOrganizationId(), ds.getId()));
         vo.put("status", ds.getStatus());
         vo.put("lastSyncedAt", ds.getLastSyncedAt() != null ? ds.getLastSyncedAt().toInstant().toString() : null);

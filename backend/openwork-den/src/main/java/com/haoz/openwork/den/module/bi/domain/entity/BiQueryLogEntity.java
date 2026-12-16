@@ -1,8 +1,10 @@
 package com.haoz.openwork.den.module.bi.domain.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.haoz.openwork.den.config.PgJsonbTypeHandler;
 import lombok.Data;
 
 import java.time.OffsetDateTime;
@@ -26,6 +28,7 @@ public class BiQueryLogEntity {
 
     private String question;
 
+    @TableField(typeHandler = PgJsonbTypeHandler.class)
     private String matchedMetricsJson;
 
     private String generatedSql;

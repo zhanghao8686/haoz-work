@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.haoz.openwork.den.module.kb.dao.KbChunkDao">
+
+    <!-- 更新单条分块的 pgvector 向量与维度 -->
+    <update id="updateEmbedding">
+        UPDATE knowledge.kb_chunk
+        SET embedding = CAST(#{embeddingLiteral} AS public.vector),
+            embedding_dim = #{embeddingDim},
+            update_time = CURRENT_TIMESTAMP
+        WHERE id = #{chunkId}
+    </update>
+
+    <!-- 权限预过滤后的 pgvector 余弦相似度检索 -->
+    <select id="searchByVector" resultType="java.util.LinkedHashMap">
+        SELECT c.id,
+               c.kb_id AS "kbId",
+               c.document_id AS "documentId",
+               c.chunk_index AS "chunkIndex",
+               c.chunk_type AS "chunkType",
+               c.section_title AS "sectionTitle",
+               c.page_number AS "pageNumber",
+               c.question,
+               c.content,
+               d.file_name AS "fileName",
+               k.name AS "kbName",
+               GREATEST(0.0, 1.0 - (c.embedding OPERATOR(public.&lt;=&gt;) CAST(#{queryVectorLiteral} AS public.vector))) AS "vectorScore"
+        FROM knowledge.kb_chunk c
+        INNER JOIN knowledge.kb_document d ON d.id = c.document_id AND d.deleted_flag = FALSE
+        INNER JOIN knowledge.kb_base k ON k.id = c.kb_id AND k.deleted_flag = FALSE
+        WHERE c.organization_id = #{organizationId}
+          AND c.enabled = TRUE
+          AND c.embedding IS NOT NULL
+          AND c.embedding_dim = #{queryDim}
+          AND c.kb_id IN
+          <foreach collection="kbIds" item="kid" open="(" separator="," close=")">
+              #{kid}
+          </foreach>
+        ORDER BY c.embedding OPERATOR(public.&lt;=&gt;) CAST(#{queryVectorLiteral} AS public.vector) ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 权限预过滤后的中文关键词检索（pg_trgm word_similarity + 多词项命中综合打分） -->
+    <select id="searchByKeyword" resultType="java.util.LinkedHashMap">
+        SELECT c.id,
+               c.kb_id AS "kbId",
+               c.document_id AS "documentId",
+               c.chunk_index AS "chunkIndex",
+               c.chunk_type AS "chunkType",
+               c.section_title AS "sectionTitle",
+               c.page_number AS "pageNumber",
+               c.question,
+               c.content,
+               d.file_name AS "fileName",
+               k.name AS "kbName",
+               (
+                   COALESCE(public.word_similarity(CAST(#{query} AS text), c.search_text), 0.0) * 0.65
+                   + COALESCE(public.similarity(CAST(#{query} AS text), c.search_text), 0.0) * 0.35
+                   <if test="terms != null and terms.size() > 0">
+                   + (
+                       <foreach collection="terms" item="term" separator=" + ">
+                           CASE WHEN c.search_text ILIKE CONCAT('%', #{term}, '%') THEN 0.25 ELSE 0.0 END
+                       </foreach>
+                   )
+                   </if>
+               ) AS "keywordScore"
+        FROM knowledge.kb_chunk c
+        INNER JOIN knowledge.kb_document d ON d.id = c.document_id AND d.deleted_flag = FALSE
+        INNER JOIN knowledge.kb_base k ON k.id = c.kb_id AND k.deleted_flag = FALSE
+        WHERE c.organization_id = #{organizationId}
+          AND c.enabled = TRUE
+          AND c.kb_id IN
+          <foreach collection="kbIds" item="kid" open="(" separator="," close=")">
+              #{kid}
+          </foreach>
+          AND (
+              public.word_similarity(CAST(#{query} AS text), c.search_text) &gt; 0.08
+              OR c.search_text ILIKE CONCAT('%', #{query}, '%')
+              <if test="terms != null and terms.size() > 0">
+                  <foreach collection="terms" item="term">
+                      OR c.search_text ILIKE CONCAT('%', #{term}, '%')
+                  </foreach>
+              </if>
+          )
+        ORDER BY "keywordScore" DESC, c.id ASC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

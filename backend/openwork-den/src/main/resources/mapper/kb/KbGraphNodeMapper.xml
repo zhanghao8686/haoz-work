@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.haoz.openwork.den.module.kb.dao.KbGraphNodeDao">
+
+    <!-- 按 kb_id + layer + normalized_key 幂等归一化写入图谱节点并返回 ID -->
+    <select id="upsertNode" resultType="java.lang.Long">
+        INSERT INTO knowledge.kb_graph_node (
+            organization_id, kb_id, layer, node_type, name, normalized_key, description, ref_id,
+            create_user_id, update_user_id
+        ) VALUES (
+            #{organizationId}, #{kbId}, #{layer}, #{nodeType}, #{name}, #{normalizedKey}, #{description}, #{refId},
+            #{actorId}, #{actorId}
+        )
+        ON CONFLICT (kb_id, layer, normalized_key) DO UPDATE SET
+            name = EXCLUDED.name,
+            description = COALESCE(EXCLUDED.description, knowledge.kb_graph_node.description),
+            ref_id = COALESCE(EXCLUDED.ref_id, knowledge.kb_graph_node.ref_id),
+            update_user_id = EXCLUDED.update_user_id,
+            update_time = CURRENT_TIMESTAMP
+        RETURNING id
+    </select>
+
+</mapper>

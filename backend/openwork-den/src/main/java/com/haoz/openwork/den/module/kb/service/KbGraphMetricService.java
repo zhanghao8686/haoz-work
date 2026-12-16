@@ -336,13 +336,17 @@ public class KbGraphMetricService {
         m.setColumnMappingJson(toJsonString(body.get("columnMapping"), "{}"));
         m.setSourceDocIdsJson(toJsonString(body.get("sourceDocIds"), "[]"));
         m.setStatus(normalizeMetricStatus(asString(body.get("status"))));
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         m.setCreateUserId(actorId);
         m.setCreateUserName(actorName);
+        m.setCreateTime(now);
         m.setUpdateUserId(actorId);
         m.setUpdateUserName(actorName);
+        m.setUpdateTime(now);
+        m.setDeletedFlag(false);
 
-        Long id = metricDao.insertMetric(m);
-        m.setId(id);
+        metricDao.insert(m);
+        Long id = m.getId();
         syncSingleMetricToGraphL4(m, actorId);
         auditLogService.record(organizationId, actorId, "kb.metric.create", "kb_metric", String.valueOf(id),
                 Map.of("metricNo", m.getMetricNo(), "name", m.getName(), "code", m.getCode()));
@@ -374,8 +378,9 @@ public class KbGraphMetricService {
         if (body.containsKey("status")) m.setStatus(normalizeMetricStatus(asString(body.get("status"))));
         m.setUpdateUserId(actorId);
         m.setUpdateUserName(actorName);
+        m.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
 
-        metricDao.updateMetric(m);
+        metricDao.updateById(m);
         syncSingleMetricToGraphL4(m, actorId);
         return toMetricVo(metricDao.selectById(metricId));
     }
@@ -387,7 +392,8 @@ public class KbGraphMetricService {
         m.setStatus(normalizeMetricStatus(status));
         m.setUpdateUserId(actorId);
         m.setUpdateUserName(actorName);
-        metricDao.updateMetric(m);
+        m.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
+        metricDao.updateById(m);
         syncSingleMetricToGraphL4(m, actorId);
         auditLogService.record(organizationId, actorId, "kb.metric.status", "kb_metric", String.valueOf(metricId),
                 Map.of("metricNo", m.getMetricNo(), "status", m.getStatus()));
@@ -397,7 +403,14 @@ public class KbGraphMetricService {
     @Transactional(rollbackFor = Exception.class)
     public void deleteMetric(String organizationId, Long metricId, String actorId, String actorName) {
         requireMetricInOrg(organizationId, metricId);
-        metricDao.softDeleteMetric(organizationId, metricId, actorId, actorName);
+        metricDao.update(null, new LambdaUpdateWrapper<KbMetricEntity>()
+                .eq(KbMetricEntity::getId, metricId)
+                .eq(KbMetricEntity::getOrganizationId, organizationId)
+                .setSql("deleted_flag = TRUE")
+                .set(KbMetricEntity::getStatus, "archived")
+                .set(KbMetricEntity::getUpdateUserId, actorId)
+                .set(KbMetricEntity::getUpdateUserName, actorName)
+                .set(KbMetricEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
     }
 
     private void syncApprovedMetricTableNodes(String organizationId, Long kbId, String actorId) {
@@ -450,11 +463,16 @@ public class KbGraphMetricService {
         m.setColumnMappingJson("{}");
         m.setSourceDocIdsJson("[" + docId + "]");
         m.setStatus("draft");
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         m.setCreateUserId(actorId);
         m.setCreateUserName(actorName);
+        m.setCreateTime(now);
         m.setUpdateUserId(actorId);
         m.setUpdateUserName(actorName);
-        return metricDao.insertMetric(m);
+        m.setUpdateTime(now);
+        m.setDeletedFlag(false);
+        metricDao.insert(m);
+        return m.getId();
     }
 
     private ExtractedDocGraph extractWithLlmOrRules(

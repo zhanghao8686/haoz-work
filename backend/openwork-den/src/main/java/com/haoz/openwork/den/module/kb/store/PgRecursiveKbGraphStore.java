@@ -112,7 +112,19 @@ public class PgRecursiveKbGraphStore implements KbGraphStore {
     @Override
     public GraphData querySubgraphByKeyword(Long kbId, String keyword, int maxHops) {
         int safeHops = Math.max(1, Math.min(4, maxHops <= 0 ? 3 : maxHops));
-        List<Long> seedIds = nodeDao.findSeedNodeIds(kbId, keyword.trim());
+        String kw = keyword.trim();
+        List<Long> seedIds = nodeDao.selectList(new LambdaQueryWrapper<KbGraphNodeEntity>()
+                        .select(KbGraphNodeEntity::getId)
+                        .eq(KbGraphNodeEntity::getKbId, kbId)
+                        .and(w -> w.apply("name ILIKE CONCAT('%', {0}, '%')", kw)
+                                .or()
+                                .apply("COALESCE(description, '') ILIKE CONCAT('%', {0}, '%')", kw))
+                        .orderByAsc(KbGraphNodeEntity::getLayer)
+                        .orderByAsc(KbGraphNodeEntity::getId)
+                        .last("LIMIT 20"))
+                .stream()
+                .map(KbGraphNodeEntity::getId)
+                .toList();
         if (seedIds.isEmpty()) {
             return new GraphData(List.of(), List.of(), List.of());
         }

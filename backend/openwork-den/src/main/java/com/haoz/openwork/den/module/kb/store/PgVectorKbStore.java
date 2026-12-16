@@ -1,9 +1,13 @@
 package com.haoz.openwork.den.module.kb.store;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.haoz.openwork.den.module.kb.dao.KbChunkDao;
+import com.haoz.openwork.den.module.kb.domain.entity.KbChunkEntity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
@@ -30,7 +34,11 @@ public class PgVectorKbStore implements KbVectorStore {
     @Override
     public void clearKbEmbeddings(Long kbId) {
         if (kbId != null) {
-            chunkDao.clearEmbeddingsByKb(kbId);
+            chunkDao.update(null, new LambdaUpdateWrapper<KbChunkEntity>()
+                    .eq(KbChunkEntity::getKbId, kbId)
+                    .setSql("embedding = NULL")
+                    .set(KbChunkEntity::getEmbeddingDim, null)
+                    .set(KbChunkEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
         }
     }
 

@@ -1,6 +1,7 @@
 package com.haoz.openwork.den.module.bi.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.crypto.AesGcmCryptoService;
@@ -27,6 +28,8 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,12 +94,17 @@ public class BiQueryService {
         ds.setPasswordEnc(cryptoService.encrypt(password == null ? "" : password));
         ds.setSchemaSnapshotJson("[]");
         ds.setStatus("active");
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         ds.setCreateUserId(actorId);
         ds.setCreateUserName(actorName);
+        ds.setCreateTime(now);
         ds.setUpdateUserId(actorId);
         ds.setUpdateUserName(actorName);
+        ds.setUpdateTime(now);
+        ds.setDeletedFlag(false);
 
-        Long id = datasourceDao.insertDatasource(ds);
+        datasourceDao.insert(ds);
+        Long id = ds.getId();
         auditLogService.record(organizationId, actorId, "bi.datasource.create", "bi_datasource", String.valueOf(id),
                 Map.of("dsNo", ds.getDsNo(), "name", name, "dbType", dbType));
         return toDatasourceVo(datasourceDao.selectById(id));
@@ -133,14 +141,22 @@ public class BiQueryService {
         }
         ds.setUpdateUserId(actorId);
         ds.setUpdateUserName(actorName);
-        datasourceDao.updateDatasource(ds);
+        ds.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
+        datasourceDao.updateById(ds);
         return toDatasourceVo(datasourceDao.selectById(dsId));
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteDatasource(String organizationId, Long dsId, String actorId, String actorName) {
         requireDatasourceInOrg(organizationId, dsId);
-        datasourceDao.softDeleteDatasource(organizationId, dsId, actorId, actorName);
+        datasourceDao.update(null, new LambdaUpdateWrapper<BiDatasourceEntity>()
+                .eq(BiDatasourceEntity::getId, dsId)
+                .eq(BiDatasourceEntity::getOrganizationId, organizationId)
+                .setSql("deleted_flag = TRUE")
+                .set(BiDatasourceEntity::getStatus, "disabled")
+                .set(BiDatasourceEntity::getUpdateUserId, actorId)
+                .set(BiDatasourceEntity::getUpdateUserName, actorName)
+                .set(BiDatasourceEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
     }
 
     /**
@@ -180,7 +196,11 @@ public class BiQueryService {
                 }
             }
             String json = objectMapper.writeValueAsString(tables);
-            datasourceDao.updateSchemaSnapshot(dsId, json);
+            OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+            ds.setSchemaSnapshotJson(json);
+            ds.setLastSyncedAt(now);
+            ds.setUpdateTime(now);
+            datasourceDao.updateById(ds);
             return Map.of("datasourceId", String.valueOf(dsId), "tableCount", tables.size(), "tables", tables);
         } catch (Exception ex) {
             throw DenApiException.badRequest("schema_sync_failed", "连接数据源同步表结构失败：" + ex.getMessage());
@@ -584,9 +604,12 @@ public class BiQueryService {
             entity.setDurationMs(durationMs);
             entity.setStatus(status);
             entity.setErrorMessage(err != null && err.length() > 500 ? err.substring(0, 500) : err);
+            OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
             entity.setCreateUserId(actorId != null ? actorId : "system");
+            entity.setCreateTime(now);
             entity.setUpdateUserId(actorId != null ? actorId : "system");
-            queryLogDao.insertLog(entity);
+            entity.setUpdateTime(now);
+            queryLogDao.insert(entity);
         } catch (Exception ex) {
             log.warn("Failed to save bi_query_log: {}", ex.getMessage());
         }

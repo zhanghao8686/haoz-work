@@ -2,7 +2,9 @@
 
 本仓库为统一单仓（Monorepo），整合企业级 Java 后端（`backend/`）、企业管理后台前端（`admin-web/`）、纯 MIT 客户端（`client/`）与 PostgreSQL 17 脚本（`sql/`）。
 
-通用工作流与工程基准见父工作台 `AGENTS.md` 与 `.agents/guidance/`；Spec 档案位于 `../../.spec-workflow/projects/haoz-work/`。
+通用工作流与工程基准见父工作台 `AGENTS.md` 与 `.agents/guidance/`；宏观架构决策与 Spec 档案位于 `../../.spec-workflow/projects/haoz-work/`。
+
+---
 
 ## 1. 模块划分与协议隔离红线
 
@@ -10,46 +12,78 @@
 
 | 维度 | `sa-admin`（企业管理后台，沿用 SmartAdmin） | `openwork-common` / `openwork-den` / `openwork-gateway`（新增模块） |
 |---|---|---|
-| **Java 根包名** | `net.lab1024.sa.*`（存量 562 文件保持不动） | `com.haoz.openwork.{common,den,gateway}.*` |
-| **路由前缀** | SmartAdmin 管理端接口 | `den`：`/v1/**`；`gateway`：`/api/v1/**` |
+| **Java 根包名** | `net.lab1024.sa.*`（存量底座保持不动） | `com.haoz.openwork.{common,den,gateway}.*` |
+| **路由前缀** | `/admin/openwork/**` 及 SmartAdmin 管理端接口 | `den`：`/v1/**`；`gateway`：`/api/v1/**` |
 | **响应体与状态码** | 沿用 `ResponseDTO<T>`（HTTP 200 + 数字业务码） | **严禁使用 `ResponseDTO`**；严格返回真实 HTTP 状态码（401/403/404/429）与 MIT 客户端 / OpenAI / Anthropic 约定 JSON |
 | **鉴权方式** | Sa-Token + `@SaCheckPermission` 员工体系 | 独立拦截器：`den` 校验 Bearer Session Token，`gateway` 校验 `ow_gw_*` 密钥哈希 |
-| **REST 与 Service** | 兼容存量习惯，复用 `SmartBeanUtil`、`PageParam`、`PageResult` | 必须使用标准 REST 动词（禁止 `GET` 删除）；Service 返回业务对象或抛业务异常，构造器注入（`@RequiredArgsConstructor`） |
+| **REST 与 Service** | 兼容存量习惯，复用 `SmartBeanUtil`、`PageParam`、`PageResult` | 使用标准 REST 动词；Service 返回业务对象或抛 `DenApiException`，构造器注入（`@RequiredArgsConstructor`） |
 | **Spring 扫描隔离** | 不得扫描或拦截 `com.haoz.openwork.*` 的 Controller 与路由 | 各自显式限定包扫描路径与独立 `GlobalExceptionHandler` |
 
-## 2. 数据库与合规红线
+---
 
-- 全新 PostgreSQL 17 数据库，划分 `smart_admin`、`den`、`gateway` 三个 schema，Flyway 脚本放 `sql/postgresql/<schema>/`。
-- **单写与零跨域外键**：每张表只由所属模块写入；**严禁在 `gateway` 与 `den` 或 `smart_admin` 之间建立跨 schema 数据库外键**，跨模块仅保存稳定业务 ID；数据库层不加业务枚举类 `CHECK` 约束，统一由 Java 枚举与参数校验控制。
-- **MIT 合规与洁净室**：`client/` 严禁出现 `ee/` 目录或 `@openwork-ee/*` 引用；每次发版前运行 `node client/scripts/check-mit-compliance.mjs`；所有后端契约仅以 MIT 侧客户端代码为依据，禁止复制或直译 OpenWork `ee/` 源码。
-- **凭据安全**：严禁在 yaml/源码中硬编码明文密码或密钥，统一通过环境变量读取；第三方 API Key/Secret 使用 AES-256-GCM 加密存储，网关密钥（`ow_gw_*`）与会话 Token 仅存前缀与 SHA-256 哈希。
+## 2. 工程分层结构规范（对齐 SmartAdmin）
 
-## 3. 代码风格、注释与审计字段约定（对齐 `sa-admin`）
+每个业务模块严格按以下分层组织，**调用方向单向向下，禁止跨层穿透**：
 
-为保持整个 `backend/` 代码风格一致，所有新增模块（`openwork-common`、`openwork-den`、`openwork-gateway`）统一遵循以下来自 `sa-admin` 的源码习惯：
+```text
+module/<business>/
+├── controller/          # HTTP 接入、参数校验与权限拦截，严禁写业务逻辑或直接调 DAO
+├── service/             # 核心业务流程、事务边界与单表 CRUD 编排（优先 BaseMapper / LambdaWrapper）
+├── manager/             # 可选：跨多表/多模块编排、缓存、外部 HTTP/JDBC/LLM 调用或复杂事务复用
+├── store/               # 可选：可插拔底层存储抽象接口与实现（如 KbVectorStore、KbGraphStore）
+├── dao/                 # 仅声明 @Mapper 接口并继承 BaseMapper<Entity>，严禁在接口中堆砌注解长 SQL
+├── constant/            # 模块专属枚举（实现 BaseEnum）与常量
+└── domain/
+    ├── entity/          # 数据库表实体（@TableName + 字段中文 JavaDoc + 必要 TypeHandler）
+    ├── form/            # 入参请求对象（逐步替代裸 Map，配合参数校验）
+    ├── vo/              # 出参脱敏展示对象（严禁直接返回 Entity 或密码/密文字段）
+    └── dto/             # 内部流转或跨服务传输对象
 
-- **通用审计字段**：
-  - 时间字段统一命名为 **`create_time`**、**`update_time`**（Java `LocalDateTime`，配 `@TableField(fill = ...)`），直接复用 `sa-base` 的 `MybatisPlusFillHandler` 自动填充；
-  - 布尔/开关/逻辑删除字段统一 **`*_flag`** 后缀（如 `deleted_flag`、`disabled_flag`、`enabled_flag`、`active_flag`），库里用 `smallint NOT NULL DEFAULT 0/1`，Java 实体映射为 `Boolean`；
-  - 备注统一 `remark`，按需增加 `create_user_id` / `update_user_id`（不强制继承无用的通用 `BaseEntity`）。
-- **分层与命名习惯**：
-  - 实体用 `@Data` + `@TableName("...")`；Dao 放 `dao/*Dao.java`（`@Mapper`），XML 放 `resources/mapper/<模块>/*Mapper.xml`；
-  - 对象拷贝复用 `SmartBeanUtil.copy/copyList`，分页复用 `SmartPageUtil`，业务枚举放 `constant/` 并实现 `BaseEnum`。
-- **注释习惯**：
-  - 类头写简洁中文业务职责 + `@author` + `@date`（新代码使用自有署名，不带原脚手架版权头）；
-  - Entity / Form / VO 每个字段上方使用 `/** 中文注释 */` 多行 JavaDoc；Controller 方法统一加 `@Operation(summary = "...")`。
+src/main/resources/mapper/<business>/
+└── *Mapper.xml          # 仅存放多表 JOIN、递归 CTE、pgvector/pg_trgm、ON CONFLICT 等复杂 SQL
+```
 
-## 4. 常用命令
+---
+
+## 3. 持久化、DAO 与 PostgreSQL 17 编码铁律
+
+1. **单表 CRUD 铁律**：
+   - 常规单表新增、按主键更新、单表条件查询、逻辑删除与状态变更，**统一使用 MyBatis-Plus `BaseMapper`、`LambdaQueryWrapper`、`LambdaUpdateWrapper`**，禁止手写常规 `INSERT` / `UPDATE` / `SELECT` SQL。
+2. **复杂 SQL 铁律（XML Mapper 收口）**：
+   - 涉及多表 `JOIN`、`pgvector` 向量检索、`pg_trgm` 全文相似度、`WITH RECURSIVE` 递归 CTE、`ON CONFLICT ... RETURNING` 幂等 Upsert 等复杂或数据库方言 SQL，**必须编写在 `src/main/resources/mapper/<business>/*Mapper.xml`**（`sa-base` 的 `DataSourceConfig` 已自动扫描 `classpath*:/mapper/**/*.xml`）。
+   - **严禁在 `*Dao.java` 接口方法上使用 `@Select` / `@Insert` / `@Update` / `@Delete` 编写多行内联 SQL**。
+3. **PostgreSQL `JSONB` 与 `BOOLEAN` 避坑规则**：
+   - **`JSONB` 列**：实体字段统一标注 `@TableField(typeHandler = PgJsonbTypeHandler.class)`，让 `BaseMapper.insert()` / `updateById()` / `selectById()` 原生读写 `JSONB`，无需手写 `CAST(... AS jsonb)`。
+   - **原生 `BOOLEAN` 列**：实体字段统一标注 `@TableField(typeHandler = BooleanTypeHandler.class)`；因 `sa-base` 兼容旧 MySQL 全局将 `Boolean` 绑定为 `SMALLINT`，在 `LambdaQueryWrapper` / `LambdaUpdateWrapper` 中对 PG `BOOLEAN` 列统一使用 `.apply("deleted_flag = FALSE")` / `.setSql("deleted_flag = TRUE")`，避免触发 `operator does not exist: boolean = smallint`。
+4. **四大 Schema 与主键/审计规范**：
+   - PostgreSQL 17 划分 4 个限界上下文 Schema：**`smart_admin`**、**`den`**、**`gateway`**、**`knowledge`**；迁移脚本放 `sql/postgresql/<schema>/`，严禁跨 schema 建数据库外键。
+   - 存量 `den` / `gateway` 保持带前缀 ULID 主键；新建 `knowledge` 等自研业务域统一采用自增 `BIGINT GENERATED BY DEFAULT AS IDENTITY` 物理主键，核心主表复用 SmartAdmin `SerialNumberService` 生成唯一业务编号（`KB`/`DOC`/`MTR`/`DS`），核心主表强制含 7 项通用审计与软删字段（`create_user_id`、`create_user_name`、`create_time`、`update_user_id`、`update_user_name`、`update_time`、`deleted_flag`）及 `WHERE deleted_flag = FALSE` 部分唯一索引。
+
+---
+
+## 4. 安全、MIT 合规与注释约定
+
+- **MIT 合规与洁净室**：`client/` 严禁出现 `ee/` 目录或 `@openwork-ee/*` 引用；每次发版前必须运行 `node client/scripts/check-mit-compliance.mjs`；所有后端契约仅以 MIT 侧客户端代码为依据，禁止复制或直译 OpenWork `ee/` 源码。
+- **凭据安全**：严禁在 yaml/源码中硬编码明文密码或密钥，统一通过环境变量读取；上游 API Key/Secret、外部只读业务库密码均使用 AES-256-GCM 加密存储且绝不回显或进入 LLM Prompt；网关密钥（`ow_gw_*`）与会话 Token 仅存前缀与 SHA-256 哈希。
+- **注释习惯**：类头写简洁中文业务职责 + `@author` + `@date`；Entity / Form / VO 字段使用中文 JavaDoc；Controller 方法统一加 `@Operation(summary = "...")`；数据库建表必须写全表注释与列注释。
+
+---
+
+## 5. 常用命令
 
 ```bash
 # MIT 合规检查
 node client/scripts/check-mit-compliance.mjs
 
-# 后端编译与单测
-mvn -f backend/pom.xml test-compile
+# 后端编译与单测（加载 .env 后运行）
+set -a && source .env && set +a
 mvn -f backend/pom.xml -pl sa-admin -am test
 
 # 管理端前端（独立 package.json，不与 client/ 混用 workspace）
 pnpm --dir admin-web install
 pnpm --dir admin-web dev
+pnpm --dir admin-web build:prod
+
+# 客户端构建
+pnpm --dir client/apps/app build
 ```

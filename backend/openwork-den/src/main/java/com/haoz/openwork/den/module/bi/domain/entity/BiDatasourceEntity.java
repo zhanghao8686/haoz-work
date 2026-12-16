@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.haoz.openwork.den.config.PgJsonbTypeHandler;
 import lombok.Data;
 import org.apache.ibatis.type.BooleanTypeHandler;
 
@@ -39,6 +40,7 @@ public class BiDatasourceEntity {
 
     private String passwordEnc;
 
+    @TableField(typeHandler = PgJsonbTypeHandler.class)
     private String schemaSnapshotJson;
 
     private String status;

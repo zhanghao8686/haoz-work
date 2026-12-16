@@ -49,6 +49,12 @@ public class BiDatasourceEntity {
     @TableField(typeHandler = PgJsonbTypeHandler.class)
     private String allowedTablesJson;
 
+    /**
+     * PII 敏感脱敏列配置数组（JSONB；支持全局列名或 table.column 格式）
+     */
+    @TableField(typeHandler = PgJsonbTypeHandler.class)
+    private String sensitiveColumnsJson;
+
     private String status;
 
     private OffsetDateTime lastSyncedAt;

@@ -33,6 +33,12 @@ public class KbMetricEntity {
 
     private String code;
 
+    /**
+     * 指标同义词与口语别名数组（JSONB，如 ["GMV", "有效营收"]）
+     */
+    @TableField(typeHandler = PgJsonbTypeHandler.class)
+    private String aliasesJson;
+
     private String domainName;
 
     private String definition;

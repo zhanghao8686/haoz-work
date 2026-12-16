@@ -38,6 +38,17 @@ public class KbDocumentEntity {
     private String errorMessage;
     private Integer chunkCount;
     private Integer vectorCount;
+
+    /**
+     * 本次解析预计总分块数（异步入库进度）
+     */
+    private Integer totalChunks;
+
+    /**
+     * 已完成入库/向量化的分块数（异步入库进度）
+     */
+    private Integer processedChunks;
+
     private String createUserId;
     private String createUserName;
     private OffsetDateTime createTime;

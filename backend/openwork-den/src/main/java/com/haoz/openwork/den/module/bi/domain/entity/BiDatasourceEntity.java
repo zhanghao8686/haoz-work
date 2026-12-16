@@ -43,6 +43,12 @@ public class BiDatasourceEntity {
     @TableField(typeHandler = PgJsonbTypeHandler.class)
     private String schemaSnapshotJson;
 
+    /**
+     * 允许智能问数的白名单表名数组（JSONB；空数组表示暂未限制）
+     */
+    @TableField(typeHandler = PgJsonbTypeHandler.class)
+    private String allowedTablesJson;
+
     private String status;
 
     private OffsetDateTime lastSyncedAt;

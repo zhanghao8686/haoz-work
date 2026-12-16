@@ -68,6 +68,14 @@ class BiSqlGuardrailAndQueryTest {
 
         String capped = sqlGuardrail.validateAndEnforceLimit("SELECT 1 AS a LIMIT 9999", 200);
         assertTrue(capped.toUpperCase().contains("LIMIT 200"), "超过 200 的 LIMIT 应被封顶为 200");
+
+        // 白名单表强拦截：放行白名单表与 CTE 临时表名，拦截非白名单表
+        List<String> whitelist = List.of("dws_sales_order_day", "dim_customer_info");
+        String allowedSql = sqlGuardrail.validateAndEnforceLimit(
+                "WITH m AS (SELECT * FROM dws_sales_order_day) SELECT * FROM m", 200, whitelist);
+        assertTrue(allowedSql.toUpperCase().contains("LIMIT 200"));
+        assertThrows(DenApiException.class, () -> sqlGuardrail.validateAndEnforceLimit(
+                "SELECT * FROM sys_salary_secret", 200, whitelist));
     }
 
     @Test

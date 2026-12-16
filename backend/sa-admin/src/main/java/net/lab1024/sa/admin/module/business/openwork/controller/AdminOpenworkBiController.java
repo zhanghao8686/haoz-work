@@ -68,7 +68,7 @@ public class AdminOpenworkBiController {
         return ResponseDTO.ok();
     }
 
-    @Operation(summary = "同步数据源表结构快照")
+    @Operation(summary = "同步数据源表结构快照（含安全枚举采样）")
     @PostMapping("/datasources/{dsId}/sync-schema")
     @SaCheckPermission("openwork:bi:manage")
     public ResponseDTO<Map<String, Object>> syncSchema(
@@ -77,15 +77,33 @@ public class AdminOpenworkBiController {
         return ResponseDTO.ok(biQueryService.syncSchema(orgId, dsId));
     }
 
-    @Operation(summary = "自然语言智能问数（指标匹配 + AST 只读护栏 + 自动图表推荐）")
+    @Operation(summary = "配置数据源允许问数的白名单表并刷新枚举样本")
+    @PostMapping("/datasources/{dsId}/allowed-tables")
+    @SaCheckPermission("openwork:bi:manage")
+    @SuppressWarnings("unchecked")
+    public ResponseDTO<Map<String, Object>> updateAllowedTables(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("dsId") Long dsId,
+            @RequestBody Map<String, Object> body) {
+        List<String> allowedTables = body.get("allowedTables") instanceof List<?> raw
+                ? raw.stream().map(String::valueOf).toList()
+                : List.of();
+        return ResponseDTO.ok(biQueryService.updateAllowedTables(orgId, dsId, allowedTables, currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "自然语言智能问数（支持多轮上下文、白名单表校验与自动图表推荐）")
     @PostMapping("/query")
     @SaCheckPermission("openwork:bi:query")
+    @SuppressWarnings("unchecked")
     public ResponseDTO<Map<String, Object>> query(
             @PathVariable("orgId") String orgId,
             @RequestBody Map<String, Object> body) {
         Long dsId = Long.parseLong(String.valueOf(body.get("datasourceId")));
         String question = body.get("question") == null ? "" : String.valueOf(body.get("question"));
-        return ResponseDTO.ok(biQueryService.askNaturalLanguage(orgId, dsId, question, currentActorId()));
+        List<Map<String, Object>> history = body.get("history") instanceof List<?> list
+                ? (List<Map<String, Object>>) list
+                : List.of();
+        return ResponseDTO.ok(biQueryService.askNaturalLanguage(orgId, dsId, question, history, currentActorId()));
     }
 
     @Operation(summary = "手工微调只读 SQL 后重跑（强制过 AST 只读校验）")

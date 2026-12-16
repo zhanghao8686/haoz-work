@@ -9,11 +9,16 @@ import net.sf.jsqlparser.statement.select.Limit;
 import net.sf.jsqlparser.statement.select.PlainSelect;
 import net.sf.jsqlparser.statement.select.Select;
 import net.sf.jsqlparser.statement.select.SetOperationList;
+import net.sf.jsqlparser.statement.select.WithItem;
+import net.sf.jsqlparser.util.TablesNamesFinder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -42,6 +47,13 @@ public class BiSqlGuardrail {
      * 校验 SQL 为合法单条只读 SELECT 并强制施加 LIMIT 上限，返回改写后的安全 SQL。
      */
     public String validateAndEnforceLimit(String rawSql, int maxRows) {
+        return validateAndEnforceLimit(rawSql, maxRows, null);
+    }
+
+    /**
+     * 校验 SQL 为合法单条只读 SELECT、强制表白名单校验（兼容 CTE 临时别名）并施加 LIMIT 上限。
+     */
+    public String validateAndEnforceLimit(String rawSql, int maxRows, Collection<String> allowedTables) {
         int limitCap = maxRows > 0 ? Math.min(maxRows, DEFAULT_MAX_ROWS) : DEFAULT_MAX_ROWS;
         String cleaned = stripCodeFences(rawSql);
         if (!StringUtils.hasText(cleaned)) {
@@ -73,6 +85,11 @@ public class BiSqlGuardrail {
                     "安全护栏已拦截非只读语句（检测到 " + stmt.getClass().getSimpleName() + "）");
         }
 
+        // 若配置了允许问数的白名单表，借助 JSqlParser TablesNamesFinder 强校验引用的物理表
+        if (allowedTables != null && !allowedTables.isEmpty()) {
+            enforceAllowedTables(select, allowedTables);
+        }
+
         if (select instanceof PlainSelect plainSelect) {
             if (plainSelect.getIntoTables() != null && !plainSelect.getIntoTables().isEmpty()) {
                 throw DenApiException.badRequest("sql_select_into_blocked", "安全护栏已拦截 SELECT INTO 写入语句");
@@ -96,6 +113,45 @@ public class BiSqlGuardrail {
             rendered = rendered + " LIMIT " + limitCap;
         }
         return rendered;
+    }
+
+    private void enforceAllowedTables(Select select, Collection<String> allowedTables) {
+        Set<String> allowedNorm = new HashSet<>();
+        for (String t : allowedTables) {
+            if (StringUtils.hasText(t)) {
+                String clean = stripQuotes(t).toLowerCase(Locale.ROOT);
+                allowedNorm.add(clean);
+                int dot = clean.lastIndexOf('.');
+                if (dot >= 0 && dot + 1 < clean.length()) {
+                    allowedNorm.add(clean.substring(dot + 1));
+                }
+            }
+        }
+        Set<String> cteNames = new HashSet<>();
+        if (select.getWithItemsList() != null) {
+            for (WithItem<?> w : select.getWithItemsList()) {
+                if (w.getAlias() != null && StringUtils.hasText(w.getAlias().getName())) {
+                    cteNames.add(stripQuotes(w.getAlias().getName()).toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        Set<String> referenced = new TablesNamesFinder<>().getTables((Statement) select);
+        for (String rawRef : referenced) {
+            String fullNorm = stripQuotes(rawRef).toLowerCase(Locale.ROOT);
+            int dot = fullNorm.lastIndexOf('.');
+            String shortNorm = (dot >= 0 && dot + 1 < fullNorm.length()) ? fullNorm.substring(dot + 1) : fullNorm;
+            if (cteNames.contains(shortNorm) || cteNames.contains(fullNorm)) {
+                continue;
+            }
+            if (!allowedNorm.contains(fullNorm) && !allowedNorm.contains(shortNorm)) {
+                throw DenApiException.badRequest("sql_table_not_allowed",
+                        "安全护栏已拦截：表「" + rawRef + "」不在当前数据源允许问数的白名单范围内");
+            }
+        }
+    }
+
+    private String stripQuotes(String name) {
+        return name.trim().replace("\"", "").replace("`", "").replace("[", "").replace("]", "");
     }
 
     private void enforceLimit(PlainSelect plainSelect, int limitCap) {

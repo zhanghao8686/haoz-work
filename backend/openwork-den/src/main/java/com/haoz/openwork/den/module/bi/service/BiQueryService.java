@@ -93,6 +93,7 @@ public class BiQueryService {
         ds.setUsername(username);
         ds.setPasswordEnc(cryptoService.encrypt(password == null ? "" : password));
         ds.setSchemaSnapshotJson("[]");
+        ds.setAllowedTablesJson("[]");
         ds.setStatus("active");
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         ds.setCreateUserId(actorId);
@@ -160,11 +161,12 @@ public class BiQueryService {
     }
 
     /**
-     * 只读连接目标数据源采集表名、字段名、类型与中文注释快照（最多采集前 60 张业务表）。
+     * 只读连接目标数据源采集表名、字段名、类型与中文注释快照（并对白名单表执行 LIMIT 500 安全枚举采样）。
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> syncSchema(String organizationId, Long dsId) {
         BiDatasourceEntity ds = requireDatasourceInOrg(organizationId, dsId);
+        List<String> allowedTables = parseStringList(ds.getAllowedTablesJson());
         List<Map<String, Object>> tables = new ArrayList<>();
         try (Connection conn = openReadOnlyConnection(ds)) {
             DatabaseMetaData meta = conn.getMetaData();
@@ -195,45 +197,188 @@ public class BiQueryService {
                     tables.add(t);
                 }
             }
+            // 安全枚举值采样：仅针对白名单表（未配白名单时最多前 8 张表）执行 LIMIT 500 内存去重
+            sampleEnumValuesSafely(conn, tables, allowedTables);
+
             String json = objectMapper.writeValueAsString(tables);
             OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
             ds.setSchemaSnapshotJson(json);
             ds.setLastSyncedAt(now);
             ds.setUpdateTime(now);
             datasourceDao.updateById(ds);
-            return Map.of("datasourceId", String.valueOf(dsId), "tableCount", tables.size(), "tables", tables);
+            return Map.of(
+                    "datasourceId", String.valueOf(dsId),
+                    "tableCount", tables.size(),
+                    "allowedTables", allowedTables,
+                    "tables", tables);
         } catch (Exception ex) {
             throw DenApiException.badRequest("schema_sync_failed", "连接数据源同步表结构失败：" + ex.getMessage());
         }
     }
 
-    // ==================== 自然语言智能问数 & 手工改写 SQL 重跑 ====================
+    /**
+     * 更新数据源允许问数的白名单表，并对白名单表重新执行安全枚举值采样。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> updateAllowedTables(
+            String organizationId, Long dsId, List<String> allowedTables, String actorId, String actorName) {
+        BiDatasourceEntity ds = requireDatasourceInOrg(organizationId, dsId);
+        List<String> cleaned = allowedTables == null ? List.of() : allowedTables.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+        try {
+            ds.setAllowedTablesJson(objectMapper.writeValueAsString(cleaned));
+            ds.setUpdateUserId(actorId);
+            ds.setUpdateUserName(actorName);
+            ds.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
+            datasourceDao.updateById(ds);
+
+            // 若已有表结构快照且配置了白名单，尝试刷新枚举样本（连接失败不阻断保存）
+            List<Map<String, Object>> tables = parseSchemaTables(ds.getSchemaSnapshotJson());
+            if (!tables.isEmpty() && !cleaned.isEmpty()) {
+                try (Connection conn = openReadOnlyConnection(ds)) {
+                    sampleEnumValuesSafely(conn, tables, cleaned);
+                    ds.setSchemaSnapshotJson(objectMapper.writeValueAsString(tables));
+                    ds.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
+                    datasourceDao.updateById(ds);
+                } catch (Exception sampleEx) {
+                    log.debug("Skip enum sampling after allowed-tables save: {}", sampleEx.getMessage());
+                }
+            }
+            return toDatasourceVo(datasourceDao.selectById(dsId));
+        } catch (Exception ex) {
+            throw DenApiException.badRequest("allowed_tables_save_failed", "保存白名单表失败：" + ex.getMessage());
+        }
+    }
 
     /**
-     * 自然语言问数：匹配已生效企业指标 -> 生成只读 SQL -> JSqlParser 安全校验 -> 限时只读执行（失败自动带错修正 1 轮）-> 推荐图表。
+     * 安全枚举采样：严格 LIMIT 500 拉到内存去重，仅保留低基数（1~20 个唯一值）且非敏感列的前 15 个样本值。
      */
+    @SuppressWarnings("unchecked")
+    private void sampleEnumValuesSafely(Connection conn, List<Map<String, Object>> tables, List<String> allowedTables) {
+        java.util.Set<String> allowedSet = new java.util.HashSet<>();
+        for (String t : allowedTables) {
+            allowedSet.add(t.toLowerCase(Locale.ROOT));
+        }
+        int sampledTables = 0;
+        for (Map<String, Object> table : tables) {
+            String tblName = String.valueOf(table.getOrDefault("table", ""));
+            String schema = table.get("schema") != null ? String.valueOf(table.get("schema")) : "";
+            String qualified = StringUtils.hasText(schema) ? schema + "." + tblName : tblName;
+            boolean inScope = allowedSet.isEmpty()
+                    ? sampledTables < 8
+                    : (allowedSet.contains(tblName.toLowerCase(Locale.ROOT)) || allowedSet.contains(qualified.toLowerCase(Locale.ROOT)));
+            if (!inScope) {
+                continue;
+            }
+            List<Map<String, Object>> cols = (List<Map<String, Object>>) table.getOrDefault("columns", List.of());
+            List<Map<String, Object>> candidateCols = new ArrayList<>();
+            for (Map<String, Object> col : cols) {
+                String cName = String.valueOf(col.getOrDefault("name", ""));
+                String cType = String.valueOf(col.getOrDefault("type", "")).toLowerCase(Locale.ROOT);
+                if (isStringType(cType) && !isSensitiveColumnName(cName) && isSafeIdentifier(cName)) {
+                    candidateCols.add(col);
+                    if (candidateCols.size() >= 8) {
+                        break;
+                    }
+                }
+            }
+            if (candidateCols.isEmpty() || !isSafeIdentifier(tblName)) {
+                continue;
+            }
+            sampledTables++;
+            String colList = candidateCols.stream().map(c -> String.valueOf(c.get("name"))).collect(java.util.stream.Collectors.joining(", "));
+            String safeTableRef = (StringUtils.hasText(schema) && isSafeIdentifier(schema)) ? schema + "." + tblName : tblName;
+            String sampleSql = "SELECT " + colList + " FROM " + safeTableRef + " LIMIT 500";
+            Map<String, java.util.LinkedHashSet<String>> distinctMap = new LinkedHashMap<>();
+            for (Map<String, Object> c : candidateCols) {
+                distinctMap.put(String.valueOf(c.get("name")), new java.util.LinkedHashSet<>());
+            }
+            try (Statement st = conn.createStatement()) {
+                st.setQueryTimeout(3);
+                st.setMaxRows(500);
+                try (ResultSet rs = st.executeQuery(sampleSql)) {
+                    while (rs.next()) {
+                        for (int i = 0; i < candidateCols.size(); i++) {
+                            String cName = String.valueOf(candidateCols.get(i).get("name"));
+                            String val = rs.getString(i + 1);
+                            if (val != null) {
+                                String trimmed = val.trim();
+                                if (!trimmed.isEmpty() && trimmed.length() <= 40) {
+                                    java.util.LinkedHashSet<String> set = distinctMap.get(cName);
+                                    if (set.size() <= 21) {
+                                        set.add(trimmed);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for (Map<String, Object> c : candidateCols) {
+                    String cName = String.valueOf(c.get("name"));
+                    java.util.LinkedHashSet<String> set = distinctMap.get(cName);
+                    if (set != null && !set.isEmpty() && set.size() <= 20) {
+                        c.put("sampleValues", set.stream().limit(15).toList());
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("Enum sample skipped for table {}: {}", safeTableRef, ex.getMessage());
+            }
+        }
+    }
+
+    private boolean isStringType(String typeLower) {
+        return typeLower.contains("char") || typeLower.contains("text") || typeLower.contains("string") || typeLower.contains("enum");
+    }
+
+    private boolean isSensitiveColumnName(String name) {
+        String l = name.toLowerCase(Locale.ROOT);
+        return l.contains("password") || l.contains("secret") || l.contains("token") || l.contains("pwd")
+                || l.contains("phone") || l.contains("mobile") || l.contains("email") || l.contains("id_card")
+                || l.contains("salary") || l.contains("json") || l.contains("content") || l.contains("enc");
+    }
+
+    private boolean isSafeIdentifier(String ident) {
+        return ident != null && ident.matches("[A-Za-z0-9_]+");
+    }
+
+    // ==================== 自然语言智能问数 & 手工改写 SQL 重跑 ====================
+
     public Map<String, Object> askNaturalLanguage(
             String organizationId, Long dsId, String question, String actorId) {
+        return askNaturalLanguage(organizationId, dsId, question, List.of(), actorId);
+    }
+
+    /**
+     * 自然语言问数（支持最近 3 轮多轮追问上下文）：匹配官方指标 -> 白名单表裁剪 -> AST 只读+白名单校验 -> 限时只读执行（报错自动修正 1 轮）-> 推荐图表。
+     */
+    public Map<String, Object> askNaturalLanguage(
+            String organizationId, Long dsId, String question, List<Map<String, Object>> history, String actorId) {
         BiDatasourceEntity ds = requireDatasourceInOrg(organizationId, dsId);
         if (!StringUtils.hasText(question)) {
             throw DenApiException.badRequest("empty_question", "请输入要查询的数据问题");
         }
         long start = System.currentTimeMillis();
         String cleanedQuestion = question.trim();
+        List<String> allowedTables = parseStringList(ds.getAllowedTablesJson());
 
         // 1. 匹配已生效企业指标
         List<Map<String, Object>> approvedMetrics = graphMetricService.listMetrics(organizationId, null, "approved", null);
         List<Map<String, Object>> matchedMetrics = matchMetrics(cleanedQuestion, approvedMetrics);
 
-        // 2. 生成只读 SQL
-        String schemaSummary = buildSchemaPrompt(ds.getSchemaSnapshotJson());
+        // 2. 生成只读 SQL（按白名单表裁剪 Schema + 枚举样本 + 多轮历史上下文）
+        String schemaSummary = buildSchemaPrompt(ds.getSchemaSnapshotJson(), allowedTables);
         String metricSummary = buildMetricPrompt(matchedMetrics);
-        String rawSql = generateSqlWithLlmOrFallback(organizationId, ds, cleanedQuestion, schemaSummary, metricSummary, matchedMetrics);
+        String historyPrompt = buildHistoryPrompt(history);
+        String rawSql = generateSqlWithLlmOrFallback(
+                organizationId, ds, cleanedQuestion, schemaSummary, metricSummary, historyPrompt, matchedMetrics, allowedTables);
 
-        // 3. 安全护栏校验 + 执行（若 SQL 执行出错，带数据库报错回模型修正 1 轮再过护栏重跑）
+        // 3. 安全护栏校验（只读 + 白名单表）+ 执行（若 SQL 执行出错，带报错回模型修正 1 轮再过护栏重跑）
         String safeSql = null;
         try {
-            safeSql = sqlGuardrail.validateAndEnforceLimit(rawSql, BiSqlGuardrail.DEFAULT_MAX_ROWS);
+            safeSql = sqlGuardrail.validateAndEnforceLimit(rawSql, BiSqlGuardrail.DEFAULT_MAX_ROWS, allowedTables);
             QueryExecutionResult execRes;
             boolean autoCorrected = false;
             try {
@@ -241,7 +386,7 @@ public class BiQueryService {
             } catch (SQLException firstErr) {
                 Optional<String> repaired = repairSqlWithLlm(organizationId, ds, cleanedQuestion, safeSql, firstErr.getMessage(), schemaSummary);
                 if (repaired.isPresent()) {
-                    safeSql = sqlGuardrail.validateAndEnforceLimit(repaired.get(), BiSqlGuardrail.DEFAULT_MAX_ROWS);
+                    safeSql = sqlGuardrail.validateAndEnforceLimit(repaired.get(), BiSqlGuardrail.DEFAULT_MAX_ROWS, allowedTables);
                     execRes = executeReadOnlySql(ds, safeSql);
                     autoCorrected = true;
                 } else {
@@ -292,9 +437,10 @@ public class BiQueryService {
         BiDatasourceEntity ds = requireDatasourceInOrg(organizationId, dsId);
         long start = System.currentTimeMillis();
         String labelQuestion = StringUtils.hasText(question) ? question.trim() : "手工微调只读 SQL 查询";
+        List<String> allowedTables = parseStringList(ds.getAllowedTablesJson());
         String safeSql = null;
         try {
-            safeSql = sqlGuardrail.validateAndEnforceLimit(rawSql, BiSqlGuardrail.DEFAULT_MAX_ROWS);
+            safeSql = sqlGuardrail.validateAndEnforceLimit(rawSql, BiSqlGuardrail.DEFAULT_MAX_ROWS, allowedTables);
             QueryExecutionResult execRes = executeReadOnlySql(ds, safeSql);
             int durationMs = (int) (System.currentTimeMillis() - start);
             String recommendedChart = recommendChartType(execRes.columns(), execRes.rows(), labelQuestion);
@@ -405,24 +551,32 @@ public class BiQueryService {
             String question,
             String schemaSummary,
             String metricSummary,
-            List<Map<String, Object>> matchedMetrics) {
-        String systemPrompt = "你是资深企业 BI SQL 专家。请严格基于下方数据库表结构与已审核企业指标口径，编写一条 "
+            String historyPrompt,
+            List<Map<String, Object>> matchedMetrics,
+            List<String> allowedTables) {
+        String systemPrompt = "你是资深企业 BI SQL 专家。请严格基于下方允许查询的数据库表结构、字段枚举样本、已审核企业指标口径及近期对话上下文，编写一条 "
                 + ds.getDbType().toUpperCase(Locale.ROOT)
-                + " 只读 SELECT SQL 回答用户问题。严禁生成任何 DDL/DML 语句，必须带上清晰的中文或英文列别名，仅输出纯 SQL，不要任何解释文字。";
-        String userPrompt = "【表结构】\n" + schemaSummary
-                + "\n【已生效企业指标口径】\n" + metricSummary
-                + "\n【用户问题】\n" + question;
-        Optional<String> llmSql = embeddingClient.completeChat(organizationId, null, systemPrompt, userPrompt);
+                + " 只读 SELECT SQL 回答用户问题。严禁查询未列出的表，严禁生成 DDL/DML，仅输出纯 SQL，不要任何解释文字。";
+        StringBuilder userPrompt = new StringBuilder();
+        userPrompt.append("【允许查询的表结构与枚举样本】\n").append(schemaSummary)
+                .append("\n【已生效企业指标口径】\n").append(metricSummary);
+        if (StringUtils.hasText(historyPrompt)) {
+            userPrompt.append("\n【近期多轮问数上下文（如当前为追问请基于上一轮 SQL 增量修改）】\n").append(historyPrompt);
+        }
+        userPrompt.append("\n【用户当前问题】\n").append(question);
+        Optional<String> llmSql = embeddingClient.completeChat(organizationId, null, systemPrompt, userPrompt.toString());
         if (llmSql.isPresent() && StringUtils.hasText(llmSql.get())) {
             return llmSql.get();
         }
-        // 未配置对话模型时的安全降级：优先查询命中指标绑定的物理表或快照中的第一张表
         String targetTable = null;
         for (Map<String, Object> m : matchedMetrics) {
             if (m.get("tableName") != null && StringUtils.hasText(String.valueOf(m.get("tableName")))) {
                 targetTable = String.valueOf(m.get("tableName")).trim();
                 break;
             }
+        }
+        if (targetTable == null && allowedTables != null && !allowedTables.isEmpty()) {
+            targetTable = allowedTables.get(0);
         }
         if (targetTable == null) {
             targetTable = firstSnapshotTable(ds.getSchemaSnapshotJson());
@@ -431,6 +585,25 @@ public class BiQueryService {
             throw DenApiException.badRequest("schema_not_synced", "当前数据源尚未同步表结构且未配置对话模型，请先点击「同步表结构」");
         }
         return "SELECT * FROM " + targetTable + " LIMIT 20";
+    }
+
+    private String buildHistoryPrompt(List<Map<String, Object>> history) {
+        if (history == null || history.isEmpty()) {
+            return "";
+        }
+        int start = Math.max(0, history.size() - 3);
+        StringBuilder sb = new StringBuilder();
+        for (int i = start; i < history.size(); i++) {
+            Map<String, Object> h = history.get(i);
+            sb.append("第 ").append(i - start + 1).append(" 轮问题：").append(h.getOrDefault("question", "")).append("\n");
+            if (h.get("sql") != null) {
+                sb.append("执行 SQL：").append(h.get("sql")).append("\n");
+            }
+            if (h.get("summary") != null) {
+                sb.append("结论：").append(h.get("summary")).append("\n");
+            }
+        }
+        return sb.toString();
     }
 
     private Optional<String> repairSqlWithLlm(
@@ -532,17 +705,32 @@ public class BiQueryService {
         return list;
     }
 
-    private String buildSchemaPrompt(String schemaJson) {
+    private String buildSchemaPrompt(String schemaJson, List<String> allowedTables) {
         if (!StringUtils.hasText(schemaJson) || "[]".equals(schemaJson.trim())) {
             return "（尚未同步表结构）";
+        }
+        java.util.Set<String> allowedSet = new java.util.HashSet<>();
+        if (allowedTables != null) {
+            for (String t : allowedTables) {
+                allowedSet.add(t.toLowerCase(Locale.ROOT));
+            }
         }
         try {
             List<Map<String, Object>> tables = objectMapper.readValue(schemaJson, new TypeReference<>() {});
             StringBuilder sb = new StringBuilder();
             for (Map<String, Object> t : tables) {
-                if (sb.length() > 3500) break;
-                String schema = t.get("schema") != null ? t.get("schema") + "." : "";
-                sb.append("表 ").append(schema).append(t.get("table"));
+                if (sb.length() > 4000) break;
+                String tbl = String.valueOf(t.getOrDefault("table", ""));
+                String schema = t.get("schema") != null && StringUtils.hasText(String.valueOf(t.get("schema")))
+                        ? t.get("schema") + "."
+                        : "";
+                String qualified = schema + tbl;
+                if (!allowedSet.isEmpty()
+                        && !allowedSet.contains(tbl.toLowerCase(Locale.ROOT))
+                        && !allowedSet.contains(qualified.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                sb.append("表 ").append(qualified);
                 if (t.get("comment") != null) sb.append("（").append(t.get("comment")).append("）");
                 sb.append(": ");
                 @SuppressWarnings("unchecked")
@@ -551,11 +739,20 @@ public class BiQueryService {
                     if (i > 0) sb.append(", ");
                     Map<String, Object> c = cols.get(i);
                     sb.append(c.get("name")).append(" ").append(c.get("type"));
-                    if (c.get("comment") != null) sb.append("[").append(c.get("comment")).append("]");
+                    List<String> extras = new ArrayList<>();
+                    if (c.get("comment") != null && StringUtils.hasText(String.valueOf(c.get("comment")))) {
+                        extras.add(String.valueOf(c.get("comment")));
+                    }
+                    if (c.get("sampleValues") instanceof List<?> sv && !sv.isEmpty()) {
+                        extras.add("示例值:" + sv.stream().limit(6).map(String::valueOf).collect(java.util.stream.Collectors.joining("/")));
+                    }
+                    if (!extras.isEmpty()) {
+                        sb.append("[").append(String.join("; ", extras)).append("]");
+                    }
                 }
                 sb.append("\n");
             }
-            return sb.toString();
+            return sb.isEmpty() ? "（白名单内暂无已同步表结构）" : sb.toString();
         } catch (Exception ex) {
             return schemaJson;
         }
@@ -624,12 +821,8 @@ public class BiQueryService {
     }
 
     private Map<String, Object> toDatasourceVo(BiDatasourceEntity ds) {
-        int tableCount = 0;
-        try {
-            List<?> tables = objectMapper.readValue(ds.getSchemaSnapshotJson(), List.class);
-            tableCount = tables.size();
-        } catch (Exception ignored) {
-        }
+        List<Map<String, Object>> tables = parseSchemaTables(ds.getSchemaSnapshotJson());
+        List<String> allowedTables = parseStringList(ds.getAllowedTablesJson());
         Map<String, Object> vo = new LinkedHashMap<>();
         vo.put("id", String.valueOf(ds.getId()));
         vo.put("dsNo", ds.getDsNo());
@@ -638,11 +831,31 @@ public class BiQueryService {
         vo.put("jdbcUrl", ds.getJdbcUrl());
         vo.put("username", ds.getUsername());
         vo.put("hasPassword", StringUtils.hasText(ds.getPasswordEnc()));
-        vo.put("tableCount", tableCount);
+        vo.put("tableCount", tables.size());
+        vo.put("tables", tables);
+        vo.put("allowedTables", allowedTables);
         vo.put("status", ds.getStatus());
         vo.put("lastSyncedAt", ds.getLastSyncedAt() != null ? ds.getLastSyncedAt().toInstant().toString() : null);
         vo.put("updateTime", ds.getUpdateTime() != null ? ds.getUpdateTime().toInstant().toString() : null);
         return vo;
+    }
+
+    private List<Map<String, Object>> parseSchemaTables(String schemaJson) {
+        if (!StringUtils.hasText(schemaJson)) return List.of();
+        try {
+            return objectMapper.readValue(schemaJson, new TypeReference<>() {});
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
+    private List<String> parseStringList(String json) {
+        if (!StringUtils.hasText(json)) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {});
+        } catch (Exception ex) {
+            return List.of();
+        }
     }
 
     private String normalizeDbType(String raw) {

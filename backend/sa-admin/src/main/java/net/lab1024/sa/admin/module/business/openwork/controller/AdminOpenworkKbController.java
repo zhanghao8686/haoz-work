@@ -125,7 +125,7 @@ public class AdminOpenworkKbController {
                 orgId, kbId, file.getOriginalFilename(), file.getBytes(), chunkSize, chunkOverlap, separator));
     }
 
-    @Operation(summary = "上传并解析入库文档（支持 direct / qa 模式与覆盖上传）")
+    @Operation(summary = "上传并解析入库文档（同步，兼容旧调用）")
     @PostMapping(value = "/{kbId}/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<Map<String, Object>> uploadDocument(
@@ -141,6 +141,62 @@ public class AdminOpenworkKbController {
                 orgId, kbId, file.getOriginalFilename(), file.getBytes(),
                 processMode, chunkSize, chunkOverlap, separator, overwrite,
                 currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "单文件异步上传入库（立即返回 queued，后台线程池解析）")
+    @PostMapping(value = "/{kbId}/documents/upload-async", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> uploadDocumentAsync(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "processMode", defaultValue = "direct") String processMode,
+            @RequestParam(value = "chunkSize", required = false) Integer chunkSize,
+            @RequestParam(value = "chunkOverlap", required = false) Integer chunkOverlap,
+            @RequestParam(value = "separator", required = false) String separator,
+            @RequestParam(value = "overwrite", defaultValue = "false") boolean overwrite) throws IOException {
+        return ResponseDTO.ok(ingestionService.submitDocumentAsync(
+                orgId, kbId, file.getOriginalFilename(), file.getBytes(),
+                processMode, chunkSize, chunkOverlap, separator, overwrite,
+                currentActorId(), currentActorName()));
+    }
+
+    @Operation(summary = "多文件批量异步上传入库（单批最多 10 个文件）")
+    @PostMapping(value = "/{kbId}/documents/upload-batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> uploadDocumentsBatch(
+            @PathVariable("orgId") String orgId,
+            @PathVariable("kbId") Long kbId,
+            @RequestParam("files") MultipartFile[] files,
+            @RequestParam(value = "processMode", defaultValue = "direct") String processMode,
+            @RequestParam(value = "chunkSize", required = false) Integer chunkSize,
+            @RequestParam(value = "chunkOverlap", required = false) Integer chunkOverlap,
+            @RequestParam(value = "separator", required = false) String separator,
+            @RequestParam(value = "overwrite", defaultValue = "false") boolean overwrite) {
+        if (files == null || files.length == 0) {
+            return ResponseDTO.userErrorParam("请至少选择 1 个文件");
+        }
+        if (files.length > 10) {
+            return ResponseDTO.userErrorParam("单次批量上传最多支持 10 个文件");
+        }
+        java.util.List<Map<String, Object>> accepted = new java.util.ArrayList<>();
+        java.util.List<Map<String, Object>> skipped = new java.util.ArrayList<>();
+        for (MultipartFile f : files) {
+            String name = f.getOriginalFilename();
+            try {
+                accepted.add(ingestionService.submitDocumentAsync(
+                        orgId, kbId, name, f.getBytes(),
+                        processMode, chunkSize, chunkOverlap, separator, overwrite,
+                        currentActorId(), currentActorName()));
+            } catch (Exception ex) {
+                skipped.add(Map.of("fileName", name != null ? name : "unknown", "reason", ex.getMessage() != null ? ex.getMessage() : "提交失败"));
+            }
+        }
+        return ResponseDTO.ok(Map.of(
+                "acceptedCount", accepted.size(),
+                "skippedCount", skipped.size(),
+                "accepted", accepted,
+                "skipped", skipped));
     }
 
     @Operation(summary = "异常文档一键重试")

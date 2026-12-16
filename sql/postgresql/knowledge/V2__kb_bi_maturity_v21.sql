@@ -3,6 +3,9 @@
 -- 2. knowledge.bi_datasource 新增允许问数的白名单表列表（allowed_tables_json）
 
 ALTER TABLE knowledge.kb_document
+    DROP CONSTRAINT IF EXISTS chk_kb_doc_ext;
+
+ALTER TABLE knowledge.kb_document
     ADD COLUMN IF NOT EXISTS total_chunks INTEGER NOT NULL DEFAULT 0;
 
 ALTER TABLE knowledge.kb_document

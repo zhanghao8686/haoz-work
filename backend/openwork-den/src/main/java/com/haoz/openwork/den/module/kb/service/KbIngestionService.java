@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.den.config.KbAsyncConfig;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.kb.dao.KbBaseDao;
 import com.haoz.openwork.den.module.kb.dao.KbChunkDao;
@@ -16,12 +17,16 @@ import com.haoz.openwork.den.module.kb.domain.entity.KbDocumentEntity;
 import com.haoz.openwork.den.module.kb.parser.KbDocumentParser;
 import com.haoz.openwork.den.module.kb.parser.KbParsedChunk;
 import com.haoz.openwork.den.module.kb.store.KbVectorStore;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.lab1024.sa.base.module.support.serialnumber.constant.SerialNumberIdEnum;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.io.IOException;
@@ -38,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 
 /**
@@ -62,9 +68,31 @@ public class KbIngestionService {
     private final KbVectorStore vectorStore;
     private final DenAuditLogService auditLogService;
     private final ObjectMapper objectMapper;
+    @Qualifier(KbAsyncConfig.KB_INGESTION_EXECUTOR)
+    private final Executor kbIngestionExecutor;
 
     @Value("${openwork.kb.storage-dir:${java.io.tmpdir}/haoz-work-kb-files}")
     private String storageDir;
+
+    /**
+     * 服务启动时自动恢复上次异常中断遗留在 queued/parsing/indexing 状态的文档，标记为 failed 供管理员一键重试。
+     */
+    @PostConstruct
+    public void recoverInterruptedDocuments() {
+        try {
+            int updated = documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
+                    .in(KbDocumentEntity::getStatus, List.of("queued", "parsing", "indexing"))
+                    .apply("deleted_flag = FALSE")
+                    .set(KbDocumentEntity::getStatus, "failed")
+                    .set(KbDocumentEntity::getErrorMessage, "服务重启导致处理中断，请点击重试")
+                    .set(KbDocumentEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
+            if (updated > 0) {
+                log.info("Recovered {} interrupted KB documents on startup", updated);
+            }
+        } catch (Exception ex) {
+            log.warn("Skip interrupted KB document recovery: {}", ex.getMessage());
+        }
+    }
 
     /**
      * Phase 2 图谱模块可选注册的文档删除/变更联动钩子（清理 L2 节点并标 stale）
@@ -102,7 +130,8 @@ public class KbIngestionService {
         }
         String ext = documentParser.extractExtension(fileName);
         if (!KbDocumentParser.SUPPORTED_EXTS.contains(ext)) {
-            throw DenApiException.badRequest("unsupported_file_type", "仅支持 .md / .txt / .pdf / .docx 格式");
+            throw DenApiException.badRequest("unsupported_file_type",
+                    "仅支持 .md / .txt / .pdf / .docx / .xlsx / .csv / .pptx 格式");
         }
 
         String sha256 = sha256Hex(contentBytes);
@@ -144,6 +173,8 @@ public class KbIngestionService {
             doc.setErrorMessage(null);
             doc.setChunkCount(0);
             doc.setVectorCount(0);
+            doc.setTotalChunks(0);
+            doc.setProcessedChunks(0);
             doc.setUpdateUserId(actorId);
             doc.setUpdateUserName(actorName);
             doc.setUpdateTime(now);
@@ -165,6 +196,8 @@ public class KbIngestionService {
             doc.setStatus("parsing");
             doc.setChunkCount(0);
             doc.setVectorCount(0);
+            doc.setTotalChunks(0);
+            doc.setProcessedChunks(0);
             doc.setCreateUserId(actorId);
             doc.setCreateUserName(actorName);
             doc.setCreateTime(now);
@@ -180,6 +213,152 @@ public class KbIngestionService {
         auditLogService.record(organizationId, actorId, "kb.doc.upload", "kb_document", String.valueOf(doc.getId()),
                 Map.of("kbId", kbId, "docNo", doc.getDocNo(), "fileName", doc.getFileName(), "mode", mode));
         return toDocumentVo(doc);
+    }
+
+    /**
+     * 异步提交文档入库：落盘并写入 queued 状态后立即返回，事务提交后交由专用线程池解析入库并推进进度。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> submitDocumentAsync(
+            String organizationId,
+            Long kbId,
+            String fileName,
+            byte[] contentBytes,
+            String processModeParam,
+            Integer chunkSizeParam,
+            Integer chunkOverlapParam,
+            String separatorParam,
+            boolean overwrite,
+            String actorId,
+            String actorName) {
+        KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
+        if (contentBytes == null || contentBytes.length == 0) {
+            throw DenApiException.badRequest("empty_file", "上传文件不能为空");
+        }
+        if (contentBytes.length > MAX_FILE_BYTES) {
+            throw DenApiException.badRequest("file_too_large", "单文件大小不能超过 20 MB");
+        }
+        String ext = documentParser.extractExtension(fileName);
+        if (!KbDocumentParser.SUPPORTED_EXTS.contains(ext)) {
+            throw DenApiException.badRequest("unsupported_file_type",
+                    "仅支持 .md / .txt / .pdf / .docx / .xlsx / .csv / .pptx 格式");
+        }
+
+        String sha256 = sha256Hex(contentBytes);
+        KbDocumentEntity existing = documentDao.selectOne(
+                new LambdaQueryWrapper<KbDocumentEntity>()
+                        .eq(KbDocumentEntity::getKbId, kbId)
+                        .eq(KbDocumentEntity::getFileSha256, sha256)
+                        .apply("deleted_flag = FALSE")
+                        .last("LIMIT 1"));
+        if (existing != null && !overwrite) {
+            throw new DenApiException(409, "duplicate_document",
+                    "知识库中已存在相同内容文档「" + existing.getFileName() + "」（" + existing.getDocNo() + "），如需替换请勾选覆盖上传");
+        }
+
+        String mode = "qa".equalsIgnoreCase(processModeParam) ? "qa" : "direct";
+        int chunkSize = chunkSizeParam != null ? Math.max(100, Math.min(4000, chunkSizeParam)) : kb.getChunkSize();
+        int chunkOverlap = chunkOverlapParam != null
+                ? Math.max(0, Math.min(chunkSize - 1, chunkOverlapParam))
+                : kb.getChunkOverlap();
+        String separator = separatorParam != null ? separatorParam : kb.getChunkSeparator();
+
+        String storageRelPath = saveFileSafely(organizationId, kbId, ext, contentBytes);
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+
+        KbDocumentEntity doc;
+        if (existing != null) {
+            chunkDao.delete(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getDocumentId, existing.getId()));
+            doc = existing;
+            doc.setFileName(fileName);
+            doc.setFileExt(ext);
+            doc.setFileSize((long) contentBytes.length);
+            doc.setStoragePath(storageRelPath);
+            doc.setProcessMode(mode);
+            doc.setChunkSize(chunkSize);
+            doc.setChunkOverlap(chunkOverlap);
+            doc.setChunkSeparator(separator);
+            doc.setStatus("queued");
+            doc.setErrorMessage(null);
+            doc.setChunkCount(0);
+            doc.setVectorCount(0);
+            doc.setTotalChunks(0);
+            doc.setProcessedChunks(0);
+            doc.setUpdateUserId(actorId);
+            doc.setUpdateUserName(actorName);
+            doc.setUpdateTime(now);
+            documentDao.updateById(doc);
+        } else {
+            doc = new KbDocumentEntity();
+            doc.setDocNo(kbBaseService.nextBusinessNo(SerialNumberIdEnum.KB_DOC_NO, "DOC"));
+            doc.setOrganizationId(organizationId);
+            doc.setKbId(kbId);
+            doc.setFileName(fileName);
+            doc.setFileExt(ext);
+            doc.setFileSize((long) contentBytes.length);
+            doc.setFileSha256(sha256);
+            doc.setStoragePath(storageRelPath);
+            doc.setProcessMode(mode);
+            doc.setChunkSize(chunkSize);
+            doc.setChunkOverlap(chunkOverlap);
+            doc.setChunkSeparator(separator);
+            doc.setStatus("queued");
+            doc.setChunkCount(0);
+            doc.setVectorCount(0);
+            doc.setTotalChunks(0);
+            doc.setProcessedChunks(0);
+            doc.setCreateUserId(actorId);
+            doc.setCreateUserName(actorName);
+            doc.setCreateTime(now);
+            doc.setUpdateUserId(actorId);
+            doc.setUpdateUserName(actorName);
+            doc.setUpdateTime(now);
+            doc.setDeletedFlag(false);
+            documentDao.insert(doc);
+        }
+
+        auditLogService.record(organizationId, actorId, "kb.doc.upload_async", "kb_document", String.valueOf(doc.getId()),
+                Map.of("kbId", kbId, "docNo", doc.getDocNo(), "fileName", doc.getFileName(), "mode", mode));
+
+        final Long targetDocId = doc.getId();
+        Runnable task = () -> executeAsyncIngestion(organizationId, kbId, targetDocId, actorId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    kbIngestionExecutor.execute(task);
+                }
+            });
+        } else {
+            kbIngestionExecutor.execute(task);
+        }
+        return toDocumentVo(doc);
+    }
+
+    private void executeAsyncIngestion(String organizationId, Long kbId, Long docId, String actorId) {
+        try {
+            KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
+            KbDocumentEntity doc = documentDao.selectById(docId);
+            if (doc == null || Boolean.TRUE.equals(doc.getDeletedFlag())) {
+                return;
+            }
+            doc.setStatus("parsing");
+            doc.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
+            documentDao.updateById(doc);
+
+            byte[] bytes = readStoredFile(doc.getStoragePath());
+            processDocumentContent(kb, doc, bytes, actorId);
+            markGraphStale(kb, docId);
+        } catch (Exception ex) {
+            log.warn("Async KB ingestion failed for docId={}: {}", docId, ex.getMessage());
+            documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
+                    .eq(KbDocumentEntity::getId, docId)
+                    .set(KbDocumentEntity::getStatus, "failed")
+                    .set(KbDocumentEntity::getErrorMessage,
+                            ex.getMessage() != null && ex.getMessage().length() > 500
+                                    ? ex.getMessage().substring(0, 500) : ex.getMessage())
+                    .set(KbDocumentEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
+        }
     }
 
     /**
@@ -408,12 +587,15 @@ public class KbIngestionService {
             List<KbParsedChunk> parsed = documentParser.parseAndChunk(
                     doc.getFileName(), bytes, doc.getChunkSize(), doc.getChunkOverlap(), doc.getChunkSeparator());
             doc.setStatus("indexing");
+            doc.setTotalChunks(parsed.size());
+            doc.setProcessedChunks(0);
             documentDao.updateById(doc);
 
             OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
             int totalInserted = 0;
             int totalVectorized = 0;
             int seq = 0;
+            int processedUnits = 0;
 
             for (KbParsedChunk item : parsed) {
                 if ("qa".equals(doc.getProcessMode())) {
@@ -465,11 +647,20 @@ public class KbIngestionService {
                         totalVectorized++;
                     }
                 }
+                processedUnits++;
+                if (processedUnits % 5 == 0 || processedUnits == parsed.size()) {
+                    documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
+                            .eq(KbDocumentEntity::getId, doc.getId())
+                            .set(KbDocumentEntity::getProcessedChunks, processedUnits)
+                            .set(KbDocumentEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
+                }
             }
 
             doc.setStatus("ready");
             doc.setChunkCount(totalInserted);
             doc.setVectorCount(totalVectorized);
+            doc.setTotalChunks(parsed.size());
+            doc.setProcessedChunks(parsed.size());
             doc.setErrorMessage(null);
             doc.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
             documentDao.updateById(doc);
@@ -649,6 +840,8 @@ public class KbIngestionService {
         vo.put("errorMessage", doc.getErrorMessage());
         vo.put("chunkCount", doc.getChunkCount());
         vo.put("vectorCount", doc.getVectorCount());
+        vo.put("totalChunks", doc.getTotalChunks() != null ? doc.getTotalChunks() : 0);
+        vo.put("processedChunks", doc.getProcessedChunks() != null ? doc.getProcessedChunks() : 0);
         vo.put("createUserName", doc.getCreateUserName());
         vo.put("createTime", doc.getCreateTime() != null ? doc.getCreateTime().toInstant().toString() : null);
         return vo;

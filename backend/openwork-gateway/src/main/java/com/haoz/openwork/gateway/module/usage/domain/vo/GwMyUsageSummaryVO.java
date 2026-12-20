@@ -15,6 +15,11 @@ import java.util.List;
 @Data
 @Builder
 public class GwMyUsageSummaryVO {
+    /** 本人用量不包含后台核对权限。 */
+    private boolean canReconcile;
+    private boolean moreAttempts;
+    private long unverifiedCosts;
+    private long pendingAttempts;
 
     /**
      * 统计的天数范围（如 7 天、30 天）

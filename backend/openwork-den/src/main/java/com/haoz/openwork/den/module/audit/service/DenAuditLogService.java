@@ -2,6 +2,7 @@ package com.haoz.openwork.den.module.audit.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.haoz.openwork.den.api.DenAuditFacade;
 import com.haoz.openwork.den.module.audit.dao.DenAuditLogDao;
 import com.haoz.openwork.den.module.audit.domain.entity.DenAuditLogEntity;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +20,7 @@ import java.util.Map;
  */
 @Service
 @RequiredArgsConstructor
-public class DenAuditLogService {
+public class DenAuditLogService implements DenAuditFacade {
 
     private final DenAuditLogDao auditLogDao;
     private final ObjectMapper objectMapper;
@@ -27,6 +28,7 @@ public class DenAuditLogService {
     /**
      * 记录一条脱敏后的控制面变更审计日志。
      */
+    @Override
     public void record(
             String organizationId,
             String actorId,

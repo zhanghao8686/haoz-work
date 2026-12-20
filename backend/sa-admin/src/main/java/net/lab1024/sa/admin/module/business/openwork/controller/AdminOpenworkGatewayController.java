@@ -2,6 +2,8 @@ package net.lab1024.sa.admin.module.business.openwork.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
+import com.haoz.openwork.gateway.api.GatewayUsageFacade;
 import com.haoz.openwork.gateway.module.access.domain.form.GwModelAccessRuleForm;
 import com.haoz.openwork.gateway.module.access.domain.vo.GwModelAccessVO;
 import com.haoz.openwork.gateway.module.access.service.GwModelAccessService;
@@ -24,6 +26,8 @@ import com.haoz.openwork.gateway.module.usage.service.GwUsageMeteringService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import net.lab1024.sa.admin.module.business.openwork.interceptor.AdminOrgScopeInterceptor;
+import net.lab1024.sa.admin.module.business.openwork.service.AdminUsageReviewService;
 import net.lab1024.sa.admin.module.business.openwork.service.MasterKeyRotationService;
 import net.lab1024.sa.base.common.domain.ResponseDTO;
 import net.lab1024.sa.base.common.util.SmartRequestUtil;
@@ -32,11 +36,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 企业运营后台：AI 模型网关管理接口（上游模型商脱敏托管、连通性测试、gwm_* 目录、额度策略与提额审批）。
@@ -54,6 +60,9 @@ public class AdminOpenworkGatewayController {
     private final GwCatalogFacade catalogFacade;
     private final GwQuotaGuardService quotaGuardService;
     private final GwUsageMeteringService meteringService;
+    private final DenOrganizationFacade organizations;
+    private final GatewayUsageFacade usage;
+    private final AdminUsageReviewService review;
     private final GwModelAccessService modelAccessService;
     private final GwModelRouteService modelRouteService;
     private final MasterKeyRotationService masterKeyRotationService;
@@ -174,16 +183,43 @@ public class AdminOpenworkGatewayController {
         return ResponseDTO.ok();
     }
 
-    /**
-     * 查询指定组织近 N 天的 Token 消耗汇总与最近调用明细（默认 7 天）。
-     */
+    /** 用量查询者无需获得成员目录权限。 */
+    @GetMapping("/usage/context")
+    @SaCheckPermission("openwork:usage:query")
+    public ResponseDTO<Map<String, Object>> usageContext(
+            @RequestAttribute(AdminOrgScopeInterceptor.USAGE_REVIEW) boolean reviewAllowed,
+            @RequestAttribute(AdminOrgScopeInterceptor.QUOTA_MANAGE) boolean manage,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory) {
+        String bound = AdminOrgScopeInterceptor.resolveCurrentBoundOrgId();
+        var available = organizations.listOrganizations(null).stream()
+                .filter(org -> (bound == null || bound.equals(org.getId())) && "active".equals(org.getStatus()))
+                .map(org -> Map.of("id", org.getId(), "name", org.getName(), "slug", org.getSlug())).toList();
+        return ResponseDTO.ok(Map.of("organizations", available, "review", reviewAllowed,
+                "manage", manage, "directory", directory));
+    }
+
+    /** 查询指定组织已结算用量和最近调用尝试（默认 7 天）。 */
     @Operation(summary = "查询组织 Token 用量汇总")
     @GetMapping("/org/{orgId}/usage/summary")
     @SaCheckPermission("openwork:usage:query")
     public ResponseDTO<GwMyUsageSummaryVO> getOrgUsageSummary(
             @PathVariable("orgId") String orgId,
-            @RequestParam(value = "days", defaultValue = "7") int days) {
-        return ResponseDTO.ok(meteringService.getOrgUsageSummary(orgId, days));
+            @RequestParam(value = "days", defaultValue = "7") int days,
+            @RequestParam(required = false) String turnId, @RequestParam(required = false) String requestId,
+            @RequestParam(required = false) String usagePurpose, @RequestParam(required = false) String attemptState,
+            @RequestAttribute(AdminOrgScopeInterceptor.USAGE_REVIEW) boolean reviewAllowed) {
+        var result = usage.attempts(orgId, days, new GatewayUsageFacade.Filter(turnId, requestId, usagePurpose, attemptState));
+        result.setCanReconcile(reviewAllowed && review.allowed(orgId, SmartRequestUtil.getRequestUserId()));
+        return ResponseDTO.ok(result);
+    }
+
+    /** 组织、查询和审批权限由实际角色核对，服务层再次校验核对资格。 */
+    @PostMapping("/org/{orgId}/usage/{requestId}/reconcile")
+    @SaCheckPermission({"openwork:usage:query", "openwork:usage:review"})
+    public ResponseDTO<GatewayUsageFacade.Outcome> reconcile(
+            @PathVariable("orgId") String orgId, @PathVariable("requestId") String requestId,
+            @RequestBody GatewayUsageFacade.Receipt receipt) {
+        return ResponseDTO.ok(review.reconcile(orgId, requestId, SmartRequestUtil.getRequestUserId(), receipt));
     }
 
     /**

@@ -3,6 +3,7 @@ package com.haoz.openwork.gateway.module.usage.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.gateway.api.GatewayUsageFacade;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwModelCatalogVO;
 import com.haoz.openwork.gateway.module.catalog.domain.vo.GwUpstreamProviderVO;
 import com.haoz.openwork.gateway.module.catalog.service.GwCatalogFacade;
@@ -26,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -49,7 +51,7 @@ import java.util.Map;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class GwUsageMeteringService implements GwUsageRecorder {
+public class GwUsageMeteringService implements GwUsageRecorder, GatewayUsageFacade {
 
     private static final BigDecimal ONE_MILLION = BigDecimal.valueOf(1_000_000L);
     private static final ZoneId GMT8 = ZoneId.of("Asia/Shanghai");
@@ -198,6 +200,106 @@ public class GwUsageMeteringService implements GwUsageRecorder {
      */
     public GwMyUsageSummaryVO getOrgUsageSummary(String organizationId, int days) {
         return queryUsageSummary(organizationId, null, days);
+    }
+
+    /** 先在库中过滤再取最近明细，不能在原来的一百条消费中寻找未决请求。 */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public GwMyUsageSummaryVO attempts(String org, int days, Filter filter) {
+        var summary = getOrgUsageSummary(org, days);
+        var since = LocalDate.now(GMT8).minusDays(summary.getDays() - 1L).atStartOfDay();
+        summary.setPendingAttempts(usageLogDao.selectCount(new LambdaQueryWrapper<GwUsageLogEntity>()
+                .eq(GwUsageLogEntity::getOrganizationId, org)
+                .ge(GwUsageLogEntity::getCreateTime, since)
+                .in(GwUsageLogEntity::getAttemptState, "reserved", "unknown")));
+        var query = new LambdaQueryWrapper<GwUsageLogEntity>()
+                .eq(GwUsageLogEntity::getOrganizationId, org)
+                .ge(GwUsageLogEntity::getCreateTime, since)
+                .eq(StringUtils.hasText(filter.turnId()), GwUsageLogEntity::getTurnId, filter.turnId())
+                .eq(StringUtils.hasText(filter.requestId()), GwUsageLogEntity::getRequestId, filter.requestId())
+                .eq(StringUtils.hasText(filter.usagePurpose()), GwUsageLogEntity::getUsagePurpose, filter.usagePurpose())
+                .eq(StringUtils.hasText(filter.attemptState()), GwUsageLogEntity::getAttemptState, filter.attemptState())
+                .orderByDesc(GwUsageLogEntity::getCreateTime, GwUsageLogEntity::getId).last("LIMIT 101");
+        var rows = usageLogDao.selectList(query);
+        summary.setMoreAttempts(rows.size() > 100);
+        var display = summary.getRecords().stream().collect(java.util.stream.Collectors.toMap(GwUsageRecordVO::getRequestId, r -> r));
+        summary.setRecords(rows.stream().limit(100).map(row -> {
+            var item = display.getOrDefault(row.getRequestId(), GwUsageRecordVO.builder()
+                    .requestId(row.getRequestId()).providerId(row.getProviderId()).providerName(row.getProviderId())
+                    .userId(row.getUserId()).gatewayModelId(row.getGatewayModelId()).upstreamModelName(row.getUpstreamModelName())
+                    .modelDisplayName(row.getUpstreamModelName()).httpStatus(row.getHttpStatus().intValue())
+                    .latencyMs(row.getLatencyMs()).ttftMs(row.getTtftMs()).createTime(row.getCreateTime()).build());
+            item.setTurnId(row.getTurnId());
+            item.setUsagePurpose(row.getUsagePurpose());
+            item.setAttemptState(row.getAttemptState());
+            item.setCostState(row.getCostState());
+            item.setReservedTokens(row.getReservedTokens() > 0 ? row.getReservedTokens() : null);
+            item.setReservedCost(row.getReservedCost().signum() > 0 ? row.getReservedCost() : null);
+            item.setSettledCost(row.getSettledCost());
+            item.setEstimatedCost("estimated".equals(row.getCostState()) || row.getEstimatedCost().signum() > 0
+                    ? row.getEstimatedCost() : null);
+            if ("settled".equals(row.getAttemptState())) {
+                item.setPromptTokens(row.getPromptTokens());
+                item.setCompletionTokens(row.getCompletionTokens());
+                item.setCacheReadTokens(row.getCacheReadTokens());
+            }
+            item.setReviewable(reviewable(row));
+            return item;
+        }).toList());
+        return summary;
+    }
+
+    /** 未决调用需先等候执行窗口结束；进程退出后遗留的预占也可按依据处理。 */
+    private boolean reviewable(GwUsageLogEntity row) {
+        return "unknown".equals(row.getAttemptState()) || "reserved".equals(row.getAttemptState())
+                && row.getCreateTime().isBefore(LocalDateTime.now().minusMinutes(15));
+    }
+
+    /** 成员预算锁在账目行锁之前；重放只能得到原结果，不得再次覆写用量。 */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Outcome reconcile(String org, String id, Receipt receipt) {
+        boolean free = "free".equals(receipt.result());
+        boolean measured = receipt.promptTokens() != null && receipt.completionTokens() != null;
+        BigDecimal cost = free ? BigDecimal.ZERO : receipt.settledCost();
+        if (!("unknown".equals(receipt.expectedState()) || "reserved".equals(receipt.expectedState()))
+                || !(free || "charged".equals(receipt.result())) || receipt.settlementRef() == null
+                || !receipt.settlementRef().matches("(BILL|REF|INV)-[A-Za-z0-9][A-Za-z0-9._-]{0,110}")
+                || (free && receipt.settledCost() != null && receipt.settledCost().signum() != 0)
+                || (!free && (!measured || cost == null || cost.signum() <= 0 || cost.scale() > 6
+                    || cost.compareTo(BigDecimal.valueOf(1_000_000)) >= 0))
+                || (receipt.promptTokens() == null) != (receipt.completionTokens() == null)
+                || measured && (receipt.promptTokens() < 0 || receipt.completionTokens() < 0)) {
+            throw DenApiException.badRequest("invalid_receipt", "请核实凭证编号、实际金额和完整用量");
+        }
+        var query = new LambdaQueryWrapper<GwUsageLogEntity>()
+                .eq(GwUsageLogEntity::getOrganizationId, org).eq(GwUsageLogEntity::getRequestId, id);
+        var before = usageLogDao.selectOne(query);
+        if (before == null) throw DenApiException.notFound("未找到可核对的记录");
+        quotaGuardService.lockBudget(org, before.getUserId());
+        var row = usageLogDao.selectOne(query.last("FOR UPDATE"));
+        if (row == null || !before.getUserId().equals(row.getUserId())) throw DenApiException.notFound("未找到可核对的记录");
+        String state = measured ? "settled" : "released";
+        String costState = free ? "confirmed_free" : "reconciled";
+        if (receipt.settlementRef().equals(row.getSettlementRef()) && costState.equals(row.getCostState())
+                && state.equals(row.getAttemptState()) && row.getSettledCost() != null && cost.compareTo(row.getSettledCost()) == 0
+                && (!measured || receipt.promptTokens().equals(row.getPromptTokens())
+                && receipt.completionTokens().equals(row.getCompletionTokens()))) {
+            return new Outcome(id, state, costState, cost, false);
+        }
+        if (!receipt.expectedState().equals(row.getAttemptState()) || !reviewable(row) || row.getSettlementRef() != null) {
+            throw DenApiException.conflict("receipt_conflict", "调用仍在进行或核对状态已变化，请刷新明细");
+        }
+        row.setAttemptState(state);
+        row.setCostState(costState);
+        row.setSettlementRef(receipt.settlementRef());
+        row.setSettledCost(cost);
+        if (measured) {
+            row.setPromptTokens(receipt.promptTokens());
+            row.setCompletionTokens(receipt.completionTokens());
+        }
+        if (usageLogDao.updateById(row) != 1) throw new IllegalStateException("费用核对写入失败");
+        return new Outcome(id, state, costState, cost, true);
     }
 
     /**
@@ -404,6 +506,8 @@ public class GwUsageMeteringService implements GwUsageRecorder {
 
         return GwMyUsageSummaryVO.builder()
                 .days(safeDays)
+                .unverifiedCosts(logs.stream().filter(row -> List.of("unverified", "unpriced", "unmetered")
+                        .contains(row.getCostState())).count())
                 .totalRequests((long) logs.size())
                 .totalPromptTokens(totalPrompt)
                 .totalCompletionTokens(totalCompletion)

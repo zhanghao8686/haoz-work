@@ -15,6 +15,14 @@ import java.time.LocalDateTime;
 @Data
 @Builder
 public class GwUsageRecordVO {
+    private String turnId;
+    private String usagePurpose;
+    private String attemptState;
+    private String costState;
+    private Long reservedTokens;
+    private BigDecimal reservedCost;
+    private BigDecimal settledCost;
+    private boolean reviewable;
 
     /**
      * 请求追踪 ID

@@ -2,6 +2,7 @@
   <a-layout class="admin-layout" style="min-height: 100%">
     <!-- 侧边菜单 side-menu -->
     <a-layout-sider
+      v-if="!narrow"
       :id="LAYOUT_ELEMENT_IDS.menu"
       class="side-menu"
       :width="sideMenuWidth"
@@ -12,6 +13,12 @@
       <!-- 左侧菜单 -->
       <SideMenu :collapsed="collapsed" />
     </a-layout-sider>
+    <a-drawer v-if="narrow" v-model:open="menuOpen" title="导航" placement="left" width="min(290px, 90vw)"
+      :body-style="{ padding: 0 }" destroy-on-close>
+      <div class="side-menu compact-menu">
+        <SideMenu :collapsed="false" />
+      </div>
+    </a-drawer>
 
     <!--中间内容，一共三部分：1、顶部;2、中间内容区域;3、底部（一般是公司版权信息）;-->
     <a-layout :id="LAYOUT_ELEMENT_IDS.main" :style="`height: ${windowHeight}px`" class="admin-layout-main">
@@ -25,7 +32,10 @@
             }"
           >
             <div class="layout-header-box">
-              <span class="collapsed-button">
+              <a-button v-if="narrow" type="text" aria-label="打开导航" @click="menuOpen = true">
+                <template #icon><menu-unfold-outlined /></template>
+              </a-button>
+              <span v-else class="collapsed-button">
                 <menu-unfold-outlined v-if="collapsed" class="trigger" @click="() => (collapsed = !collapsed)" />
                 <menu-fold-outlined v-else class="trigger" @click="() => (collapsed = !collapsed)" />
               </span>
@@ -98,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref, watch, nextTick } from 'vue';
+  import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue';
   import { useAppConfigStore } from '../store/modules/system/app-config';
   import HeaderUserSpace from './components/header-user-space/index.vue';
   import MenuLocationBreadcrumb from './components/menu-location-breadcrumb/index.vue';
@@ -174,7 +184,7 @@
       rightWidth.value = rightElement.offsetWidth + 10;
     });
     ro.observe(rightElement);
-    ro.observe(tagsElement);
+    if (tagsElement) ro.observe(tagsElement);
     ro.observe(parentElement);
   }
 
@@ -212,12 +222,21 @@
     router.push({ name: HOME_PAGE_NAME });
   }
 
-  window.addEventListener('resize', function () {
+  const narrow = ref(window.innerWidth <= 900);
+  const menuOpen = ref(false);
+
+  /** 窄窗导航不占用内容宽度，回到桌面时保留原折叠偏好。 */
+  function resizeLayout() {
     windowHeight.value = window.innerHeight;
-  });
+    narrow.value = window.innerWidth <= 900;
+    if (!narrow.value) menuOpen.value = false;
+  }
+  window.addEventListener('resize', resizeLayout);
+  onUnmounted(() => window.removeEventListener('resize', resizeLayout));
 
   // ----------------------- keep-alive相关 -----------------------
   let { route, keepAliveIncludes, iframeNotKeepAlivePageFlag, keepAliveIframePages } = smartKeepAlive();
+  watch(() => route.fullPath, () => { menuOpen.value = false; });
 
   const { useToken } = antDesignTheme;
   const { token } = useToken();
@@ -364,5 +383,20 @@
     padding: 7px 0px;
     display: flex;
     justify-content: center;
+  }
+
+  .compact-menu :deep(.logo) { position: static; }
+  .compact-menu :deep(.menu) { margin-top: 0; }
+  @media (max-width: 900px) {
+    .admin-layout .layout-header-box { align-items: center; }
+    .admin-layout .layout-header-user { flex-wrap: nowrap; }
+    .admin-layout .admin-layout-content { padding-inline: 12px !important; }
+    .location-breadcrumb { overflow: hidden; white-space: nowrap; }
+  }
+  @media (max-width: 600px) {
+    .location-breadcrumb, .layout-header-right :deep(.name), .layout-header-right :deep(.trigger-label) { display: none; }
+    .admin-layout .layout-header-user { padding-inline: 4px; }
+    .layout-header-right :deep(.user-space-item) { padding: 0; }
+    .layout-header-left .home-button { margin-left: 4px; }
   }
 </style>

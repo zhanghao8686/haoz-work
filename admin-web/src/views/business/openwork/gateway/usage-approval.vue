@@ -1,6 +1,6 @@
 <!--
   * Haoz Work 企业用量看板与额度治理（参考 DeepSeek 开放平台用量信息层次）
-  * 支持可读模型名解析、CNY/USD 币种切换、ECharts 每日趋势主图、按模型双图拆解与 CSV 导出
+  * 汇总只计已结账目，明细列出每次调用和未决费用。
 -->
 <template>
   <div class="usage-dashboard">
@@ -8,71 +8,19 @@
     <div class="usage-header">
       <div>
         <h1 class="usage-title">用量信息与额度治理</h1>
-        <p class="usage-subtitle">所有日期均按 GMT+8（北京时间）统计 · 自动解析可读模型目录名称</p>
+        <p class="usage-subtitle">北京时间 · 按组织原计价单位统计</p>
       </div>
       <div class="header-right">
-        <a-segmented v-model:value="currency" :options="currencyOptions" />
-        <a-button :loading="loading" @click="loadAll">刷新数据</a-button>
-        <a-button type="primary" :disabled="!filteredRecords.length" @click="exportCsv">导出 CSV</a-button>
+        <a-button :loading="loading" @click="init">刷新数据</a-button>
+        <a-button type="primary" :disabled="loading || !filteredRecords.length || activeTab !== 'records'" @click="exportCsv">导出 CSV</a-button>
       </div>
     </div>
-
-    <!-- 顶部 2 张组织配额 & 费用大卡（DeepSeek 风格） -->
-    <a-row :gutter="[14, 14]">
-      <a-col :xs="24" :lg="12">
-        <div class="quota-hero-card">
-          <div class="hero-top">
-            <span class="hero-label">
-              组织周期 Token 消耗
-              <a-tag color="blue">{{ currentOrgName }}</a-tag>
-            </span>
-            <a-button size="small" type="primary" @click="activeTab = 'quota'">调整组织配额</a-button>
-          </div>
-          <div class="hero-main">
-            <span class="hero-num">{{ formatInt(displayStats.totalTokens) }}</span>
-            <span class="hero-unit">
-              / {{ quotaForm.monthlyTokenLimit ? formatInt(quotaForm.monthlyTokenLimit) : '无上限' }} Tokens
-            </span>
-          </div>
-          <a-progress
-            :percent="quotaPercent"
-            :show-info="false"
-            stroke-color="#2563EB"
-            size="small"
-          />
-          <div class="hero-foot">
-            <span>输入 {{ formatInt(displayStats.promptTokens) }} · 输出 {{ formatInt(displayStats.completionTokens) }}</span>
-            <span>RPM 限流：{{ quotaForm.rpmLimit || 60 }} 次/分</span>
-          </div>
-        </div>
-      </a-col>
-
-      <a-col :xs="24" :lg="12">
-        <div class="quota-hero-card">
-          <div class="hero-top">
-            <span class="hero-label">
-              当前周期估算费用
-              <a-tag :color="pendingCount > 0 ? 'orange' : 'green'">待审批提额 {{ pendingCount }}</a-tag>
-            </span>
-            <a-button size="small" @click="activeTab = 'requests'">查看审批队列</a-button>
-          </div>
-          <div class="hero-main">
-            <span class="hero-num">{{ formatMoney(displayStats.costUsd) }}</span>
-            <span class="hero-unit">{{ currency }}（{{ days }} 天累计）</span>
-          </div>
-          <div class="hero-foot" style="margin-top: 12px">
-            <span>活跃模型：{{ filteredModelSeries.length }} 个</span>
-            <span>请求成功率：{{ displayStats.successRate }}%</span>
-          </div>
-        </div>
-      </a-col>
-    </a-row>
 
     <!-- 筛选条（组织 + 时间 + 模型 + 成员） -->
     <div class="filter-toolbar">
       <a-space wrap :size="10">
-        <a-select v-model:value="selectedOrgId" style="width: 240px" placeholder="选择组织" @change="loadAll">
-          <a-select-option v-for="org in orgList" :key="org.id" :value="org.id">
+        <a-select v-model:value="selectedOrgId" class="usage-org" show-search option-filter-prop="label" placeholder="选择组织" @change="changeOrg">
+          <a-select-option v-for="org in orgList" :key="org.id" :value="org.id" :label="org.name + ' ' + org.slug">
             {{ org.name }} ({{ org.slug }})
           </a-select-option>
         </a-select>
@@ -80,14 +28,15 @@
         <a-select v-model:value="days" style="width: 120px" @change="loadAll">
           <a-select-option :value="7">近 7 天</a-select-option>
           <a-select-option :value="30">近 30 天</a-select-option>
+          <a-select-option :value="90">近 90 天</a-select-option>
         </a-select>
 
-        <a-select v-model:value="selectedModel" style="width: 200px" @change="renderAllCharts">
+        <a-select v-if="activeTab === 'records'" v-model:value="selectedModel" style="width: 180px">
           <a-select-option value="ALL">全部模型</a-select-option>
           <a-select-option v-for="m in modelOptions" :key="m" :value="m">{{ m }}</a-select-option>
         </a-select>
 
-        <a-select v-model:value="selectedUserId" style="width: 210px" @change="renderAllCharts">
+        <a-select v-if="permissions.directory && activeTab === 'records'" v-model:value="selectedUserId" style="width: 180px">
           <a-select-option value="ALL">全部成员</a-select-option>
           <a-select-option v-for="u in memberOptions" :key="u.id" :value="u.id">
             {{ u.label }}
@@ -105,39 +54,38 @@
       </a-space>
     </div>
 
-    <!-- 4 张区间汇总 KPI 卡片 -->
-    <a-row :gutter="[14, 14]">
-      <a-col :xs="24" :sm="12" :lg="6">
+    <a-alert v-if="failed" type="error" show-icon message="用量读取失败或权限已变更，请刷新数据" />
+    <a-empty v-else-if="!loading && !selectedOrgId" description="暂无可查看的组织" />
+    <div v-if="summary.days" class="usage-totals">
         <div class="kpi-box">
-          <div class="kpi-lbl">消费金额（{{ currency }}）</div>
-          <div class="kpi-val">{{ formatMoney(displayStats.costUsd) }}</div>
-          <div class="kpi-sub">{{ displayStats.costUsd > 0 ? '按模型目录单价核算' : '未配置模型单价时显示 0' }}</div>
+          <div class="kpi-lbl">已对账及估算金额</div>
+          <div class="kpi-val">{{ costTotal }}</div>
+          <div class="kpi-sub">未决 {{ summary.pendingAttempts }} 次 · 费用未核实 {{ summary.unverifiedCosts }} 次</div>
         </div>
-      </a-col>
-      <a-col :xs="24" :sm="12" :lg="6">
         <div class="kpi-box">
-          <div class="kpi-lbl">API 请求次数</div>
+          <div class="kpi-lbl">组织已结请求</div>
           <div class="kpi-val">{{ formatInt(displayStats.requests) }} <small>次</small></div>
-          <div class="kpi-sub">成功率 {{ displayStats.successRate }}%</div>
+          <div class="kpi-sub">{{ displayStats.requests ? `成功率 ${displayStats.successRate}%` : '暂无结算' }}</div>
         </div>
-      </a-col>
-      <a-col :xs="24" :sm="12" :lg="6">
         <div class="kpi-box">
           <div class="kpi-lbl">Tokens 总量</div>
           <div class="kpi-val">{{ formatInt(displayStats.totalTokens) }}</div>
           <div class="kpi-sub">输入 {{ formatInt(displayStats.promptTokens) }} · 输出 {{ formatInt(displayStats.completionTokens) }}</div>
         </div>
-      </a-col>
-      <a-col :xs="24" :sm="12" :lg="6">
         <div class="kpi-box">
           <div class="kpi-lbl">平均响应耗时</div>
           <div class="kpi-val">{{ formatInt(displayStats.avgLatencyMs) }} <small>ms</small></div>
-          <div class="kpi-sub">上游直连推理耗时</div>
+          <div class="kpi-sub">近 {{ days }} 天已结调用</div>
         </div>
-      </a-col>
-    </a-row>
+    </div>
 
-    <!-- 主趋势柱状图（ECharts） -->
+    <a-tabs v-if="selectedOrgId && !failed" v-model:active-key="activeTab">
+      <a-tab-pane key="records" tab="近期调用明细">
+        <UsageAttempts :key="selectedOrgId" :org="selectedOrgId" :rows="filteredRecords" :members="memberLabelMap"
+          :loading="loading" :more="summary.moreAttempts" :can-reconcile="summary.canReconcile"
+          @search="search" @refresh="loadAll" />
+      </a-tab-pane>
+      <a-tab-pane key="trends" tab="组织用量趋势">
     <a-card :bordered="false" class="chart-card">
       <div class="chart-head">
         <div class="chart-title">
@@ -193,44 +141,7 @@
       </a-row>
     </div>
 
-    <!-- 底部三大治理 Tab -->
-    <a-card :bordered="false" class="chart-card">
-      <a-tabs v-model:active-key="activeTab">
-        <a-tab-pane key="records" tab="近期调用明细">
-          <a-table
-            size="middle"
-            :data-source="filteredRecords"
-            :columns="recordColumns"
-            row-key="requestId"
-            :pagination="{ pageSize: 12, showSizeChanger: false }"
-          >
-            <template #bodyCell="{ record, column }">
-              <template v-if="column.key === 'model'">
-                <div class="model-cell">
-                  <strong>{{ record.modelDisplayName || record.upstreamModelName || record.gatewayModelId }}</strong>
-                  <span class="sub-mono">{{ record.providerName || 'AI Gateway' }}</span>
-                </div>
-              </template>
-              <template v-else-if="column.key === 'member'">
-                <span>{{ memberLabelMap[record.userId] || record.userId || '-' }}</span>
-              </template>
-              <template v-else-if="column.key === 'httpStatus'">
-                <a-tag :color="record.httpStatus >= 200 && record.httpStatus < 300 ? 'success' : 'error'">
-                  {{ record.httpStatus }}
-                </a-tag>
-              </template>
-              <template v-else-if="column.key === 'tokens'">
-                <span class="mono-num">{{ formatInt(record.promptTokens) }} / {{ formatInt(record.completionTokens) }}</span>
-              </template>
-              <template v-else-if="column.key === 'cost'">
-                <span class="mono-num">{{ formatMoney(record.estimatedCost) }}</span>
-              </template>
-              <template v-else-if="column.key === 'latencyMs'">
-                <span class="mono-num">{{ formatInt(record.latencyMs) }} ms</span>
-              </template>
-            </template>
-          </a-table>
-        </a-tab-pane>
+      </a-tab-pane>
 
         <a-tab-pane key="requests" :tab="`员工提额 / 重置审批 (${pendingCount})`">
           <a-table
@@ -250,7 +161,7 @@
                 </a-tag>
               </template>
               <template v-else-if="column.dataIndex === 'action'">
-                <div class="smart-table-operate" v-if="record.status === 'pending'">
+                <div class="smart-table-operate" v-if="permissions.review && record.status === 'pending'">
                   <a-button type="link" size="small" @click="openReviewModal(record, true)">通过并清零</a-button>
                   <a-button type="link" danger size="small" @click="openReviewModal(record, false)">驳回</a-button>
                 </div>
@@ -259,7 +170,7 @@
           </a-table>
         </a-tab-pane>
 
-        <a-tab-pane key="quota" tab="组织默认与成员额度配置">
+        <a-tab-pane v-if="permissions.manage" key="quota" tab="组织默认与成员额度配置">
           <a-row :gutter="[24, 16]" style="padding-top: 8px">
             <a-col :xs="24" :lg="12">
               <div class="quota-sub-title">组织默认额度策略（对全体未单独设限的成员生效）</div>
@@ -285,7 +196,7 @@
               </a-form>
             </a-col>
 
-            <a-col :xs="24" :lg="12">
+            <a-col v-if="permissions.directory" :xs="24" :lg="12">
               <div class="quota-sub-title">成员专属额度覆盖（优先级高于组织默认策略）</div>
               <a-form :model="memberQuotaForm" :label-col="{ span: 8 }" :wrapper-col="{ span: 14 }">
                 <a-form-item label="目标成员">
@@ -317,7 +228,6 @@
           </a-row>
         </a-tab-pane>
       </a-tabs>
-    </a-card>
 
     <!-- 审批弹窗 -->
     <a-modal v-model:open="reviewModalVisible" :title="reviewForm.approved ? '审批通过提额申请' : '驳回提额申请'" @ok="submitReview">
@@ -340,7 +250,8 @@
   import { openworkAdminApi } from '/@/api/business/openwork/openwork-admin-api';
   import { useAppConfigStore } from '/@/store/modules/system/app-config';
 
-  const USD_TO_CNY = 7.2;
+  import UsageAttempts from './usage-attempts.vue';
+  import { attemptLabels, costLabels, purposeLabels, money } from './usage-record';
 
   const appConfigStore = useAppConfigStore();
   const isDark = computed(() => appConfigStore.darkModeFlag);
@@ -352,27 +263,20 @@
   const days = ref(7);
   const selectedModel = ref('ALL');
   const selectedUserId = ref('ALL');
-  const currency = ref<'CNY' | 'USD'>('CNY');
+  const permissions = ref({ directory: false, manage: false, review: false });
+  const failed = ref(false);
+  let filters: Record<string, string> = {};
+  let requestVersion = 0;
   const mainMetric = ref<'tokens' | 'cost' | 'requests'>('tokens');
   const activeTab = ref('records');
   const summary = ref<any>({});
   const resetRequests = ref<any[]>([]);
-
-  const currencyOptions = [
-    { label: '¥ CNY', value: 'CNY' },
-    { label: '$ USD', value: 'USD' },
-  ];
 
   const metricOptions = [
     { label: '按 Tokens', value: 'tokens' },
     { label: '按消费金额', value: 'cost' },
     { label: '按请求数', value: 'requests' },
   ];
-
-  const currentOrgName = computed(() => {
-    const found = orgList.value.find((o) => o.id === selectedOrgId.value);
-    return found ? found.name : '未选择组织';
-  });
 
   const pendingCount = computed(() => resetRequests.value.filter((r) => r.status === 'pending').length);
 
@@ -412,49 +316,20 @@
     });
   });
 
-  const filteredModelSeries = computed(() => {
-    const all: any[] = summary.value.modelSeries || [];
-    if (selectedModel.value === 'ALL') return all;
-    return all.filter((m) => m.modelName === selectedModel.value);
-  });
+  const filteredModelSeries = computed(() => summary.value.modelSeries || []);
 
   /**
-   * 当仅选择模型或成员筛选时，动态计算当前视图的 KPI 统计值
+   * 组织汇总与最近一百条明细分开，不用局部结果重算总额。
    */
   const displayStats = computed(() => {
-    if (selectedModel.value === 'ALL' && selectedUserId.value === 'ALL') {
       return {
         requests: Number(summary.value.totalRequests || 0),
         promptTokens: Number(summary.value.totalPromptTokens || 0),
         completionTokens: Number(summary.value.totalCompletionTokens || 0),
         totalTokens: Number(summary.value.totalTokens || 0),
-        costUsd: Number(summary.value.totalEstimatedCost || 0),
         avgLatencyMs: Number(summary.value.avgLatencyMs || 0),
         successRate: summary.value.successRate ?? 100,
       };
-    }
-    const rows = filteredRecords.value;
-    let prompt = 0;
-    let completion = 0;
-    let cost = 0;
-    let latency = 0;
-    let ok = 0;
-    for (const r of rows) {
-      prompt += Number(r.promptTokens || 0);
-      completion += Number(r.completionTokens || 0);
-      cost += Number(r.estimatedCost || 0);
-      latency += Number(r.latencyMs || 0);
-      if (Number(r.httpStatus || 200) >= 200 && Number(r.httpStatus || 200) < 300) ok += 1;
-    }
-    return {
-      requests: rows.length,
-      promptTokens: prompt,
-      completionTokens: completion,
-      totalTokens: prompt + completion,
-      costUsd: cost,
-      avgLatencyMs: rows.length ? Math.round(latency / rows.length) : 0,
-      successRate: rows.length ? Number(((ok * 100) / rows.length).toFixed(1)) : 100,
-    };
   });
 
   const quotaForm = reactive<{
@@ -485,19 +360,20 @@
     rpmLimit: 60,
   });
 
-  const quotaPercent = computed(() => {
-    if (!quotaForm.monthlyTokenLimit || quotaForm.monthlyTokenLimit <= 0) return 0;
-    return Math.min(100, Math.round((displayStats.value.totalTokens / quotaForm.monthlyTokenLimit) * 100));
+  const costTotal = computed(() => {
+    const s = summary.value;
+    if ((s.unverifiedCosts || s.pendingAttempts) && !Number(s.totalEstimatedCost)) return '待核实';
+    return money(s.totalEstimatedCost);
   });
 
   const mainChartTitle = computed(() => {
-    if (mainMetric.value === 'cost') return `每日消费金额（${currency.value}）`;
+    if (mainMetric.value === 'cost') return '每日已对账及估算金额';
     if (mainMetric.value === 'requests') return '每日 API 请求次数';
     return '每日 Tokens 消耗趋势';
   });
 
   const mainChartTotalText = computed(() => {
-    if (mainMetric.value === 'cost') return `总计 ${formatMoney(displayStats.value.costUsd)}`;
+    if (mainMetric.value === 'cost') return `总计 ${costTotal.value}`;
     if (mainMetric.value === 'requests') return `总计 ${formatInt(displayStats.value.requests)} 次`;
     return `总计 ${formatInt(displayStats.value.totalTokens)}`;
   });
@@ -510,27 +386,8 @@
     { title: '操作', dataIndex: 'action', width: 160 },
   ];
 
-  const recordColumns = [
-    { title: '调用时间', dataIndex: 'createTime', width: 170 },
-    { title: '成员', key: 'member', width: 180 },
-    { title: '模型（可读名）', key: 'model', width: 220 },
-    { title: '状态', key: 'httpStatus', width: 84 },
-    { title: '输入 / 输出 Token', key: 'tokens', width: 160 },
-    { title: '估算费用', key: 'cost', width: 110 },
-    { title: '耗时', key: 'latencyMs', width: 100 },
-  ];
-
   function formatInt(val: any): string {
     return Number(val || 0).toLocaleString('zh-CN');
-  }
-
-  function formatMoney(usdVal: any): string {
-    const usd = Number(usdVal || 0);
-    if (currency.value === 'CNY') {
-      const cny = usd * USD_TO_CNY;
-      return `¥${cny.toFixed(cny > 0 && cny < 0.01 ? 4 : 2)}`;
-    }
-    return `$${usd.toFixed(usd > 0 && usd < 0.01 ? 4 : 2)}`;
   }
 
   function shortDate(iso: string): string {
@@ -554,15 +411,13 @@
     if (el) {
       modelChartEls.set(key, el as HTMLElement);
     } else {
+      modelCharts.get(key)?.dispose();
+      modelCharts.delete(key);
       modelChartEls.delete(key);
     }
   }
 
   function activeDailySeries(): any[] {
-    if (selectedModel.value !== 'ALL') {
-      const hit = (summary.value.modelSeries || []).find((m: any) => m.modelName === selectedModel.value);
-      return hit?.daily || [];
-    }
     return summary.value.dailySeries || [];
   }
 
@@ -575,8 +430,7 @@
     const dates = series.map((d) => shortDate(d.date));
     const values = series.map((d) => {
       if (mainMetric.value === 'cost') {
-        const usd = Number(d.estimatedCost || 0);
-        return Number((currency.value === 'CNY' ? usd * USD_TO_CNY : usd).toFixed(4));
+        return d.estimatedCost == null ? null : Number(d.estimatedCost);
       }
       if (mainMetric.value === 'requests') return Number(d.requests || 0);
       return Number(d.totalTokens || 0);
@@ -722,27 +576,38 @@
     modelCharts.forEach((c) => c.resize());
   }
 
-  watch([currency, isDark], () => {
-    renderAllCharts();
+  watch([activeTab, isDark], () => {
+    if (activeTab.value === 'trends') {
+      renderAllCharts();
+      nextTick(handleResize);
+    }
   });
 
   // --------------------- CSV 导出 ---------------------
   function exportCsv() {
-    const header = ['调用时间', '请求ID', '成员', '模型', '提供商', '状态码', '输入Token', '输出Token', '估算费用(USD)', '耗时(ms)'];
+    const header = ['调用时间', '运行号', '请求号', '用途', '调用状态', '费用状态', '成员编号', '模型', '提供商', '状态码', '输入Token', '输出Token', '估算费用', '已对账金额', '耗时(ms)'];
     const lines = [header.join(',')];
     for (const r of filteredRecords.value) {
       const row = [
         r.createTime || '',
+        r.turnId || '',
         r.requestId || '',
-        memberLabelMap.value[r.userId] || r.userId || '',
+        purposeLabels[r.usagePurpose] || r.usagePurpose,
+        attemptLabels[r.attemptState],
+        costLabels[r.costState],
+        r.userId || '',
         r.modelDisplayName || r.upstreamModelName || r.gatewayModelId || '',
         r.providerName || '',
-        r.httpStatus ?? 200,
-        r.promptTokens ?? 0,
-        r.completionTokens ?? 0,
-        r.estimatedCost ?? 0,
-        r.latencyMs ?? 0,
-      ].map((cell) => `"${String(cell).replace(/"/g, '""')}"`);
+        r.httpStatus || '',
+        r.promptTokens ?? '',
+        r.completionTokens ?? '',
+        r.estimatedCost ?? '',
+        r.settledCost ?? '',
+        r.latencyMs ?? '',
+      ].map((cell) => {
+        const value = String(cell ?? '').replace(/"/g, '""');
+        return `"${/^\s*[=+\-@]/.test(value) ? "'" : ''}${value}"`;
+      });
       lines.push(row.join(','));
     }
     const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -755,26 +620,74 @@
   }
 
   // --------------------- 数据加载与额度治理 ---------------------
+  function clearData() {
+    reviewModalVisible.value = false;
+    reviewTarget.value = null;
+    summary.value = {};
+    resetRequests.value = [];
+    memberList.value = [];
+    failed.value = false;
+    mainChart?.dispose();
+    mainChart = null;
+  }
+
   async function init() {
-    const res = await openworkAdminApi.listOrgs();
-    orgList.value = res.data || [];
-    if (orgList.value.length > 0) {
-      selectedOrgId.value = orgList.value[0].id;
-      await loadAll();
+    const version = ++requestVersion;
+    loading.value = true;
+    clearData();
+    try {
+      const { data } = await openworkAdminApi.usageContext();
+      if (version !== requestVersion) return;
+      permissions.value = data;
+      orgList.value = data.organizations;
+      if (!orgList.value.some(org => org.id === selectedOrgId.value)) {
+        selectedOrgId.value = orgList.value[0]?.id || '';
+        return changeOrg();
+      }
+      if (!permissions.value.manage && activeTab.value === 'quota') activeTab.value = 'records';
+      return loadAll();
+    } catch {
+      if (version !== requestVersion) return;
+      failed.value = true;
+      orgList.value = [];
+      selectedOrgId.value = '';
+    } finally {
+      if (version === requestVersion) loading.value = false;
     }
   }
 
+  /** 换组织时不继承筛选、成员和审批对象。 */
+  function changeOrg() {
+    filters = {};
+    activeTab.value = 'records';
+    resetFilters();
+    Object.assign(memberQuotaForm, { userId: '', dailyTokenLimit: null, monthlyTokenLimit: null, dailyCostLimit: null, rpmLimit: 60 });
+    return loadAll();
+  }
+
+  function search(next: Record<string, string>) {
+    filters = next;
+    return loadAll();
+  }
+
   async function loadAll() {
-    if (!selectedOrgId.value) return;
+    const version = ++requestVersion;
+    clearData();
+    if (!selectedOrgId.value) { loading.value = false; return; }
     loading.value = true;
     try {
       const [sumRes, reqRes, memRes, quotaRes] = await Promise.allSettled([
-        openworkAdminApi.getOrgUsageSummary(selectedOrgId.value, days.value),
+        openworkAdminApi.getOrgUsageSummary(selectedOrgId.value, days.value, filters),
         openworkAdminApi.listResetRequests(selectedOrgId.value),
-        openworkAdminApi.listMembers(selectedOrgId.value),
-        openworkAdminApi.getOrgDefaultQuota(selectedOrgId.value),
+        permissions.value.directory ? openworkAdminApi.listMembers(selectedOrgId.value) : null,
+        permissions.value.manage ? openworkAdminApi.getOrgDefaultQuota(selectedOrgId.value) : null,
       ]);
-      summary.value = sumRes.status === 'fulfilled' ? sumRes.value?.data || {} : {};
+      if (version !== requestVersion) return;
+      if (sumRes.status !== 'fulfilled' || !sumRes.value?.data) {
+        failed.value = true;
+        return;
+      }
+      summary.value = sumRes.value.data;
       resetRequests.value = reqRes.status === 'fulfilled' ? reqRes.value?.data || [] : [];
       memberList.value = memRes.status === 'fulfilled' ? memRes.value?.data || [] : [];
       const q = quotaRes.status === 'fulfilled' ? quotaRes.value?.data : null;
@@ -783,9 +696,9 @@
       quotaForm.dailyCostLimit = q?.dailyCostLimit ?? null;
       quotaForm.monthlyCostLimit = q?.monthlyCostLimit ?? null;
       quotaForm.rpmLimit = q?.rpmLimit ?? 60;
-      renderAllCharts();
+      if (activeTab.value === 'trends') renderAllCharts();
     } finally {
-      loading.value = false;
+      if (version === requestVersion) loading.value = false;
     }
   }
 
@@ -835,6 +748,7 @@
   });
 
   onUnmounted(() => {
+    requestVersion++;
     window.removeEventListener('resize', handleResize);
     mainChart?.dispose();
     modelCharts.forEach((c) => c.dispose());
@@ -847,7 +761,10 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
+    min-width: 0;
   }
+  .usage-org { width: min(240px, 70vw); }
+  .usage-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 
   .usage-header {
     display: flex;
@@ -861,7 +778,7 @@
     margin: 0;
     font-size: 20px;
     font-weight: 700;
-    letter-spacing: -0.02em;
+    letter-spacing: 0;
     color: var(--hw-text-primary);
   }
 
@@ -876,60 +793,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-  }
-
-  .quota-hero-card {
-    background: var(--hw-bg-card);
-    border: 1px solid var(--hw-border);
-    border-radius: var(--hw-card-radius);
-    padding: 18px 20px;
-    box-shadow: var(--hw-card-shadow);
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .hero-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .hero-label {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--hw-text-secondary);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .hero-main {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-  }
-
-  .hero-num {
-    font-size: 28px;
-    font-weight: 700;
-    letter-spacing: -0.03em;
-    font-variant-numeric: tabular-nums;
-    color: var(--hw-text-primary);
-  }
-
-  .hero-unit {
-    font-size: 12px;
-    color: var(--hw-text-muted);
-  }
-
-  .hero-foot {
-    display: flex;
-    justify-content: space-between;
-    font-size: 12px;
-    color: var(--hw-text-muted);
   }
 
   .filter-toolbar {
@@ -955,7 +818,8 @@
   .kpi-val {
     font-size: 24px;
     font-weight: 700;
-    letter-spacing: -0.02em;
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
     font-variant-numeric: tabular-nums;
     color: var(--hw-text-primary);
     margin-top: 6px;
@@ -1061,23 +925,13 @@
     background: #2563eb;
   }
 
-  .model-cell {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  @media (max-width: 980px) {
+    .usage-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kpi-box { padding: 8px; }
+    .kpi-val { font-size: 18px; }
+    .chart-head { flex-wrap: wrap; }
+    .filter-toolbar { padding: 0; border: none; }
   }
-
-  .sub-mono {
-    font-size: 11px;
-    color: var(--hw-text-muted);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-
-  .mono-num {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 12px;
-  }
-
   .quota-sub-title {
     font-size: 13px;
     font-weight: 600;

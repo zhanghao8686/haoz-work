@@ -110,8 +110,11 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/gateway/org/${orgId}/quota/org-default`, form),
   saveMemberQuota: (orgId: string, userId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/gateway/org/${orgId}/quota/member/${userId}`, form),
-  getOrgUsageSummary: (orgId: string, days = 7) =>
-    getRequest(`/admin/openwork/gateway/org/${orgId}/usage/summary`, { days }),
+  usageContext: () => getRequest('/admin/openwork/gateway/usage/context'),
+  getOrgUsageSummary: (orgId: string, days = 7, filters: Record<string, string> = {}) =>
+    getRequest(`/admin/openwork/gateway/org/${orgId}/usage/summary`, { ...filters, days }),
+  reconcileUsage: (orgId: string, requestId: string, receipt: Record<string, unknown>) =>
+    postRequest(`/admin/openwork/gateway/org/${orgId}/usage/${encodeURIComponent(requestId)}/reconcile`, receipt),
   listResetRequests: (orgId: string, status?: string) =>
     getRequest(`/admin/openwork/gateway/org/${orgId}/reset-requests`, status ? { status } : undefined),
   reviewResetRequest: (orgId: string, requestId: string, form: Record<string, any>) =>

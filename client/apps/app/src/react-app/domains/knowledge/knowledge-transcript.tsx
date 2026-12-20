@@ -52,7 +52,10 @@ function Usage({ turn }: { turn: Turn }) {
 function CitationBody({ hit, turnId }: { hit: Citation; turnId: string }) {
   const { room } = useKnowledgeRoom();
   const key = room ? turnPath(room.identity, `/${turnId}/citations/${hit.citationId}`) : "";
-  const { data, loading, error, retry } = useKnowledgeRead(key, citationPage);
+  const { data, loading, error, retry, status: code } = useKnowledgeRead(key, citationPage);
+  useLayoutEffect(() => {
+    if (code && [401, 403, 404, 409, 410].includes(code)) room?.invalidate();
+  }, [room, code]);
   const range = data && verifiedHighlight(data, hit);
   const mark = useRef<HTMLElement>(null);
   useLayoutEffect(() => {

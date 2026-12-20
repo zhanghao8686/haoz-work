@@ -9,7 +9,15 @@ export type KnowledgeScope =
   | { mode: "documents"; kbIds: string[]; documentIds: string[] };
 export type KnowledgeSelection = { scope: KnowledgeScope; draftText: string };
 export type KnowledgePick = KnowledgeSelection & { label: string; revision: string; context?: string };
-export type KnowledgeDraft = { text: string; selected?: KnowledgePick; pending?: KnowledgePick; submitted?: string };
+export type KnowledgeDraft = { text: string; selected?: KnowledgePick; pending?: KnowledgePick; submitted?: string; locked?: boolean };
+
+/** 核验失败时不保留选择或已提交的正文，空编辑器也不能静默切回个人发送。 */
+export function safeDraft(draft: KnowledgeDraft, revision?: string): KnowledgeDraft | undefined {
+  if ((!draft.selected && !draft.pending && !draft.submitted)
+    || (revision && (!draft.selected || draft.selected.revision === revision)
+      && (!draft.pending || draft.pending.revision === revision))) return draft;
+  return draft.selected || draft.text ? { text: draft.submitted ? "" : draft.text, locked: true } : undefined;
+}
 
 /** 不用字符串拼接分隔符，避免不同工作区和会话碰撞。 */
 export function knowledgeOwner(user?: string | null, org?: string | null, workspace?: string | null, session?: string | null) {

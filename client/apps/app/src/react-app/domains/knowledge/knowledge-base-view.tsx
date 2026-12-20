@@ -28,7 +28,7 @@ const blue = "inline-flex shrink-0 items-center gap-1 text-sm font-medium text-b
 
 /** 旧查询完成时，本次选择、登录及清单必须仍与发起请求时相同。 */
 export function useKnowledgeRead<T>(key: string, schema: z.ZodType<T>, body?: Record<string, unknown>) {
-  const [result, setResult] = React.useState<{ key: string; data?: T; error?: string }>();
+  const [result, setResult] = React.useState<{ key: string; data?: T; error?: string; status?: number }>();
   const [retry, setRetry] = React.useState(0);
   const payload = body && JSON.stringify(body);
   React.useEffect(() => {
@@ -48,7 +48,7 @@ export function useKnowledgeRead<T>(key: string, schema: z.ZodType<T>, body?: Re
         const message = error instanceof DenApiError && [401, 403, 404].includes(error.status)
           ? "资料不可用，请重新核验权限" : error instanceof DenApiError && error.status === 409
             ? "原文已变更，请重新选择" : "资料加载失败，请重试";
-        setResult({ key, error: message });
+        setResult({ key, error: message, status: error instanceof DenApiError ? error.status : undefined });
       });
     return () => request.abort();
   }, [key, schema, payload, retry]);

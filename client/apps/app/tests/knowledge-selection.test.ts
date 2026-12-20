@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { knowledgeSelection, knowledgeOwner, mergeQuestion } from "../src/react-app/domains/knowledge/knowledge-selection";
+import { knowledgeSelection, knowledgeOwner, mergeQuestion, safeDraft } from "../src/react-app/domains/knowledge/knowledge-selection";
 
 test("按真实库和文件编号带入，搜索内容不是自动生成的用户问题", () => {
   const kb = "9223372036854775805";
@@ -20,4 +20,15 @@ test("账号、组织、工作区和会话任意一项改变时不能沿用原�
   expect(knowledgeOwner("", "org", "ws", "session")).toBeNull();
   expect(mergeQuestion("已有草稿", "")).toBe("已有草稿");
   expect(mergeQuestion("已有草稿", "选中问题")).toBe("已有草稿\n选中问题");
+});
+
+test("离线和版本变化只保留未提交输入，不能保留题名、排队或自动提交意图", () => {
+  const selected = { ...knowledgeSelection("1"), label: "内部制度", revision: "old", context: "ctx" };
+  const draft = { text: "尚未提交", selected };
+  expect(safeDraft(draft, "old")).toBe(draft);
+  expect(safeDraft(draft)).toEqual({ text: "尚未提交", locked: true });
+  expect(safeDraft(draft, "new")).toEqual({ text: "尚未提交", locked: true });
+  expect(safeDraft({ ...draft, submitted: "id" })).toEqual({ text: "", locked: true });
+  expect(safeDraft({ text: "", pending: selected })).toBeUndefined();
+  expect(safeDraft({ text: "", selected })).toEqual({ text: "", locked: true });
 });

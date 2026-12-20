@@ -4,6 +4,8 @@ import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.security.McpJwtService;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
+import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
 import com.haoz.openwork.den.module.resource.domain.entity.DenManagedResourceEntity;
 import com.haoz.openwork.den.module.resource.domain.form.DenMcpTokenForm;
 import com.haoz.openwork.den.module.resource.domain.form.DenUpsertResourceForm;
@@ -34,6 +36,7 @@ public class DenManagedResourceController {
 
     private final DenManagedResourceService resourceService;
     private final McpJwtService mcpJwtService;
+    private final DenOrganizationFacade organizations;
 
     /**
      * 拉取当前组织启用中的受管资源快照（对齐 MIT 客户端 /v1/resources 契约）。
@@ -61,9 +64,12 @@ public class DenManagedResourceController {
     @PostMapping("/v1/mcp/token")
     public DenMcpTokenVO mintMcpToken(@RequestBody(required = false) DenMcpTokenForm form) {
         DenRequestContext ctx = DenRequestContextHolder.require();
+        var mode = organizations.managedWork(ctx.getOrganizationId());
         List<String> scopes = form != null && form.getScopes() != null && !form.getScopes().isEmpty()
-                ? form.getScopes()
-                : List.of("mcp:read", "mcp:write");
+                ? form.getScopes() : List.of("mcp:read");
+        if (mode == ManagedWork.DISABLED || scopes.stream().anyMatch(scope -> !"mcp:read".equals(scope))) {
+            throw new DenApiException(403, "feature_disabled", "未开放此工具范围");
+        }
 
         McpJwtService.MintedToken minted = mcpJwtService.mint(ctx.getUserId(), ctx.getOrganizationId(), scopes);
         return DenMcpTokenVO.builder()

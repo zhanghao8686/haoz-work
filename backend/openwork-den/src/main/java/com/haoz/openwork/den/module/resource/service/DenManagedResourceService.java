@@ -5,6 +5,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.crypto.AesGcmCryptoService;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
+import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.org.dao.DenOrganizationMemberDao;
@@ -43,6 +45,7 @@ public class DenManagedResourceService {
     private final AesGcmCryptoService cryptoService;
     private final DenAuditLogService auditLogService;
     private final ObjectMapper objectMapper;
+    private final DenOrganizationFacade organizations;
 
     /**
      * 新增或更新组织受管资源（按 organization_id + resource_type + resource_key 唯一），并记录审计日志。
@@ -116,7 +119,8 @@ public class DenManagedResourceService {
                         .eq(DenOrganizationMemberEntity::getUserId, userId));
         String orgMemberId = member != null ? member.getId() : userId;
 
-        List<DenManagedResourceEntity> enabledList = listEnabledByOrg(organizationId, null);
+        List<DenManagedResourceEntity> enabledList = organizations.managedWork(organizationId) == ManagedWork.LEGACY
+                ? listEnabledByOrg(organizationId, null) : List.of();
         DenResourceSnapshotVO.ResourceGroupsVO groups = DenResourceSnapshotVO.ResourceGroupsVO.builder()
                 .llmProviders(Map.of())
                 .marketplaces(Map.of())
@@ -156,6 +160,9 @@ public class DenManagedResourceService {
      * 查询组织当前启用中的 Prompt 模板列表。
      */
     public List<DenManagedResourceVO> listEnabledPrompts(String organizationId) {
+        if (organizations.managedWork(organizationId) != ManagedWork.LEGACY) {
+            return List.of();
+        }
         return listEnabledByOrg(organizationId, "prompt").stream().map(this::toSafeView).toList();
     }
 

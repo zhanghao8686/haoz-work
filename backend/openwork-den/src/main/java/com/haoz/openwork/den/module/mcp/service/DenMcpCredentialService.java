@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.crypto.AesGcmCryptoService;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.mcp.dao.DenMcpCredentialDao;
@@ -49,6 +50,7 @@ public class DenMcpCredentialService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final DenMcpConnectionService connectionService;
+    private final DenOrganizationFacade organizations;
     private final DenMcpCredentialDao credentialDao;
     private final AesGcmCryptoService cryptoService;
     private final DenAuditLogService auditLogService;
@@ -161,6 +163,9 @@ public class DenMcpCredentialService {
 
         Map<String, String> stateData = parseStringMap(rawState);
         String orgId = stateData.get("orgId");
+        if (organizations.managedWork(orgId) != DenOrganizationFacade.ManagedWork.LEGACY) {
+            throw new DenApiException(403, "feature_disabled", "当前组织未开放外部连接");
+        }
         String connectionId = stateData.get("connectionId");
         String userId = stateData.get("userId");
         String codeVerifier = stateData.get("codeVerifier");

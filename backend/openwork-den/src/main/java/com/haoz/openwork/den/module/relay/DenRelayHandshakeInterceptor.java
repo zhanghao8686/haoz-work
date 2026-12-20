@@ -2,6 +2,7 @@ package com.haoz.openwork.den.module.relay;
 
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.config.DenAuthInterceptor;
 import com.haoz.openwork.den.config.DenSessionResolver;
 import com.haoz.openwork.den.module.device.service.DenRemoteDeviceService;
@@ -43,6 +44,7 @@ public class DenRelayHandshakeInterceptor implements HandshakeInterceptor {
 
     private final ObjectProvider<DenSessionResolver> sessionResolverProvider;
     private final DenRemoteDeviceService deviceService;
+    private final DenOrganizationFacade organizations;
 
     @Override
     public boolean beforeHandshake(
@@ -83,6 +85,10 @@ public class DenRelayHandshakeInterceptor implements HandshakeInterceptor {
                 return false;
             }
             DenRequestContext ctx = ctxOpt.get();
+            if (organizations.managedWork(ctx.getOrganizationId()) != DenOrganizationFacade.ManagedWork.LEGACY) {
+                response.setStatusCode(HttpStatus.FORBIDDEN);
+                return false;
+            }
             String effectiveMode = deviceService.verifyDeviceForRelay(ctx.getOrganizationId(), ctx.getUserId(), deviceId);
 
             attributes.put(ATTR_ORGANIZATION_ID, ctx.getOrganizationId());

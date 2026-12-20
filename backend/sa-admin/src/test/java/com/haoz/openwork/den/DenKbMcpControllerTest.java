@@ -2,12 +2,15 @@ package com.haoz.openwork.den;
 
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
-import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.module.kb.controller.DenKbController;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.mcp.controller.DenMcpConnectionController;
 import com.haoz.openwork.den.module.mcp.domain.vo.DenMcpConnectionListVO;
+import com.haoz.openwork.den.module.org.service.DenOrganizationService;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.UUID;
 import net.lab1024.sa.admin.AdminApplication;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(classes = AdminApplication.class)
 class DenKbMcpControllerTest {
+    @Autowired private DenOrganizationService orgs;
+    @Autowired private JdbcTemplate jdbc;
 
     @Autowired
     private KbBaseService kbBaseService;
@@ -51,11 +56,19 @@ class DenKbMcpControllerTest {
     }
 
     @Test
+    @Transactional
     @SuppressWarnings("unchecked")
     void shouldExposeMcpToolsAndEnforcePermissionAndAutoAttachBuiltinConnection() {
-        String orgId = UlidGenerator.nextId("org_t");
-        String adminId = UlidGenerator.nextId("usr_a");
-        String memberId = UlidGenerator.nextId("usr_m");
+        String name = UUID.randomUUID().toString().substring(0, 10);
+        String password = UUID.randomUUID().toString();
+        String orgId = orgs.createOrganization("kb-" + name, "知识组织", 5,
+                "owner-" + name + "@example.test", "负责人", password, 1L).getId();
+        String adminId = orgs.acceptInvite(orgs.inviteMember(orgId, "a-" + name + "@example.test", "admin", "test"),
+                "管理员", password).getUserId();
+        String memberId = orgs.acceptInvite(orgs.inviteMember(orgId, "m-" + name + "@example.test", "member", "test"),
+                "员工", password).getUserId();
+        jdbc.update("UPDATE den.den_organization SET feature_flags_json = " +
+                "'{\"managedWork\":{\"knowledgeChat\":true}}'::jsonb WHERE id = ?", orgId);
 
         Map<String, Object> publicKb = kbBaseService.createKb(orgId, Map.of(
                 "name", "全员办公制度库",

@@ -3,19 +3,17 @@ package com.haoz.openwork.den.module.bi.service;
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.den.module.kb.service.KbMcpToolExtension;
 import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * 将企业智能问数（bi_query）挂载到内置 /v1/kb/mcp 工具列表，让桌面客户端对话直接调用受控只读问数。
+ * 问数工具适配器。C05 未通过前不注册为 Spring 组件，禁止从工具列表和调用路径访问。
  *
  * @author haoz
  * @date 2026-12-15
  */
-@Component
 @RequiredArgsConstructor
 public class BiMcpToolExtension implements KbMcpToolExtension {
 

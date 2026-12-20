@@ -1,6 +1,8 @@
 package com.haoz.openwork.den.module.org.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.crypto.TokenHashUtil;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
@@ -45,6 +47,39 @@ public class DenOrganizationService implements DenOrganizationFacade {
     private final DenOrganizationMemberDao memberDao;
     private final DenOrganizationInviteDao inviteDao;
     private final GatewayKeyFacade gatewayKeyFacade;
+    private final ObjectMapper objectMapper;
+
+    /** 绑定组织被删除或暂停后不再允许管理访问。 */
+    @Override
+    public boolean isActiveOrganization(String organizationId) {
+        var org = organizationDao.selectById(organizationId);
+        return org != null && "active".equals(org.getStatus());
+    }
+
+    /** 只接受 JSON 布尔值 true，缺组织、停用和异常配置都不得放行。 */
+    @Override
+    public ManagedWork managedWork(String organizationId) {
+        if (StringUtils.isBlank(organizationId)) {
+            return ManagedWork.DISABLED;
+        }
+        var org = organizationDao.selectById(organizationId);
+        if (org == null || !"active".equals(org.getStatus()) || org.getFeatureFlagsJson() == null) {
+            return ManagedWork.DISABLED;
+        }
+        try {
+            var flags = objectMapper.readTree(org.getFeatureFlagsJson());
+            if (!flags.isObject()) {
+                return ManagedWork.DISABLED;
+            }
+            if (!flags.has("managedWork")) {
+                return ManagedWork.LEGACY;
+            }
+            var knowledge = flags.path("managedWork").path("knowledgeChat");
+            return knowledge.isBoolean() && knowledge.booleanValue() ? ManagedWork.KNOWLEDGE : ManagedWork.DISABLED;
+        } catch (JsonProcessingException invalid) {
+            return ManagedWork.DISABLED;
+        }
+    }
 
     @Override
     @Transactional(rollbackFor = Exception.class)

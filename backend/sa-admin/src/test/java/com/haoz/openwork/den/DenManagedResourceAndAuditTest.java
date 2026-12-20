@@ -150,11 +150,17 @@ class DenManagedResourceAndAuditTest {
                     .andExpect(status().isNotFound());
 
             // 5. POST /v1/mcp/token 签发 15 分钟签名 JWT，可验签、篡改/过期被拒
-            String mcpResp = mockMvc.perform(post("/v1/mcp/token")
+            mockMvc.perform(post("/v1/mcp/token")
                             .header("Authorization", "Bearer " + tokenA)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("scopes", List.of("mcp:read", "mcp:write")))))
+                    .andExpect(status().isForbidden());
+            String mcpResp = mockMvc.perform(post("/v1/mcp/token")
+                            .header("Authorization", "Bearer " + tokenA)
+                            .contentType(MediaType.APPLICATION_JSON).content("{}"))
                     .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.scopes.length()").value(1))
+                    .andExpect(jsonPath("$.scopes[0]").value("mcp:read"))
                     .andExpect(jsonPath("$.organizationId").value(orgA.getId()))
                     .andExpect(jsonPath("$.resource").value("urn:haoz-work:mcp:" + orgA.getId()))
                     .andExpect(jsonPath("$.expiresAt").isNotEmpty())

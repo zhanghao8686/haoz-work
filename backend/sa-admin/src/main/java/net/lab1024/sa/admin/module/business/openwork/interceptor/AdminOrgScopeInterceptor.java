@@ -1,7 +1,7 @@
 package net.lab1024.sa.admin.module.business.openwork.interceptor;
 
-import com.haoz.openwork.den.module.org.dao.DenOrganizationDao;
-import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
+import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +33,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class AdminOrgScopeInterceptor implements HandlerInterceptor {
 
-    private final DenOrganizationDao organizationDao;
+    private final DenOrganizationFacade organizations;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -41,13 +41,23 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
             return true;
         }
         String boundOrgId = resolveCurrentBoundOrgId();
+        Object attr = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+        String orgId = attr instanceof Map<?, ?> vars && vars.get("orgId") instanceof String id ? id : boundOrgId;
+        String route = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
+        // 平台账号也不能越过未验收的问数入口。检查映射模板，避免直接依赖原始 URL。
+        if (route.startsWith("/admin/openwork/den/org/{orgId}/bi/")
+                || "/admin/openwork/den/mcp-connections/discover".equals(route)
+                || (route.matches("/admin/openwork/den/org/\\{orgId}/(mcp-connections|tool-approvals|plugins|marketplaces|devices|kb-graph|kb-metrics)(/.*)?")
+                    && organizations.managedWork(orgId) != ManagedWork.LEGACY)) {
+            SmartResponseUtil.write(response, ResponseDTO.userErrorParam("当前组织未开放此功能"));
+            return false;
+        }
         if (!StringUtils.hasText(boundOrgId)) {
             return true;
         }
 
         // 1. 校验绑定组织仍存在且处于启用状态（停用组织自动阻断其租户管理员操作）
-        DenOrganizationEntity org = organizationDao.selectById(boundOrgId);
-        if (org == null || !"active".equalsIgnoreCase(org.getStatus())) {
+        if (!organizations.isActiveOrganization(boundOrgId)) {
             SmartResponseUtil.write(response, ResponseDTO.userErrorParam("当前绑定的企业组织已停用或不存在，请联系平台管理员"));
             return false;
         }
@@ -61,13 +71,9 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
         }
 
         // 3. 强制校验路径变量 {orgId} 必须等于 boundOrgId
-        Object attr = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
-        if (attr instanceof Map<?, ?> pathVars) {
-            Object rawOrgId = pathVars.get("orgId");
-            if (rawOrgId != null && !boundOrgId.equals(String.valueOf(rawOrgId))) {
-                SmartResponseUtil.write(response, ResponseDTO.userErrorParam("无权跨组织访问其他企业的数据"));
-                return false;
-            }
+        if (!boundOrgId.equals(orgId)) {
+            SmartResponseUtil.write(response, ResponseDTO.userErrorParam("无权跨组织访问其他企业的数据"));
+            return false;
         }
         return true;
     }

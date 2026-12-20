@@ -14,6 +14,15 @@ import java.util.List;
  */
 public interface DenOrganizationFacade {
 
+    /** 旧组织保留非知识业务；显式关闭试点后不允许回落到旧分发模式。 */
+    enum ManagedWork { LEGACY, DISABLED, KNOWLEDGE }
+
+    /** 按当前有效组织读取首批服务端策略，不使用客户端传入的功能声明。 */
+    ManagedWork managedWork(String organizationId);
+
+    /** 供后台核对绑定组织状态，不返回组织持久化对象。 */
+    boolean isActiveOrganization(String organizationId);
+
     /**
      * 创建新组织并指定首位所有者。
      */

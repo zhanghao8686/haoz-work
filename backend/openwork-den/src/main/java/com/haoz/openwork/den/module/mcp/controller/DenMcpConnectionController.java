@@ -2,6 +2,8 @@ package com.haoz.openwork.den.module.mcp.controller;
 
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
+import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpConnectionSaveForm;
@@ -45,6 +47,7 @@ public class DenMcpConnectionController {
     private final DenMcpConnectionService mcpConnectionService;
     private final DenMcpCredentialService mcpCredentialService;
     private final KbBaseService kbBaseService;
+    private final DenOrganizationFacade organizations;
 
     /**
      * 查询当前组织的受管 MCP 连接列表（scope=usable 仅返回已启用项，并自动附加内置企业知识库 MCP）。
@@ -55,11 +58,13 @@ public class DenMcpConnectionController {
             HttpServletRequest request) {
         DenRequestContext ctx = DenRequestContextHolder.require();
         boolean onlyEnabled = "usable".equalsIgnoreCase(scope);
-        List<DenMcpConnectionVO> items = new ArrayList<>(mcpConnectionService.listConnections(
-                ctx.getOrganizationId(), ctx.getUserId(), onlyEnabled));
-        List<Long> mcpKbIds = kbBaseService.resolveAuthorizedKbIds(
-                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), null, true);
-        if (!mcpKbIds.isEmpty()) {
+        var mode = organizations.managedWork(ctx.getOrganizationId());
+        List<DenMcpConnectionVO> items = new ArrayList<>();
+        if (mode == ManagedWork.LEGACY) {
+            items.addAll(mcpConnectionService.listConnections(ctx.getOrganizationId(), ctx.getUserId(), onlyEnabled));
+        }
+        if (mode == ManagedWork.KNOWLEDGE && !kbBaseService.resolveAuthorizedKbIds(
+                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), null, true).isEmpty()) {
             String origin = resolveRequestOrigin(request);
             items.add(0, DenMcpConnectionVO.builder()
                     .id("mcp_builtin_kb")

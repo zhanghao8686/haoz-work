@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 验证 T5.1 JSqlParser AST 只读安全护栏、真实 PG 只读问数、图表推荐与 MCP bi_query 自动暴露。
+ * 验证只读问数内部能力与 C05 通过前的 MCP 隔离边界。
  *
  * @author haoz
  * @date 2026-12-15
@@ -80,7 +80,7 @@ class BiSqlGuardrailAndQueryTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void shouldSyncSchemaExecuteReadOnlySqlRecommendChartAndExposeBiQueryMcp() {
+    void shouldKeepBiPrivateEvenWithConfiguredDatasource() {
         String orgId = UlidGenerator.nextId("org_b");
         String adminId = UlidGenerator.nextId("usr_b");
 
@@ -118,7 +118,7 @@ class BiSqlGuardrailAndQueryTest {
             List<Map<String, Object>> logs = biQueryService.listQueryLogs(orgId, 10);
             assertTrue(logs.size() >= 2);
 
-            // MCP tools/list 自动包含 bi_query
+            // 有数据源不等于已通过问数开放验收。
             DenRequestContextHolder.set(DenRequestContext.builder()
                     .organizationId(orgId)
                     .userId(adminId)
@@ -128,7 +128,7 @@ class BiSqlGuardrailAndQueryTest {
             Map<String, Object> listResp = denKbController.handleMcp(Map.of(
                     "jsonrpc", "2.0", "id", 10, "method", "tools/list"));
             List<Map<String, Object>> tools = (List<Map<String, Object>>) ((Map<String, Object>) listResp.get("result")).get("tools");
-            assertTrue(tools.stream().anyMatch(t -> "bi_query".equals(t.get("name"))));
+            assertFalse(tools.stream().anyMatch(t -> "bi_query".equals(t.get("name"))));
             assertFalse(tools.isEmpty());
         } finally {
             biQueryService.deleteDatasource(orgId, dsId, adminId, "Admin");

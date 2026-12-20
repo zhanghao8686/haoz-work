@@ -384,11 +384,17 @@ public class KbIngestionService {
         String kw = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase() : null;
         List<Map<String, Object>> rows = new ArrayList<>();
         for (KbDocumentEntity doc : documentDao.selectList(wrapper)) {
-            if ("ready".equals(status) && !storage.available(doc)) continue;
+            boolean unavailable = "ready".equals(doc.getStatus()) && !storage.available(doc);
+            if ("ready".equals(status) && unavailable) continue;
             if (kw != null && !doc.getFileName().toLowerCase().contains(kw) && !doc.getDocNo().toLowerCase().contains(kw)) {
                 continue;
             }
-            rows.add(toDocumentVo(doc));
+            var row = toDocumentVo(doc);
+            if (unavailable) {
+                row.put("status", "unavailable");
+                row.put("errorMessage", "原件或定位信息不可用，请核对存储和版本");
+            }
+            rows.add(row);
         }
         return rows;
     }
@@ -398,14 +404,45 @@ public class KbIngestionService {
      */
     public List<Map<String, Object>> listDocumentChunks(String organizationId, Long kbId, Long docId) {
         kbBaseService.requireKbInOrg(organizationId, kbId);
-        requireDocInKb(organizationId, kbId, docId);
+        var doc = requireDocInKb(organizationId, kbId, docId);
+        var parsed = storage.source(doc);
         List<KbChunkEntity> chunks = chunkDao.selectList(new LambdaQueryWrapper<KbChunkEntity>()
                 .eq(KbChunkEntity::getOrganizationId, organizationId)
                 .eq(KbChunkEntity::getKbId, kbId)
                 .eq(KbChunkEntity::getDocumentId, docId)
                 .orderByAsc(KbChunkEntity::getChunkIndex)
                 .orderByAsc(KbChunkEntity::getId));
-        return chunks.stream().map(this::toChunkVo).toList();
+        return chunks.stream().map(chunk -> {
+            var row = toChunkVo(chunk);
+            var block = matchingBlock(parsed, chunk);
+            if (block != null) row.put("locator", block.getLocator());
+            return row;
+        }).toList();
+    }
+
+    /** 按原位置、页码和正文比对；手工补录或仅语义相似不能充当原文。 */
+    private KbParsedChunk matchingBlock(List<KbParsedChunk> parsed, KbChunkEntity chunk) {
+        int index = chunk.getChunkIndex();
+        if (index < 0 || index >= parsed.size() || !Boolean.TRUE.equals(chunk.getEnabled())) return null;
+        var block = parsed.get(index);
+        return block.getContent().equals(chunk.getContent())
+                && java.util.Objects.equals(block.getPageNumber(), chunk.getPageNumber()) ? block : null;
+    }
+
+    /** 入口先校验内容资格；这里按组织、库、不可变文档号和分块重新加载原件。 */
+    public Map<String, Object> verifiedSource(String org, long kb, long docId, long chunkId, String version) {
+        kbBaseService.requireKbInOrg(org, kb);
+        var doc = requireDocInKb(org, kb, docId);
+        var chunk = chunkDao.selectById(chunkId);
+        if (!doc.getDocNo().equals(version) || chunk == null || !doc.getId().equals(chunk.getDocumentId())
+                || !org.equals(chunk.getOrganizationId()) || !doc.getKbId().equals(chunk.getKbId())) {
+            throw DenApiException.notFound("原文不存在或已变更");
+        }
+        var block = matchingBlock(storage.source(doc), chunk);
+        if (block == null) throw DenApiException.conflict("source_changed", "分块无法与原件核对，请重新选择");
+        return Map.of("documentId", doc.getId().toString(), "chunkId", chunk.getId().toString(),
+                "fileName", doc.getFileName(), "sourceVersion", doc.getDocNo(), "locator", block.getLocator(),
+                "content", block.getContent(), "sectionTitle", block.getSectionTitle() == null ? "" : block.getSectionTitle());
     }
 
     /**

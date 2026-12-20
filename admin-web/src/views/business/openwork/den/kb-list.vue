@@ -108,130 +108,31 @@
     <template v-else>
       <div class="workspace-head">
         <div class="ws-left">
-          <a-button type="text" class="back-btn" @click="leaveKb">← 返回列表</a-button>
-          <a-divider type="vertical" />
+          <a-tooltip title="返回知识库列表">
+            <a-button type="text" class="back-btn" aria-label="返回列表" @click="leaveKb"><ArrowLeftOutlined /></a-button>
+          </a-tooltip>
           <div>
             <div class="ws-title-row">
-              <h2 class="ws-title">{{ activeKb.name }}</h2>
-              <span class="ws-code">{{ activeKb.kbNo }}</span>
-              <a-tag :color="activeKb.visibility === 'restricted' ? 'orange' : 'blue'">
-                {{ activeKb.visibility === 'restricted' ? '指定权限' : '全员可见' }}
-              </a-tag>
-              <a-tag v-if="activeKb.embeddingModel" color="geekblue">混合检索（{{ activeKb.embeddingModel }}）</a-tag>
-              <a-tag v-else color="default">关键词检索</a-tag>
+              <h2 class="ws-title">企业知识库</h2>
+              <span v-if="activeTab !== 'docs'" class="muted-text">{{ activeKb.name }}</span>
               <a-tag v-if="activeKb.status === 'archived'">已归档</a-tag>
             </div>
-            <div class="ws-sub">{{ activeKb.description || '统一维护该知识库的文档、分段质量、召回效果与访问范围' }}</div>
           </div>
         </div>
         <a-space>
-          <a-button @click="refreshActiveKb">刷新</a-button>
-          <a-button v-if="activeTab === 'docs'" :disabled="activeKb.status !== 'active'" type="primary" @click="openUploadWizard">上传文档</a-button>
+          <a-tooltip title="刷新"><a-button aria-label="刷新" type="text" @click="refreshActiveKb"><ReloadOutlined /></a-button></a-tooltip>
+          <a-button v-if="activeTab === 'docs'" :disabled="activeKb.status !== 'active'" type="primary" @click="openUploadWizard()">
+            <UploadOutlined />导入文档
+          </a-button>
         </a-space>
       </div>
 
-      <a-card :bordered="false" class="workspace-card">
-        <a-tabs v-model:activeKey="activeTab" @change="(key) => key === 'docs' && loadDocuments()">
+        <a-tabs v-model:activeKey="activeTab">
           <!-- ==================== Tab 1：文档管理 ==================== -->
           <a-tab-pane key="docs" tab="文档管理">
-            <a-alert
-              v-if="!activeKb.embeddingModel"
-              type="info"
-              show-icon
-              class="mb-16"
-              message="当前知识库未绑定向量模型，系统已自动启用中文关键词检索（不影响文档上传与使用）"
-            >
-              <template #action>
-                <a-button size="small" type="link" @click="activeTab = 'settings'">去设置向量模型</a-button>
-              </template>
-            </a-alert>
-
-            <div class="toolbar-row">
-              <a-space wrap>
-                <a-input
-                  v-model:value="docKeyword"
-                  placeholder="搜索文件名或文档编号"
-                  allow-clear
-                  style="width: 240px"
-                  @pressEnter="loadDocuments"
-                />
-                <a-select v-model:value="docStatusFilter" style="width: 140px" @change="loadDocuments">
-                  <a-select-option value="all">全部状态</a-select-option>
-                  <a-select-option value="ready">已就绪</a-select-option>
-                  <a-select-option value="indexing">处理中</a-select-option>
-                  <a-select-option value="failed">处理失败</a-select-option>
-                </a-select>
-                <a-button @click="loadDocuments">查询</a-button>
-              </a-space>
-              <span class="muted-text">共 {{ docList.length }} 份文档</span>
-            </div>
-
-            <a-table
-              :data-source="docList"
-              :columns="docColumns"
-              :loading="loadingDocs"
-              row-key="id"
-              size="middle"
-              :pagination="{ pageSize: 12, showSizeChanger: false }"
-            >
-              <template #bodyCell="{ record, column }">
-                <template v-if="column.key === 'fileName'">
-                  <div class="doc-name-cell">
-                    <span class="ext-badge">{{ (record.fileExt || 'DOC').toUpperCase() }}</span>
-                    <div>
-                      <div class="doc-title">{{ record.fileName }}</div>
-                      <div class="doc-sub">{{ record.docNo }} · {{ formatBytes(record.fileSize) }}</div>
-                    </div>
-                  </div>
-                </template>
-                <template v-else-if="column.key === 'processMode'">
-                  <a-tag v-if="record.processMode === 'qa'" color="purple">QA 问答对</a-tag>
-                  <a-tag v-else color="default">原文分块</a-tag>
-                </template>
-                <template v-else-if="column.key === 'chunks'">
-                  <span>{{ record.chunkCount ?? 0 }} 块</span>
-                  <span v-if="record.vectorCount > 0" class="muted-text">（已向量化 {{ record.vectorCount }}）</span>
-                </template>
-                <template v-else-if="column.key === 'status'">
-                  <a-tag v-if="record.status === 'ready'" color="success">已就绪</a-tag>
-                  <a-tag v-else-if="record.status === 'failed'" color="error">失败</a-tag>
-                  <template v-else>
-                    <a-tag color="processing">{{ formatDocStatus(record.status) }}</a-tag>
-                    <a-progress
-                      v-if="record.totalChunks > 0"
-                      :percent="Math.min(99, Math.round(((record.processedChunks || 0) / record.totalChunks) * 100))"
-                      size="small"
-                      style="width: 110px; margin-top: 4px"
-                    />
-                  </template>
-                  <div v-if="record.errorMessage" class="err-tip">{{ record.errorMessage }}</div>
-                </template>
-                <template v-else-if="column.key === 'createTime'">
-                  <span>{{ formatTime(record.createTime) }}</span>
-                </template>
-                <template v-else-if="column.key === 'action'">
-                  <a-space size="small">
-                    <a-button type="link" size="small" @click="openChunkDrawer(record)">查看分块</a-button>
-                    <a-button
-                      v-if="record.status === 'failed'"
-                      type="link"
-                      size="small"
-                      @click="handleRetryDoc(record)"
-                    >
-                      重试
-                    </a-button>
-                    <a-popconfirm
-                      title="删除文档将同步移除其全部分块，确认继续？"
-                      ok-text="删除"
-                      cancel-text="取消"
-                      @confirm="handleDeleteDoc(record)"
-                    >
-                      <a-button type="link" danger size="small">删除</a-button>
-                    </a-popconfirm>
-                  </a-space>
-                </template>
-              </template>
-            </a-table>
+            <KbDocuments v-if="activeTab === 'docs'" :key="activeKb.id" :org="selectedOrgId" :kb="activeKb"
+              :libraries="kbList" :audience="audience" :refresh="refreshKey" @library="enterKb" @replace="openUploadWizard"
+              @manage="openChunkDrawer" @remove="handleDeleteDoc" @refresh="refreshActiveKb" />
           </a-tab-pane>
 
           <!-- ==================== Tab 2：召回测试 ==================== -->
@@ -401,7 +302,6 @@
             </a-collapse>
           </a-tab-pane>
         </a-tabs>
-      </a-card>
     </template>
 
     <!-- ==================== 新建知识库弹窗 ==================== -->
@@ -438,14 +338,18 @@
     <!-- ==================== FastGPT 风格 3 步上传与分块预览向导 ==================== -->
     <a-modal
       v-model:open="uploadWizardOpen"
-      title="上传文档到知识库"
+      :title="replacement ? '更新文档版本' : '导入文档'"
       :closable="!uploadingDoc"
       :keyboard="!uploadingDoc"
       width="760px"
       :footer="null"
       :mask-closable="false"
     >
-      <a-steps :current="uploadStep" size="small" class="mb-20">
+      <div class="upload-target">{{ activeKb?.name }} · {{ audience }}</div>
+      <a-alert v-if="replacement" type="warning" show-icon class="mb-16"
+        :message="`替换 ${replacement.fileName}（${replacement.sourceVersion}）`"
+        description="发布后，历史引用会失效。解析失败时原版本继续有效。" />
+      <a-steps :current="uploadStep" size="small" class="mb-20" responsive>
         <a-step title="选择文件与模式" />
         <a-step title="分段调参与预览" />
         <a-step title="确认入库" />
@@ -456,15 +360,15 @@
         <a-upload-dragger
           :before-upload="handlePickFile"
           :show-upload-list="false"
-          :multiple="true"
+          :multiple="!replacement"
           :disabled="uploadingDoc"
           accept=".md,.txt,.pdf,.docx,.xlsx,.csv,.pptx"
         >
           <p class="upload-title">
-            {{ uploadForm.files.length > 0 ? `已选择 ${uploadForm.files.length} 个文件（点击可继续追加）` : '点击或将文件拖拽到这里（支持单文件或批量多选）' }}
+            {{ replacement ? '选择新版本文件' : uploadForm.files.length > 0 ? `已选择 ${uploadForm.files.length} 个文件（点击可继续追加）` : '选择或拖入文件' }}
           </p>
           <p class="upload-sub">
-            支持 .pdf、.docx、.xlsx、.csv、.pptx、.md、.txt，单文件 ≤ 20 MiB，单批最多 10 个
+            PDF、DOCX、XLSX、CSV、PPTX、MD、TXT，单文件 ≤ 20 MiB{{ replacement ? '' : '，单批最多 10 个' }}
           </p>
         </a-upload-dragger>
 
@@ -512,7 +416,7 @@
             :loading="uploadingDoc"
             @click="submitUploadDoc"
           >
-            {{ uploadForm.files.length > 1 ? `批量异步入库（${uploadForm.files.length} 个文件）` : '直接异步入库' }}
+            {{ replacement ? '确认发布' : uploadForm.files.length > 1 ? `批量异步入库（${uploadForm.files.length} 个文件）` : '直接异步入库' }}
           </a-button>
         </div>
       </div>
@@ -565,7 +469,7 @@
 
         <div class="wizard-foot">
           <a-button @click="uploadStep = 1">返回调参</a-button>
-          <a-button type="primary" :loading="uploadingDoc" @click="submitUploadDoc">确认并入库</a-button>
+          <a-button type="primary" :loading="uploadingDoc" @click="submitUploadDoc">{{ replacement ? '确认发布' : '确认并入库' }}</a-button>
         </div>
       </div>
     </a-modal>
@@ -574,7 +478,7 @@
     <a-drawer
       v-model:open="chunkDrawerOpen"
       :title="`分块管理 · ${activeDoc?.fileName || ''}`"
-      width="680px"
+      width="min(680px, 100vw)"
     >
       <template #extra>
         <a-button type="primary" size="small" @click="openAddChunkModal">手工补录分块 / QA</a-button>
@@ -643,8 +547,10 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { ArrowLeftOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons-vue';
 import KbAccessPanel from './kb-access-panel.vue';
+import KbDocuments from './kb-documents.vue';
 import { message } from 'ant-design-vue';
 import { openworkAdminApi } from '/@/api/business/openwork/openwork-admin-api';
 
@@ -663,21 +569,17 @@ const visibilityFilter = ref('all');
 // 第二层：单库工作台状态
 const activeKb = ref<any | null>(null);
 const activeTab = ref('docs');
-
-// 文档列表
-const loadingDocs = ref(false);
-const docList = ref<any[]>([]);
-const docKeyword = ref('');
-const docStatusFilter = ref('all');
-
-const docColumns = [
-  { title: '文档名称', key: 'fileName', width: 320 },
-  { title: '处理模式', key: 'processMode', width: 120 },
-  { title: '分块统计', key: 'chunks', width: 160 },
-  { title: '状态', key: 'status', width: 130 },
-  { title: '上传时间', key: 'createTime', width: 160 },
-  { title: '操作', key: 'action', width: 170 },
-];
+const replacement = ref<any>(null);
+const audience = computed(() => {
+  const kb = activeKb.value;
+  if (!kb || kb.status !== 'active') return '已归档';
+  if (kb.visibility === 'all_members') return '组织全员可访问';
+  const labels = { admin: '管理员', owner: '所有者', member: '普通成员' };
+  const parts = (kb.roles || []).map((r: keyof typeof labels) => labels[r]);
+  if (!Array.isArray(kb.userIds)) parts.push('个人范围受限');
+  else if (kb.userIds.length) parts.push(`指定 ${kb.userIds.length} 人`);
+  return parts.length ? parts.join('、') : '暂未授权任何成员';
+});
 
 // 新建知识库弹窗
 const createModalOpen = ref(false);
@@ -711,7 +613,6 @@ const uploadForm = reactive<{
   chunkOverlap: 80,
   separator: '',
 });
-let docPollTimer: ReturnType<typeof setInterval> | null = null;
 const previewData = reactive<{ totalChunks: number; previewCount: number; chunks: any[] }>({
   totalChunks: 0,
   previewCount: 0,
@@ -778,7 +679,6 @@ async function initPage() {
 }
 
 async function onOrgChange() {
-  stopDocPolling();
   uploadWizardOpen.value = false;
   uploadForm.files = [];
   uploadForm.file = null;
@@ -786,7 +686,6 @@ async function onOrgChange() {
   activeKb.value = null;
   kbList.value = [];
   providerList.value = [];
-  docList.value = [];
   await Promise.all([loadKbs(), loadOrgMeta()]);
 }
 
@@ -808,8 +707,8 @@ async function loadKbs() {
   loadingKbs.value = true;
   try {
     const res = await openworkAdminApi.listKbs(selectedOrgId.value, {
-      keyword: kbKeyword.value || undefined,
-      visibility: visibilityFilter.value,
+      keyword: activeKb.value ? undefined : kbKeyword.value || undefined,
+      visibility: activeKb.value ? 'all' : visibilityFilter.value,
     });
     if (request === listRequest) kbList.value = res.data || [];
   } catch (e: any) {
@@ -867,17 +766,23 @@ async function handleDeleteKb(kb: any) {
 
 function enterKb(kb: any, tab = 'docs') {
   if (!rights.manage) return;
+  activeDoc.value = null;
+  chunkList.value = [];
+  chunkDrawerOpen.value = false;
+  if (!activeKb.value && (kbKeyword.value || visibilityFilter.value !== 'all')) {
+    kbKeyword.value = '';
+    visibilityFilter.value = 'all';
+    loadKbs();
+  }
   activeKb.value = kb;
   activeTab.value = tab;
-  docList.value = [];
   hitResults.value = [];
+  hitQuery.value = '';
   hitActualMode.value = '';
   syncSettingsForm(kb);
-  if (tab === 'docs') loadDocuments();
 }
 
 function leaveKb() {
-  stopDocPolling();
   activeKb.value = null;
   loadKbs();
 }
@@ -907,8 +812,9 @@ function applySavedKb(kb: any) {
 }
 
 async function refreshActiveKb() {
+  const id = activeKb.value?.id;
   await loadKbs();
-  if (activeKb.value) {
+  if (activeKb.value && id === activeKb.value.id) {
     const latest = kbList.value.find((k) => k.id === activeKb.value.id);
     if (latest) {
       applySavedKb(latest);
@@ -916,59 +822,18 @@ async function refreshActiveKb() {
       activeKb.value = null;
       return;
     }
-    if (activeTab.value === 'docs') await loadDocuments();
-  }
-}
-
-async function loadDocuments(silent = false) {
-  if (!selectedOrgId.value || !activeKb.value) return;
-  const kb = activeKb.value;
-  if (!silent) loadingDocs.value = true;
-  try {
-    const res = await openworkAdminApi.listKbDocuments(selectedOrgId.value, activeKb.value.id, {
-      keyword: docKeyword.value || undefined,
-      status: docStatusFilter.value,
-    });
-    if (activeKb.value !== kb) return;
-    docList.value = res.data || [];
-    syncDocPolling();
-  } catch (e: any) {
-    if (!silent) message.error(e?.message || '加载文档列表失败');
-  } finally {
-    if (!silent && activeKb.value === kb) loadingDocs.value = false;
-  }
-}
-
-function syncDocPolling() {
-  const hasRunning = docList.value.some((d) => ['queued', 'parsing', 'indexing'].includes(d.status));
-  if (hasRunning && !docPollTimer) {
-    docPollTimer = setInterval(() => {
-      if (activeKb.value) {
-        loadDocuments(true);
-      } else {
-        stopDocPolling();
-      }
-    }, 3000);
-  } else if (!hasRunning) {
-    stopDocPolling();
-  }
-}
-
-function stopDocPolling() {
-  if (docPollTimer) {
-    clearInterval(docPollTimer);
-    docPollTimer = null;
   }
 }
 
 // ---------- 单/批量上传与预览 ----------
-function openUploadWizard() {
+function openUploadWizard(previous?: any) {
+  replacement.value = previous ? { ...previous, revision: activeKb.value.revision } : null;
   uploadStep.value = 0;
   uploadForm.file = null;
   uploadForm.files = [];
-  uploadForm.processMode = 'direct';
-  uploadForm.chunkSize = activeKb.value?.chunkSize || 500;
-  uploadForm.chunkOverlap = activeKb.value?.chunkOverlap ?? 80;
+  uploadForm.processMode = previous?.processMode || 'direct';
+  uploadForm.chunkSize = previous?.chunkSize || activeKb.value?.chunkSize || 500;
+  uploadForm.chunkOverlap = previous?.chunkOverlap ?? activeKb.value?.chunkOverlap ?? 80;
   uploadForm.separator = activeKb.value?.chunkSeparator || '';
   uploadErrors.clear();
   previewData.totalChunks = 0;
@@ -991,7 +856,7 @@ function handlePickFile(file: File) {
     message.warning('单次最多批量选择 10 个文件');
     return false;
   }
-  uploadForm.files = [...uploadForm.files, file];
+  uploadForm.files = replacement.value ? [file] : [...uploadForm.files, file];
   uploadForm.file = uploadForm.files[0] || null;
   return false;
 }
@@ -1050,6 +915,10 @@ async function submitUploadDoc() {
       if (!current()) return;
       const fd = new FormData();
       fd.append('file', file);
+      if (replacement.value) {
+        fd.append('replacesDocumentId', replacement.value.id);
+        fd.append('expectedRevision', replacement.value.revision);
+      }
       fd.append('processMode', batch.processMode);
       fd.append('chunkSize', String(batch.chunkSize));
       fd.append('chunkOverlap', String(batch.chunkOverlap));
@@ -1060,7 +929,12 @@ async function submitUploadDoc() {
       } catch (e: any) {
         if (!current()) return;
         failed.push(file);
-        uploadErrors.set(file, e?.msg || e?.message || '提交失败，请检查文件并重试');
+        uploadErrors.set(file, e?.data?.msg || e?.msg || e?.message || '提交失败，请检查文件并重试');
+        if (e?.data?.code === 30901) {
+          uploadWizardOpen.value = false;
+          await refreshActiveKb();
+          return;
+        }
       }
     }
     if (!current()) return;
@@ -1077,16 +951,6 @@ async function submitUploadDoc() {
     if (count) await refreshActiveKb();
   } finally {
     uploadingDoc.value = false;
-  }
-}
-
-async function handleRetryDoc(doc: any) {
-  try {
-    await openworkAdminApi.retryKbDocument(selectedOrgId.value, activeKb.value.id, doc.id);
-    message.success('重试解析完成');
-    await refreshActiveKb();
-  } catch (e: any) {
-    message.error(e?.message || '重试失败');
   }
 }
 
@@ -1109,14 +973,16 @@ async function openChunkDrawer(doc: any) {
 
 async function loadChunks() {
   if (!activeKb.value || !activeDoc.value) return;
+  const target = activeDoc.value;
+  chunkList.value = [];
   loadingChunks.value = true;
   try {
     const res = await openworkAdminApi.listKbChunks(selectedOrgId.value, activeKb.value.id, activeDoc.value.id);
-    chunkList.value = res.data || [];
+    if (activeDoc.value === target) chunkList.value = res.data || [];
   } catch (e: any) {
     message.error(e?.message || '加载分块失败');
   } finally {
-    loadingChunks.value = false;
+    if (activeDoc.value === target) loadingChunks.value = false;
   }
 }
 
@@ -1162,7 +1028,7 @@ async function submitChunkModal() {
       message.success('已补录新分块');
     }
     chunkModalOpen.value = false;
-    await Promise.all([loadChunks(), loadDocuments()]);
+    await Promise.all([loadChunks(), refreshActiveKb()]);
   } catch (e: any) {
     message.error(e?.message || '保存分块失败');
   } finally {
@@ -1174,6 +1040,7 @@ async function toggleChunkEnabled(chunk: any, enabled: boolean) {
   try {
     await openworkAdminApi.updateKbChunk(selectedOrgId.value, activeKb.value.id, chunk.id, { enabled });
     chunk.enabled = enabled;
+    await refreshActiveKb();
   } catch (e: any) {
     message.error(e?.message || '更新分块状态失败');
   }
@@ -1183,7 +1050,7 @@ async function handleDeleteChunk(chunk: any) {
   try {
     await openworkAdminApi.deleteKbChunk(selectedOrgId.value, activeKb.value.id, chunk.id);
     message.success('已删除分块');
-    await Promise.all([loadChunks(), loadDocuments()]);
+    await Promise.all([loadChunks(), refreshActiveKb()]);
   } catch (e: any) {
     message.error(e?.message || '删除分块失败');
   }
@@ -1255,11 +1122,6 @@ function formatBytes(size?: number) {
   return `${(size / 1024 / 1024).toFixed(2)} MB`;
 }
 
-function formatTime(iso?: string) {
-  if (!iso) return '-';
-  return iso.replace('T', ' ').slice(0, 16);
-}
-
 function formatRetrievalMode(mode: string) {
   const map: Record<string, string> = {
     hybrid_rerank: '混合检索 + Rerank 精排',
@@ -1270,25 +1132,23 @@ function formatRetrievalMode(mode: string) {
   return map[mode] || mode;
 }
 
-function formatDocStatus(status?: string) {
-  const map: Record<string, string> = {
-    queued: '排队中',
-    parsing: '解析中',
-    indexing: '入库中',
-    ready: '已就绪',
-    failed: '失败',
-  };
-  return map[status || ''] || status || '-';
-}
-
 onMounted(initPage);
-onBeforeUnmount(stopDocPolling);
 </script>
 
 <style scoped lang="less">
 .kb-page {
   padding: 4px 0 24px;
+  min-width: 0;
   .kb-card.readonly { cursor: default; }
+}
+.upload-target { margin-bottom: 14px; overflow-wrap: anywhere; }
+:deep(.ant-alert-message) { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .kb-page :deep(.ant-tabs-tab + .ant-tabs-tab) { margin-left: 16px; }
+  .kb-page .workspace-head { gap: 8px; }
+  .kb-page .ws-title { font-size: 16px; }
+  .wizard-body .mode-cards { grid-template-columns: 1fr; }
+  .chunk-head, .chunk-head :deep(.ant-space) { flex-wrap: wrap; }
 }
 
 .page-head {
@@ -1517,55 +1377,6 @@ onBeforeUnmount(stopDocPolling);
   margin-top: 2px;
   font-size: 12px;
   color: #6b7280;
-}
-
-.workspace-card {
-  border-radius: 8px;
-}
-
-.toolbar-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.doc-name-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.ext-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 26px;
-  border-radius: 6px;
-  background: rgba(37, 99, 235, 0.08);
-  color: #2563eb;
-  font-size: 11px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.doc-title {
-  font-weight: 500;
-  color: var(--hw-text-primary, #111827);
-}
-
-.doc-sub {
-  font-size: 12px;
-  color: #6b7280;
-}
-
-.err-tip {
-  font-size: 11px;
-  color: #dc2626;
-  margin-top: 2px;
 }
 
 /* 召回测试 */

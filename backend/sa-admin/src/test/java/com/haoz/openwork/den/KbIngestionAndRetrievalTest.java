@@ -96,6 +96,16 @@ class KbIngestionAndRetrievalTest {
                 "question", "发票抬头填错了怎么办？",
                 "content", "联系财务部作废重开，抬头须填公司全称。"), "admin:1");
         assertNotNull(manualQa.get("id"));
+        var original = ingestionService.listDocumentChunks(org.getId(), publicKbId, docId).get(0);
+        long originalId = Long.parseLong(original.get("id").toString());
+        var source = ingestionService.verifiedSource(org.getId(), publicKbId, docId, originalId, doc.get("docNo").toString());
+        assertTrue(source.get("content").toString().contains("600 元"));
+        assertTrue(source.get("locator").toString().contains("段"));
+        assertFalse(source.containsKey("storagePath"));
+        assertThrows(DenApiException.class, () -> ingestionService.verifiedSource(org.getId(), publicKbId,
+                docId, originalId, "过期版本"));
+        assertThrows(DenApiException.class, () -> ingestionService.verifiedSource(org.getId(), publicKbId,
+                docId, Long.parseLong(manualQa.get("id").toString()), doc.get("docNo").toString()));
 
         // 6. 权限预过滤核心验证：普通 member 查「研发总监年薪」必须返回 0 条（严防越权）
         Map<String, Object> memberSecretSearch = retrievalService.searchForMember(

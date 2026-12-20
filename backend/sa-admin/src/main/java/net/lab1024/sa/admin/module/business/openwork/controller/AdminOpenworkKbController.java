@@ -262,6 +262,16 @@ public class AdminOpenworkKbController {
         return ResponseDTO.ok();
     }
 
+    @Operation(summary = "按分块和指定版本核对原件片段")
+    @GetMapping("/{kbId}/documents/{docId}/source")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> source(@PathVariable("orgId") String orgId, @PathVariable("kbId") Long kbId,
+            @PathVariable("docId") Long docId, @RequestParam("chunkId") Long chunkId,
+            @RequestParam("sourceVersion") String version, jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        return ResponseDTO.ok(ingestionService.verifiedSource(orgId, kbId, docId, chunkId, version));
+    }
+
     @Operation(summary = "查看文档分块列表")
     @GetMapping("/{kbId}/documents/{docId}/chunks")
     @SaCheckPermission("openwork:kb:manage")

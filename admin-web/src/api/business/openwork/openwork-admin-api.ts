@@ -144,8 +144,10 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/upload-async`, formData),
   uploadKbDocumentsBatch: (orgId: string, kbId: string, formData: FormData) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/upload-batch`, formData),
-  retryKbDocument: (orgId: string, kbId: string, docId: string) =>
-    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/retry`, {}),
+  retryKbDocument: (orgId: string, kbId: string, docId: string, expectedRevision: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/retry?expectedRevision=${encodeURIComponent(expectedRevision)}`, {}),
+  kbSource: (orgId: string, kbId: string, docId: string, chunkId: string, sourceVersion: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/source`, { chunkId, sourceVersion }),
   deleteKbDocument: (orgId: string, kbId: string, docId: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents/${docId}/delete`, {}),
   listKbChunks: (orgId: string, kbId: string, docId: string) =>

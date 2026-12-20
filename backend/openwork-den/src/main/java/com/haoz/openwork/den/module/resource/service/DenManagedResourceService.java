@@ -123,18 +123,21 @@ public class DenManagedResourceService {
         var member = organizations.requireActiveMembership(organizationId, userId);
         var subject = new MemberDetail(member.getId(), userId, null, null, member.getRole(), member.getStatus(),
                 member.getJoinedAt(), member.getRevokedAt());
-        return snapshots(organizationId, List.of(subject)).get(member.getId());
+        return snapshots(organizationId, List.of(subject)).get(member.getId()).snapshot();
     }
 
+    /** 授权来源供后台解释，和员工可见的清单分离。 */
+    record Inventory(DenResourceSnapshotVO snapshot, List<DenKnowledgeFacade.Grant> grants) {}
+
     /** 一次读取同组织的共同输入，避免后台逐个成员重复查目录与策略。 */
-    Map<String, DenResourceSnapshotVO> snapshots(String org, List<MemberDetail> members) {
+    Map<String, Inventory> snapshots(String org, List<MemberDetail> members) {
         var mode = organizations.managedWork(org);
         var policy = policies.getEffectiveDesktopConfig(org);
         List<DenManagedResourceEntity> legacy = mode == ManagedWork.LEGACY ? listEnabledByOrg(org, null) : List.of();
         var legacyItems = legacy.stream().map(this::metadata).toList();
         Map<String, List<DenKnowledgeFacade.Grant>> catalogs = mode == ManagedWork.KNOWLEDGE
                 ? knowledge.inventory(org, members) : Map.of();
-        Map<String, DenResourceSnapshotVO> result = new LinkedHashMap<>();
+        Map<String, Inventory> result = new LinkedHashMap<>();
         for (var member : members) {
             if (!"active".equals(member.status()) || member.revokedAt() != null) {
                 continue;
@@ -149,9 +152,10 @@ public class DenManagedResourceService {
             String revision = digest(List.of(CONTRACT, org, member.memberId(), member.userId(), member.role(),
                     member.joinedAt().toString(), mode, policy, groups.getLlmProviders(), groups.getMarketplaces(),
                     legacyItems, grants));
-            result.put(member.memberId(), DenResourceSnapshotVO.builder().contract(CONTRACT).revision(revision)
+            var snapshot = DenResourceSnapshotVO.builder().contract(CONTRACT).revision(revision)
                     .organizationId(org).orgMemberId(member.memberId()).teamIds(List.of())
-                    .resources(groups).items(legacyItems).build());
+                    .resources(groups).items(legacyItems).build();
+            result.put(member.memberId(), new Inventory(snapshot, grants));
         }
         return result;
     }

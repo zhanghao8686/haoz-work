@@ -36,6 +36,7 @@ import com.haoz.openwork.den.module.resource.domain.entity.DenManagedResourceEnt
 import com.haoz.openwork.den.module.resource.domain.form.DenUpsertResourceForm;
 import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
 import com.haoz.openwork.den.module.resource.service.DenManagedResourceService;
+import com.haoz.openwork.den.module.resource.service.DenResourceReceiptService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -82,6 +83,7 @@ public class AdminOpenworkDenController {
     private final DenKnowledgeFacade knowledge;
     private final DenDesktopPolicyService desktopPolicyService;
     private final DenManagedResourceService managedResourceService;
+    private final DenResourceReceiptService receipts;
     private final DenAuditLogService auditLogService;
     private final DenMcpConnectionService mcpConnectionService;
     private final DenMcpCredentialService mcpCredentialService;
@@ -111,6 +113,18 @@ public class AdminOpenworkDenController {
             return ResponseDTO.error(UserErrorCode.NO_PERMISSION);
         }
         return ResponseDTO.ok(knowledge.previewAccess(orgId, body));
+    }
+
+    /** 同时要求目录与知识管理权限，成员状态不受页大小影响。 */
+    @Operation(summary = "分页查询知识授权及登录终端应用结果")
+    @GetMapping("/org/{orgId}/resources/effective-access")
+    @SaCheckPermission({"openwork:kb:manage", "openwork:org:query"})
+    public ResponseDTO<DenResourceReceiptService.Access> effectiveAccess(
+            @PathVariable("orgId") String orgId, @RequestParam("kind") String kind, @RequestParam("id") long id,
+            @RequestParam(value = "userId", required = false) String userId,
+            @RequestParam(value = "pageNum", defaultValue = "1") int page,
+            @RequestParam(value = "pageSize", defaultValue = "20") int size) {
+        return ResponseDTO.ok(receipts.effectiveAccess(orgId, kind, id, userId, page, size));
     }
 
     /**

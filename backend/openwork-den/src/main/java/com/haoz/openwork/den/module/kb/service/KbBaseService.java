@@ -477,6 +477,13 @@ public class KbBaseService implements DenKnowledgeFacade {
         return res;
     }
 
+    /** 只返回组织内已存在的库修订。 */
+    @Override
+    public String revision(String organizationId, long kbId) {
+        return requireKbInOrg(organizationId, kbId).getRevision().toString();
+    }
+
+    /** 不暴露其他组织资料的存在性。 */
     public KbBaseEntity requireKbInOrg(String organizationId, Long kbId) {
         KbBaseEntity kb = kbBaseDao.selectById(kbId);
         if (kb == null || Boolean.TRUE.equals(kb.getDeletedFlag()) || !organizationId.equals(kb.getOrganizationId())) {

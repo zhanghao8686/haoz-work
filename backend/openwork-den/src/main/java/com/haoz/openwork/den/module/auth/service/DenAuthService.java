@@ -8,6 +8,7 @@ import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.crypto.TokenHashUtil;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.den.api.DenSessionFacade;
 import com.haoz.openwork.den.config.DenSessionResolver;
 import com.haoz.openwork.den.module.auth.dao.DenClientSessionDao;
 import com.haoz.openwork.den.module.auth.domain.entity.DenClientSessionEntity;
@@ -46,7 +47,7 @@ import java.util.Optional;
  */
 @Service
 @RequiredArgsConstructor
-public class DenAuthService implements DenSessionResolver {
+public class DenAuthService implements DenSessionResolver, DenSessionFacade {
 
     private static final int SESSION_TTL_DAYS = 30;
 
@@ -192,6 +193,14 @@ public class DenAuthService implements DenSessionResolver {
             memberId = membership.getId();
         }
 
+        LocalDateTime now = LocalDateTime.now();
+        if (session.getLastSeenAt().isBefore(now.minusMinutes(1))) {
+            sessionDao.update(null, new LambdaUpdateWrapper<DenClientSessionEntity>()
+                    .eq(DenClientSessionEntity::getId, session.getId())
+                    .isNull(DenClientSessionEntity::getRevokedAt)
+                    .lt(DenClientSessionEntity::getLastSeenAt, now.minusMinutes(1))
+                    .set(DenClientSessionEntity::getLastSeenAt, now));
+        }
         return Optional.of(DenRequestContext.builder()
                 .sessionId(session.getId())
                 .userId(user.getId())
@@ -200,6 +209,33 @@ public class DenAuthService implements DenSessionResolver {
                 .orgMemberId(memberId)
                 .role(role)
                 .build());
+    }
+
+    /** 登录终端与组织切换绑定，不能用另一组织尚未切换的会话代报。 */
+    @Override
+    public void lockSession(DenRequestContext identity) {
+        var session = sessionDao.selectOne(new LambdaQueryWrapper<DenClientSessionEntity>()
+                .select(DenClientSessionEntity::getId)
+                .eq(DenClientSessionEntity::getId, identity.getSessionId())
+                .eq(DenClientSessionEntity::getUserId, identity.getUserId())
+                .eq(DenClientSessionEntity::getOrganizationId, identity.getOrganizationId())
+                .isNull(DenClientSessionEntity::getRevokedAt)
+                .gt(DenClientSessionEntity::getExpiresAt, LocalDateTime.now()).last("FOR UPDATE"));
+        if (session == null) {
+            throw DenApiException.unauthorized("请重新选择组织并登录");
+        }
+    }
+
+    /** 仅查询活跃终端投影，不返回认证数据。 */
+    @Override
+    public List<Login> activeLogins(String organizationId) {
+        return sessionDao.selectList(new LambdaQueryWrapper<DenClientSessionEntity>()
+                        .select(DenClientSessionEntity::getId, DenClientSessionEntity::getUserId, DenClientSessionEntity::getLastSeenAt)
+                        .eq(DenClientSessionEntity::getOrganizationId, organizationId)
+                        .isNull(DenClientSessionEntity::getRevokedAt).gt(DenClientSessionEntity::getExpiresAt, LocalDateTime.now())
+                        .orderByAsc(DenClientSessionEntity::getId))
+                .stream().map(s -> new Login(s.getId(), s.getUserId(),
+                        s.getLastSeenAt().atZone(java.time.ZoneId.systemDefault()).toInstant())).toList();
     }
 
     /**

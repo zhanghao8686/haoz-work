@@ -14,6 +14,8 @@ import com.haoz.openwork.den.module.resource.domain.vo.DenMcpTokenVO;
 import com.haoz.openwork.den.module.resource.domain.vo.DenPromptsVO;
 import com.haoz.openwork.den.module.resource.domain.vo.DenResourceSnapshotVO;
 import com.haoz.openwork.den.module.resource.service.DenManagedResourceService;
+import com.haoz.openwork.den.module.resource.service.DenResourceReceiptService;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,8 +38,17 @@ import java.util.Map;
 public class DenManagedResourceController {
 
     private final DenManagedResourceService resourceService;
+    private final DenResourceReceiptService receipts;
     private final McpJwtService mcpJwtService;
     private final DenOrganizationFacade organizations;
+
+    /** 登录终端应用完整快照后确认。 */
+    @Operation(summary = "确认当前登录终端应用资源清单的结果")
+    @PostMapping("/v1/resources/ack")
+    public Map<String, String> acknowledge(@RequestHeader(value = "X-Work-Contract", required = false) String contract,
+                                           @RequestBody Map<String, Object> body) {
+        return receipts.acknowledge(DenRequestContextHolder.require(), contract, body);
+    }
 
     /**
      * 拉取当前组织启用中的受管资源快照（对齐 MIT 客户端 /v1/resources 契约）。

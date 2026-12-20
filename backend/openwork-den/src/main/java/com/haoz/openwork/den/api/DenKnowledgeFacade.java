@@ -18,4 +18,7 @@ public interface DenKnowledgeFacade {
 
     /** 授权来源仅用于服务端核验和摘要，不直接序列化给员工。 */
     record Grant(String id, String name, String revision, List<String> sources) {}
+
+    /** 核对组织和知识库归属后读取应分发的版本，归档时仍能核对撤权。 */
+    String revision(String organizationId, long kbId);
 }

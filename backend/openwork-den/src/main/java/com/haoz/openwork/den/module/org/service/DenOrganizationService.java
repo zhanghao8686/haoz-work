@@ -43,6 +43,7 @@ public class DenOrganizationService implements DenOrganizationFacade {
     private static final int DEFAULT_INVITE_EXPIRE_DAYS = 7;
 
     private final DenOrganizationDao organizationDao;
+    private final org.mybatis.spring.SqlSessionTemplate sqlSession;
     private final DenUserDao userDao;
     private final DenOrganizationMemberDao memberDao;
     private final DenOrganizationInviteDao inviteDao;
@@ -52,6 +53,7 @@ public class DenOrganizationService implements DenOrganizationFacade {
     /** 绑定组织被删除或暂停后不再允许管理访问。 */
     @Override
     public boolean isActiveOrganization(String organizationId) {
+        sqlSession.clearCache();
         var org = organizationDao.selectById(organizationId);
         return org != null && "active".equals(org.getStatus());
     }
@@ -59,6 +61,7 @@ public class DenOrganizationService implements DenOrganizationFacade {
     /** 只接受 JSON 布尔值 true，缺组织、停用和异常配置都不得放行。 */
     @Override
     public ManagedWork managedWork(String organizationId) {
+        sqlSession.clearCache();
         if (StringUtils.isBlank(organizationId)) {
             return ManagedWork.DISABLED;
         }
@@ -262,9 +265,16 @@ public class DenOrganizationService implements DenOrganizationFacade {
 
     @Override
     public DenOrganizationMemberEntity requireActiveMembership(String organizationId, String userId) {
+        // 重新判权不复用事务内上一次加载的成员或账号状态。
+        sqlSession.clearCache();
+        if (StringUtils.isBlank(organizationId) || StringUtils.isBlank(userId)) {
+            throw DenApiException.forbidden("当前用户无权访问该组织");
+        }
         requireActiveOrganization(organizationId);
         DenOrganizationMemberEntity member = findMember(organizationId, userId);
-        if (member == null || !"active".equals(member.getStatus())) {
+        DenUserEntity user = userDao.selectById(userId);
+        if (member == null || !"active".equals(member.getStatus()) || member.getRevokedAt() != null
+                || !VALID_ROLES.contains(member.getRole()) || user == null || !"active".equals(user.getStatus())) {
             throw DenApiException.forbidden("当前用户无权访问该组织");
         }
         return member;
@@ -350,7 +360,8 @@ public class DenOrganizationService implements DenOrganizationFacade {
                     u != null ? u.getEmail() : "",
                     u != null ? u.getDisplayName() : "",
                     m.getRole(),
-                    m.getStatus(),
+                    u == null || !"active".equals(u.getStatus()) ? "disabled"
+                            : m.getRevokedAt() != null ? "revoked" : m.getStatus(),
                     m.getJoinedAt(),
                     m.getRevokedAt()
             );

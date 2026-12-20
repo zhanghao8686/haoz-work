@@ -367,7 +367,7 @@ public class KbIngestionService {
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> retryDocument(String organizationId, Long kbId, Long docId, String actorId, String actorName) {
         KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
-        KbDocumentEntity doc = requireDocInKb(kbId, docId);
+        KbDocumentEntity doc = requireDocInKb(organizationId, kbId, docId);
         byte[] bytes = readStoredFile(doc.getStoragePath());
         chunkDao.delete(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getDocumentId, docId));
         doc.setStatus("parsing");
@@ -388,7 +388,7 @@ public class KbIngestionService {
     @Transactional(rollbackFor = Exception.class)
     public void deleteDocument(String organizationId, Long kbId, Long docId, String actorId, String actorName) {
         KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
-        KbDocumentEntity doc = requireDocInKb(kbId, docId);
+        KbDocumentEntity doc = requireDocInKb(organizationId, kbId, docId);
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
                 .eq(KbDocumentEntity::getId, docId)
@@ -408,6 +408,7 @@ public class KbIngestionService {
     public List<Map<String, Object>> listDocuments(String organizationId, Long kbId, String keyword, String status) {
         kbBaseService.requireKbInOrg(organizationId, kbId);
         LambdaQueryWrapper<KbDocumentEntity> wrapper = new LambdaQueryWrapper<KbDocumentEntity>()
+                .eq(KbDocumentEntity::getOrganizationId, organizationId)
                 .eq(KbDocumentEntity::getKbId, kbId)
                 .apply("deleted_flag = FALSE")
                 .orderByDesc(KbDocumentEntity::getCreateTime);
@@ -430,8 +431,10 @@ public class KbIngestionService {
      */
     public List<Map<String, Object>> listDocumentChunks(String organizationId, Long kbId, Long docId) {
         kbBaseService.requireKbInOrg(organizationId, kbId);
-        requireDocInKb(kbId, docId);
+        requireDocInKb(organizationId, kbId, docId);
         List<KbChunkEntity> chunks = chunkDao.selectList(new LambdaQueryWrapper<KbChunkEntity>()
+                .eq(KbChunkEntity::getOrganizationId, organizationId)
+                .eq(KbChunkEntity::getKbId, kbId)
                 .eq(KbChunkEntity::getDocumentId, docId)
                 .orderByAsc(KbChunkEntity::getChunkIndex)
                 .orderByAsc(KbChunkEntity::getId));
@@ -445,7 +448,7 @@ public class KbIngestionService {
     public Map<String, Object> addManualChunk(
             String organizationId, Long kbId, Long docId, Map<String, Object> body, String actorId) {
         KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
-        KbDocumentEntity doc = requireDocInKb(kbId, docId);
+        KbDocumentEntity doc = requireDocInKb(organizationId, kbId, docId);
 
         String chunkType = "qa".equalsIgnoreCase(asString(body.get("chunkType"))) ? "qa" : "text";
         String question = trimToNull(asString(body.get("question")));
@@ -495,7 +498,7 @@ public class KbIngestionService {
             String organizationId, Long kbId, Long chunkId, Map<String, Object> body, String actorId) {
         KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
         KbChunkEntity chunk = chunkDao.selectById(chunkId);
-        if (chunk == null || !kbId.equals(chunk.getKbId())) {
+        if (chunk == null || !kbId.equals(chunk.getKbId()) || !organizationId.equals(chunk.getOrganizationId())) {
             throw DenApiException.notFound("分块不存在");
         }
         boolean textChanged = false;
@@ -540,7 +543,7 @@ public class KbIngestionService {
     public void deleteChunk(String organizationId, Long kbId, Long chunkId) {
         kbBaseService.requireKbInOrg(organizationId, kbId);
         KbChunkEntity chunk = chunkDao.selectById(chunkId);
-        if (chunk == null || !kbId.equals(chunk.getKbId())) {
+        if (chunk == null || !kbId.equals(chunk.getKbId()) || !organizationId.equals(chunk.getOrganizationId())) {
             return;
         }
         Long docId = chunk.getDocumentId();
@@ -786,9 +789,11 @@ public class KbIngestionService {
         }
     }
 
-    private KbDocumentEntity requireDocInKb(Long kbId, Long docId) {
+    /** 核验文档和库的双重归属，拒绝历史脏数据。 */
+    private KbDocumentEntity requireDocInKb(String organizationId, Long kbId, Long docId) {
         KbDocumentEntity doc = documentDao.selectById(docId);
-        if (doc == null || Boolean.TRUE.equals(doc.getDeletedFlag()) || !kbId.equals(doc.getKbId())) {
+        if (doc == null || Boolean.TRUE.equals(doc.getDeletedFlag()) || !kbId.equals(doc.getKbId())
+                || !organizationId.equals(doc.getOrganizationId())) {
             throw DenApiException.notFound("文档不存在");
         }
         return doc;

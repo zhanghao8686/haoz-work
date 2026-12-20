@@ -9,8 +9,6 @@ import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
-import com.haoz.openwork.den.module.org.dao.DenOrganizationMemberDao;
-import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationMemberEntity;
 import com.haoz.openwork.den.module.resource.dao.DenManagedResourceDao;
 import com.haoz.openwork.den.module.resource.domain.entity.DenManagedResourceEntity;
 import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
@@ -41,7 +39,6 @@ public class DenManagedResourceService {
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final DenManagedResourceDao resourceDao;
-    private final DenOrganizationMemberDao memberDao;
     private final AesGcmCryptoService cryptoService;
     private final DenAuditLogService auditLogService;
     private final ObjectMapper objectMapper;
@@ -113,11 +110,7 @@ public class DenManagedResourceService {
      * 按 MIT 客户端 normalizeDenResourceSnapshot 契约组装组织受管资源快照。
      */
     public DenResourceSnapshotVO getResourceSnapshot(String organizationId, String userId) {
-        DenOrganizationMemberEntity member = memberDao.selectOne(
-                new LambdaQueryWrapper<DenOrganizationMemberEntity>()
-                        .eq(DenOrganizationMemberEntity::getOrganizationId, organizationId)
-                        .eq(DenOrganizationMemberEntity::getUserId, userId));
-        String orgMemberId = member != null ? member.getId() : userId;
+        String orgMemberId = organizations.requireActiveMembership(organizationId, userId).getId();
 
         List<DenManagedResourceEntity> enabledList = organizations.managedWork(organizationId) == ManagedWork.LEGACY
                 ? listEnabledByOrg(organizationId, null) : List.of();

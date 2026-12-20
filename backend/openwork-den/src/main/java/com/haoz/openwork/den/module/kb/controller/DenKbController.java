@@ -69,7 +69,7 @@ public class DenKbController {
         List<Long> allowed = kbBaseService.resolveAuthorizedKbIds(
                 ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), List.of(kbId), false);
         if (!allowed.contains(kbId)) {
-            throw DenApiException.forbidden("您没有权限访问该知识库");
+            throw DenApiException.notFound("知识库不存在或无权访问");
         }
         List<Map<String, Object>> docs = kbIngestionService.listDocuments(
                 ctx.getOrganizationId(), kbId, null, "ready");
@@ -85,7 +85,7 @@ public class DenKbController {
         Map<String, Object> safeBody = body != null ? body : Map.of();
         String query = safeBody.get("query") == null ? "" : String.valueOf(safeBody.get("query")).trim();
         int topK = safeBody.get("topK") instanceof Number n ? n.intValue() : 5;
-        List<Long> kbIds = parseLongList(safeBody.get("kbIds"));
+        List<Long> kbIds = safeBody.containsKey("kbIds") ? parseLongList(safeBody.get("kbIds")) : null;
         return kbRetrievalService.searchForMember(
                 ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), query, kbIds, topK, false);
     }
@@ -99,7 +99,7 @@ public class DenKbController {
         Map<String, Object> safeBody = body != null ? body : Map.of();
         String question = safeBody.get("question") == null ? "" : String.valueOf(safeBody.get("question")).trim();
         int topK = safeBody.get("topK") instanceof Number n ? n.intValue() : 5;
-        List<Long> kbIds = parseLongList(safeBody.get("kbIds"));
+        List<Long> kbIds = safeBody.containsKey("kbIds") ? parseLongList(safeBody.get("kbIds")) : null;
         String modelAlias = safeBody.get("modelAlias") == null ? null : String.valueOf(safeBody.get("modelAlias")).trim();
 
         SseEmitter emitter = new SseEmitter(60_000L);
@@ -218,7 +218,7 @@ public class DenKbController {
             if ("kb_search".equals(toolName)) {
                 String query = arguments.get("query") == null ? "" : String.valueOf(arguments.get("query")).trim();
                 int topK = arguments.get("topK") instanceof Number n ? n.intValue() : 5;
-                List<Long> kbIds = parseLongList(arguments.get("kbIds"));
+                List<Long> kbIds = arguments.containsKey("kbIds") ? parseLongList(arguments.get("kbIds")) : null;
                 Map<String, Object> res = kbRetrievalService.searchForMember(
                         ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), query, kbIds, topK, true);
                 return mcpTextResult(id, res);
@@ -231,10 +231,10 @@ public class DenKbController {
             }
             return jsonRpcError(id, -32601, "Unknown tool: " + toolName);
         } catch (Exception ex) {
-            log.warn("MCP tool call failed for tool={}: {}", toolName, ex.getMessage());
+            log.warn("内置知识工具调用失败，异常类型：{}", ex.getClass().getSimpleName());
             return jsonRpcResult(id, Map.of(
                     "isError", true,
-                    "content", List.of(Map.of("type", "text", "text", "调用失败：" + ex.getMessage()))));
+                    "content", List.of(Map.of("type", "text", "text", "调用失败，请核对资料范围和当前权限"))));
         }
     }
 
@@ -298,21 +298,23 @@ public class DenKbController {
         return sb.toString();
     }
 
+    /** 只有省略字段才使用旧端的默认范围，错误或空列表不能回退到所有库。 */
     private List<Long> parseLongList(Object raw) {
-        if (!(raw instanceof List<?> list)) {
-            return null;
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw DenApiException.badRequest("invalid_scope", "请选择有效的知识库");
         }
         List<Long> ids = new ArrayList<>();
         for (Object item : list) {
-            if (item == null) {
-                continue;
-            }
             try {
-                ids.add(Long.parseLong(String.valueOf(item).trim()));
-            } catch (NumberFormatException ignored) {
-                // ignore invalid id
+                long id = Long.parseLong(String.valueOf(item).trim());
+                if (id < 1) {
+                    throw DenApiException.badRequest("invalid_scope", "知识库编号无效");
+                }
+                ids.add(id);
+            } catch (NumberFormatException ex) {
+                throw DenApiException.badRequest("invalid_scope", "知识库编号无效");
             }
         }
-        return ids.isEmpty() ? null : ids;
+        return ids;
     }
 }

@@ -102,7 +102,7 @@ public class AdminOpenworkKbController {
 
     @Operation(summary = "查询知识库文档列表")
     @GetMapping("/{kbId}/documents")
-    @SaCheckPermission("openwork:kb:query")
+    @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<List<Map<String, Object>>> listDocuments(
             @PathVariable("orgId") String orgId,
             @PathVariable("kbId") Long kbId,
@@ -222,7 +222,7 @@ public class AdminOpenworkKbController {
 
     @Operation(summary = "查看文档分块列表")
     @GetMapping("/{kbId}/documents/{docId}/chunks")
-    @SaCheckPermission("openwork:kb:query")
+    @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<List<Map<String, Object>>> listChunks(
             @PathVariable("orgId") String orgId,
             @PathVariable("kbId") Long kbId,
@@ -274,7 +274,7 @@ public class AdminOpenworkKbController {
 
     @Operation(summary = "后台召回命中测试")
     @PostMapping("/hit-test")
-    @SaCheckPermission("openwork:kb:query")
+    @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<Map<String, Object>> hitTest(
             @PathVariable("orgId") String orgId,
             @RequestBody Map<String, Object> body) {

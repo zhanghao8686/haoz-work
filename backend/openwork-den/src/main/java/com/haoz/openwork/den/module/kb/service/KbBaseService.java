@@ -3,6 +3,7 @@ package com.haoz.openwork.den.module.kb.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.kb.dao.KbAccessDao;
 import com.haoz.openwork.den.module.kb.dao.KbBaseDao;
@@ -56,6 +57,7 @@ public class KbBaseService {
     private final KbChunkDao kbChunkDao;
     private final KbDocumentParser documentParser;
     private final DenAuditLogService auditLogService;
+    private final DenOrganizationFacade organizations;
     private final ObjectProvider<SerialNumberService> serialNumberServiceProvider;
 
     /**
@@ -98,11 +100,13 @@ public class KbBaseService {
 
         if (!kbIds.isEmpty()) {
             for (KbAccessEntity acc : kbAccessDao.selectList(
-                    new LambdaQueryWrapper<KbAccessEntity>().in(KbAccessEntity::getKbId, kbIds))) {
+                    new LambdaQueryWrapper<KbAccessEntity>().eq(KbAccessEntity::getOrganizationId, organizationId)
+                            .in(KbAccessEntity::getKbId, kbIds))) {
                 accessMap.computeIfAbsent(acc.getKbId(), k -> new ArrayList<>()).add(acc);
             }
             for (KbDocumentEntity doc : kbDocumentDao.selectList(
                     new LambdaQueryWrapper<KbDocumentEntity>()
+                            .eq(KbDocumentEntity::getOrganizationId, organizationId)
                             .in(KbDocumentEntity::getKbId, kbIds)
                             .apply("deleted_flag = FALSE"))) {
                 docCountMap.merge(doc.getKbId(), 1, Integer::sum);
@@ -298,14 +302,20 @@ public class KbBaseService {
 
     /**
      * 权限预过滤（Pre-filtering）：计算当前成员在指定组织内有权限访问的活跃知识库 ID 列表。
-     * 若传入 requestedKbIds，则仅返回交集（严禁越权）。
+     * 显式范围须全部有权，角色以当前成员记录为准，不使用旧请求中缓存的角色。
      */
     public List<Long> resolveAuthorizedKbIds(
             String organizationId, String userId, String memberRole, List<Long> requestedKbIds, boolean mcpOnly) {
+        var member = organizations.requireActiveMembership(organizationId, userId);
+        if ((requestedKbIds != null && requestedKbIds.isEmpty())
+                || organizations.managedWork(organizationId) == DenOrganizationFacade.ManagedWork.DISABLED) {
+            return List.of();
+        }
         LambdaQueryWrapper<KbBaseEntity> kbQuery = new LambdaQueryWrapper<KbBaseEntity>()
                 .eq(KbBaseEntity::getOrganizationId, organizationId)
                 .apply("deleted_flag = FALSE")
-                .eq(KbBaseEntity::getStatus, "active");
+                .eq(KbBaseEntity::getStatus, "active")
+                .in(requestedKbIds != null, KbBaseEntity::getId, requestedKbIds);
         if (mcpOnly) {
             kbQuery.apply("mcp_enabled = TRUE");
         }
@@ -314,40 +324,15 @@ public class KbBaseService {
             return List.of();
         }
 
-        // owner / admin 默认可查看组织全部知识库，普通 member 严格按 visibility 与 kb_access 过滤
-        boolean isOrgAdmin = "owner".equalsIgnoreCase(memberRole) || "admin".equalsIgnoreCase(memberRole);
-        Set<Long> restrictedGranted = new LinkedHashSet<>();
-        if (!isOrgAdmin) {
-            List<KbAccessEntity> rules = kbAccessDao.selectList(
-                    new LambdaQueryWrapper<KbAccessEntity>()
-                            .eq(KbAccessEntity::getOrganizationId, organizationId));
-            for (KbAccessEntity r : rules) {
-                if ("member".equals(r.getSubjectType()) && userId != null && userId.equals(r.getSubjectId())) {
-                    restrictedGranted.add(r.getKbId());
-                } else if ("role".equals(r.getSubjectType()) && memberRole != null && memberRole.equalsIgnoreCase(r.getSubjectId())) {
-                    restrictedGranted.add(r.getKbId());
-                }
-            }
-        }
-
-        Set<Long> filterSet = (requestedKbIds != null && !requestedKbIds.isEmpty())
-                ? new LinkedHashSet<>(requestedKbIds)
-                : null;
-
-        List<Long> allowed = new ArrayList<>();
-        for (KbBaseEntity kb : activeKbs) {
-            boolean canAccess = isOrgAdmin
-                    || "all_members".equals(kb.getVisibility())
-                    || restrictedGranted.contains(kb.getId());
-            if (!canAccess) {
-                continue;
-            }
-            if (filterSet != null && !filterSet.contains(kb.getId())) {
-                continue;
-            }
-            allowed.add(kb.getId());
-        }
-        return allowed;
+        var grants = kbAccessDao.selectList(new LambdaQueryWrapper<KbAccessEntity>()
+                        .eq(KbAccessEntity::getOrganizationId, organizationId)
+                        .in(KbAccessEntity::getSubjectId, userId, member.getRole()))
+                .stream().collect(java.util.stream.Collectors.groupingBy(KbAccessEntity::getKbId));
+        var allowed = activeKbs.stream()
+                .filter(kb -> !KbAudience.from(kb.getVisibility(), grants.getOrDefault(kb.getId(), List.of()))
+                        .sources(kb.getStatus(), userId, member.getRole()).isEmpty())
+                .map(KbBaseEntity::getId).toList();
+        return requestedKbIds == null || allowed.containsAll(requestedKbIds) ? allowed : List.of();
     }
 
     /**
@@ -359,10 +344,13 @@ public class KbBaseService {
             return List.of();
         }
         List<KbBaseEntity> kbs = kbBaseDao.selectList(new LambdaQueryWrapper<KbBaseEntity>()
+                .eq(KbBaseEntity::getOrganizationId, organizationId)
+                .eq(KbBaseEntity::getStatus, "active").apply("deleted_flag = FALSE")
                 .in(KbBaseEntity::getId, allowedIds)
                 .orderByDesc(KbBaseEntity::getUpdateTime));
         Map<Long, Integer> docCounts = new HashMap<>();
         for (KbDocumentEntity doc : kbDocumentDao.selectList(new LambdaQueryWrapper<KbDocumentEntity>()
+                .eq(KbDocumentEntity::getOrganizationId, organizationId)
                 .in(KbDocumentEntity::getKbId, allowedIds)
                 .apply("deleted_flag = FALSE")
                 .eq(KbDocumentEntity::getStatus, "ready"))) {
@@ -464,6 +452,9 @@ public class KbBaseService {
     }
 
     private String normalizeVisibility(String vis) {
+        if (vis != null && !"restricted".equals(vis) && !"all_members".equals(vis)) {
+            throw DenApiException.badRequest("invalid_visibility", "不支持的知识库访问范围");
+        }
         return "restricted".equalsIgnoreCase(vis) ? "restricted" : "all_members";
     }
 

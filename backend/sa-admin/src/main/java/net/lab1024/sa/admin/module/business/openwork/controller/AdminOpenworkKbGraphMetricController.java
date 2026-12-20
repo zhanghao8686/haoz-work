@@ -34,7 +34,7 @@ public class AdminOpenworkKbGraphMetricController {
 
     @Operation(summary = "查询知识库 4 层语义图谱（支持按关键词 3~4 跳递归子图检索）")
     @GetMapping("/kb-graph/{kbId}")
-    @SaCheckPermission("openwork:kb:query")
+    @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<Map<String, Object>> getGraph(
             @PathVariable("orgId") String orgId,
             @PathVariable("kbId") Long kbId,
@@ -96,7 +96,7 @@ public class AdminOpenworkKbGraphMetricController {
 
     @Operation(summary = "查询企业指标列表")
     @GetMapping("/kb-metrics")
-    @SaCheckPermission("openwork:kb:query")
+    @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<List<Map<String, Object>>> listMetrics(
             @PathVariable("orgId") String orgId,
             @RequestParam(value = "kbId", required = false) Long kbId,

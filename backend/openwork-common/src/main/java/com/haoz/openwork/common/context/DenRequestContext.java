@@ -33,6 +33,9 @@ public class DenRequestContext {
      */
     private final String organizationId;
 
+    /** 当前组织的成员记录 ID，未选择组织时为空。 */
+    private final String orgMemberId;
+
     /**
      * 用户在当前组织内的角色（owner/admin/member）
      */

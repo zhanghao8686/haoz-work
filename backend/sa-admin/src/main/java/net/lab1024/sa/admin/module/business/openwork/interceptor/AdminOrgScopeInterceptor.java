@@ -1,26 +1,33 @@
 package net.lab1024.sa.admin.module.business.openwork.interceptor;
 
+import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import net.lab1024.sa.admin.module.system.login.domain.RequestEmployee;
+import net.lab1024.sa.admin.module.system.role.domain.vo.RoleVO;
+import net.lab1024.sa.admin.module.system.role.service.RoleEmployeeService;
+import net.lab1024.sa.admin.module.system.role.service.RoleMenuService;
 import net.lab1024.sa.base.common.domain.RequestUser;
 import net.lab1024.sa.base.common.domain.ResponseDTO;
 import net.lab1024.sa.base.common.util.SmartRequestUtil;
 import net.lab1024.sa.base.common.util.SmartResponseUtil;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 
+import java.util.Arrays;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 企业运营后台多租户组织范围隔离拦截器（方案 B：1 字段 + 1 拦截器）。
  * <p>
- * 当后台管理员账号的 {@code bound_org_id} 为空时视为平台超管全放行；
+ * 未绑定组织的账号必须具备平台角色，知识内容操作还要验证实际角色授权；
  * 当 {@code bound_org_id} 非空时视为企业租户管理员：
  * 1. 强制校验所绑定的组织仍处于 active 状态；
  * 2. 禁止调用平台级操作（如创建新组织、轮换全库主密钥）；
@@ -34,7 +41,10 @@ import java.util.Map;
 public class AdminOrgScopeInterceptor implements HandlerInterceptor {
 
     private final DenOrganizationFacade organizations;
+    private final RoleEmployeeService roleEmployees;
+    private final RoleMenuService roleMenus;
 
+    /** 校验租户边界和目标操作权限，不能使用管理员标记绕过企业内容授权。 */
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
@@ -52,7 +62,26 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
             SmartResponseUtil.write(response, ResponseDTO.userErrorParam("当前组织未开放此功能"));
             return false;
         }
-        if (!StringUtils.hasText(boundOrgId)) {
+        boolean bound = StringUtils.hasText(boundOrgId);
+        if (!(SmartRequestUtil.getRequestUser() instanceof RequestEmployee employee)
+                || employee.getEmployeeId() == null || (bound && !boundOrgId.equals(orgId))) {
+            SmartResponseUtil.write(response, ResponseDTO.userErrorParam("无权跨组织访问其他企业的数据"));
+            return false;
+        }
+        boolean knowledge = route.matches("/admin/openwork/den/org/\\{orgId}/(kbs|kb-graph|kb-metrics)(/.*)?");
+        if (!bound || knowledge) {
+            var roles = roleEmployees.getRoleIdList(employee.getEmployeeId());
+            if (!bound && roles.stream().noneMatch(role -> "super_admin".equals(role.getRoleCode()))) {
+                SmartResponseUtil.write(response, ResponseDTO.userErrorParam("此操作需要平台角色"));
+                return false;
+            }
+            if (knowledge && (!organizations.isActiveOrganization(orgId)
+                    || !hasExplicitPermission(handler, roles.stream().map(RoleVO::getRoleId).toList()))) {
+                SmartResponseUtil.write(response, ResponseDTO.userErrorParam("无权访问该组织的知识资料"));
+                return false;
+            }
+        }
+        if (!bound) {
             return true;
         }
 
@@ -63,19 +92,31 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
         }
 
         // 2. 拦截仅限平台超管操作的路径
-        String uri = request.getRequestURI();
+        String uri = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) == null
+                ? request.getRequestURI() : route;
         if (uri != null && (uri.startsWith("/admin/openwork/den/org/create")
                 || uri.startsWith("/admin/openwork/gateway/ops/"))) {
             SmartResponseUtil.write(response, ResponseDTO.userErrorParam("企业租户管理员无权执行平台级运维操作"));
             return false;
         }
 
-        // 3. 强制校验路径变量 {orgId} 必须等于 boundOrgId
-        if (!boundOrgId.equals(orgId)) {
-            SmartResponseUtil.write(response, ResponseDTO.userErrorParam("无权跨组织访问其他企业的数据"));
+        return true;
+    }
+
+    /** 始终按实际角色查菜单，避免 SmartAdmin 的超级管理员全菜单投影被当作内容授权。 */
+    private boolean hasExplicitPermission(Object handler, java.util.List<Long> roleIds) {
+        if (!(handler instanceof HandlerMethod method)) {
             return false;
         }
-        return true;
+        var required = method.getMethodAnnotation(SaCheckPermission.class);
+        if (required == null || required.value().length == 0) {
+            return false;
+        }
+        var permissions = roleMenus.getMenuList(roleIds, false).stream()
+                .filter(menu -> !Boolean.TRUE.equals(menu.getDisabledFlag()) && StringUtils.hasText(menu.getApiPerms()))
+                .flatMap(menu -> Arrays.stream(menu.getApiPerms().split(",")))
+                .map(String::trim).collect(Collectors.toSet());
+        return permissions.containsAll(Arrays.asList(required.value()));
     }
 
     /**

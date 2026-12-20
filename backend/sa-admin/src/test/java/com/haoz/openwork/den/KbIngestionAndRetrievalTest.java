@@ -49,6 +49,8 @@ class KbIngestionAndRetrievalTest {
         DenOrganizationEntity org = orgService.createOrganization(
                 "kb-org-" + suffix, "KB Org " + suffix, 10, "kb-" + suffix + "@haoz.test", "KB Owner", "Pass123456!", 1L);
 
+        String member = orgService.acceptInvite(orgService.inviteMember(org.getId(),
+                "normal-" + suffix + "@example.test", "member", "test"), "员工", UUID.randomUUID().toString()).getUserId();
         // 1. 创建 1 个全员公开库 + 1 个仅管理员机密库
         Map<String, Object> publicKb = kbBaseService.createKb(org.getId(), Map.of(
                 "name", "财务与报销制度库",
@@ -97,14 +99,14 @@ class KbIngestionAndRetrievalTest {
 
         // 6. 权限预过滤核心验证：普通 member 查「研发总监年薪」必须返回 0 条（严防越权）
         Map<String, Object> memberSecretSearch = retrievalService.searchForMember(
-                org.getId(), "usr_normal_1", "member", "研发总监年薪带宽", List.of(secretKbId), 5, false);
+                org.getId(), member, "member", "研发总监年薪带宽", List.of(secretKbId), 5, false);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> secretHits = (List<Map<String, Object>>) memberSecretSearch.get("hits");
         assertTrue(secretHits.isEmpty(), "普通成员绝对不能检索到无权访问的机密知识库");
 
         // 7. 普通 member 查「一线城市住宿报销」必须命中公开库，且走 keyword_only 优雅降级
         Map<String, Object> memberPublicSearch = retrievalService.searchForMember(
-                org.getId(), "usr_normal_1", "member", "一线城市住宿报销", null, 5, false);
+                org.getId(), member, "member", "一线城市住宿报销", null, 5, false);
         assertEquals("keyword_only", memberPublicSearch.get("retrievalMode"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> publicHits = (List<Map<String, Object>>) memberPublicSearch.get("hits");

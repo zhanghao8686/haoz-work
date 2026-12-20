@@ -54,6 +54,7 @@ public class DenAuthService implements DenSessionResolver {
     private final DenOrganizationDao organizationDao;
     private final DenOrganizationMemberDao memberDao;
     private final DenClientSessionDao sessionDao;
+    private final org.mybatis.spring.SqlSessionTemplate sqlSession;
     private final DenOrganizationService organizationService;
     private final ObjectMapper objectMapper;
 
@@ -168,10 +169,13 @@ public class DenAuthService implements DenSessionResolver {
      */
     @Override
     public Optional<DenRequestContext> resolve(String rawToken, String headerOrgId) {
+        // 同一事务再次鉴权时，也必须看到数据库已提交的吊销状态。
+        sqlSession.clearCache();
         String hash = TokenHashUtil.sha256Hex(rawToken);
         DenClientSessionEntity session = sessionDao.selectOne(new LambdaQueryWrapper<DenClientSessionEntity>()
                 .eq(DenClientSessionEntity::getTokenHash, hash));
-        if (session == null || session.getRevokedAt() != null || session.getExpiresAt().isBefore(LocalDateTime.now())) {
+        if (session == null || session.getRevokedAt() != null || session.getExpiresAt() == null
+                || !session.getExpiresAt().isAfter(LocalDateTime.now())) {
             return Optional.empty();
         }
         DenUserEntity user = userDao.selectById(session.getUserId());
@@ -181,9 +185,11 @@ public class DenAuthService implements DenSessionResolver {
 
         String targetOrgId = StringUtils.isNotBlank(headerOrgId) ? headerOrgId.trim() : session.getOrganizationId();
         String role = null;
+        String memberId = null;
         if (StringUtils.isNotBlank(targetOrgId)) {
             DenOrganizationMemberEntity membership = organizationService.requireActiveMembership(targetOrgId, user.getId());
             role = membership.getRole();
+            memberId = membership.getId();
         }
 
         return Optional.of(DenRequestContext.builder()
@@ -191,6 +197,7 @@ public class DenAuthService implements DenSessionResolver {
                 .userId(user.getId())
                 .email(user.getEmail())
                 .organizationId(targetOrgId)
+                .orgMemberId(memberId)
                 .role(role)
                 .build());
     }

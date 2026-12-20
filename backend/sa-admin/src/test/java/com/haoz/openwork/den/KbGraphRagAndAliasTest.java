@@ -8,6 +8,7 @@ import com.haoz.openwork.den.module.kb.service.KbGraphMetricService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
 import com.haoz.openwork.den.module.kb.store.KbGraphStore;
+import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import net.lab1024.sa.admin.AdminApplication;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(classes = AdminApplication.class)
 @Transactional
 class KbGraphRagAndAliasTest {
+
+    @Autowired private DenOrganizationService orgs;
 
     @Autowired
     private KbBaseService kbBaseService;
@@ -65,11 +68,18 @@ class KbGraphRagAndAliasTest {
     @Test
     @SuppressWarnings("unchecked")
     void graphRag_threeWayFusionRecallsLinkedDoc_andEnforcesPermission() {
-        String orgId = "org_v22_graph_" + System.currentTimeMillis();
+        String suffix = java.util.UUID.randomUUID().toString().substring(0, 10);
+        String password = java.util.UUID.randomUUID().toString();
+        String orgId = orgs.createOrganization("graph-" + suffix, "图谱测试组织", 5,
+                "graph-" + suffix + "@example.test", "负责人", password, 1L).getId();
+        String allowed = orgs.acceptInvite(orgs.inviteMember(orgId, "a-" + suffix + "@example.test",
+                "member", "fixture"), "有权员工", password).getUserId();
+        String denied = orgs.acceptInvite(orgs.inviteMember(orgId, "b-" + suffix + "@example.test",
+                "member", "fixture"), "无权员工", password).getUserId();
         Map<String, Object> kb = kbBaseService.createKb(orgId, Map.of(
                 "name", "V22图谱融合测试库",
                 "visibility", "restricted",
-                "memberIds", List.of("user_allowed")
+                "memberIds", List.of(allowed)
         ), "admin:1", "测试管理员");
         Long kbId = Long.parseLong(String.valueOf(kb.get("id")));
 
@@ -98,7 +108,7 @@ class KbGraphRagAndAliasTest {
 
         // 1. 有权限成员检索“出差住宿标准”：GraphRAG 应召回 DocB 并返回可读关联路径
         Map<String, Object> allowedRes = retrievalService.searchForMember(
-                orgId, "user_allowed", "member", "出差住宿标准", List.of(kbId), 5, false);
+                orgId, allowed, "member", "出差住宿标准", List.of(kbId), 5, false);
         assertThat(allowedRes.get("graphEnhanced")).isEqualTo(true);
         List<String> graphPaths = (List<String>) allowedRes.get("graphPaths");
         assertThat(graphPaths).isNotEmpty();
@@ -108,7 +118,7 @@ class KbGraphRagAndAliasTest {
 
         // 2. 无权限成员检索同一知识库：必须返回空命中与空图谱路径
         Map<String, Object> deniedRes = retrievalService.searchForMember(
-                orgId, "user_denied", "member", "出差住宿标准", List.of(kbId), 5, false);
+                orgId, denied, "member", "出差住宿标准", List.of(kbId), 5, false);
         assertThat((List<?>) deniedRes.get("hits")).isEmpty();
         assertThat((List<?>) deniedRes.get("graphPaths")).isEmpty();
     }

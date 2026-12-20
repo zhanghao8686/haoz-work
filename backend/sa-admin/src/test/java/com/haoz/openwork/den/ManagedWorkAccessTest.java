@@ -2,6 +2,7 @@ package com.haoz.openwork.den;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.auth.service.DenAuthService;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
@@ -15,12 +16,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -38,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class ManagedWorkAccessTest {
     @Autowired private MockMvc mvc;
+    @Autowired private JdbcTemplate jdbc;
     @Autowired private DenOrganizationDao organizations;
     @Autowired private ObjectMapper json;
     @Autowired private DenAuthService auth;
@@ -62,6 +67,70 @@ class ManagedWorkAccessTest {
         ((com.fasterxml.jackson.databind.node.ObjectNode) flags).set("managedWork", json.readTree(value));
         org.setFeatureFlagsJson(flags.toString());
         organizations.updateById(org);
+    }
+
+    /** 管理身份不等于资料授权，跨租户同名用户不能冒用组织头。 */
+    @Test
+    void verifiesCurrentMembershipAndDoesNotGrantByRank() throws Exception {
+        policy("{\"knowledgeChat\":true}");
+        String owner = orgs.listOrganizationMembers(sample.org()).stream()
+                .filter(m -> m.role().equals("owner")).findFirst().orElseThrow().userId();
+        for (String user : List.of(owner, sample.admin(), sample.other())) {
+            String token = "Bearer " + auth.issueSession(user, sample.org(), "desktop");
+            mvc.perform(get("/v1/kb/list").header("Authorization", token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+            mvc.perform(get("/v1/kb/{id}/documents", sample.library()).header("Authorization", token))
+                    .andExpect(status().isNotFound()).andExpect(content().string(not(containsString("差旅"))));
+        }
+        String other = "Bearer " + auth.issueSession(sample.namesake(), sample.secondOrg(), "desktop");
+        mvc.perform(get("/v1/kb/list").header("Authorization", other).header("x-openwork-org-id", sample.org()))
+                .andExpect(status().isForbidden());
+        assertThatThrownBy(() -> resources.getResourceSnapshot(sample.org(), sample.namesake()))
+                .isInstanceOf(DenApiException.class);
+        String member = orgs.requireActiveMembership(sample.org(), sample.employee()).getId();
+        mvc.perform(get("/v1/resources").header("Authorization", bearer))
+                .andExpect(jsonPath("$.orgMemberId").value(member));
+        jdbc.update("UPDATE den.den_user SET status='disabled' WHERE id=?", sample.employee());
+        mvc.perform(get("/v1/kb/list").header("Authorization", bearer)).andExpect(status().isUnauthorized());
+        assertThatThrownBy(() -> libraries.resolveAuthorizedKbIds(sample.org(), sample.employee(), "member", null, false))
+                .isInstanceOf(DenApiException.class);
+    }
+
+    /** 明确空集、错误模式和混入无权 ID 都不能扩大为可读目录。 */
+    @Test
+    void refusesAmbiguousScopesAndCombinesGrants() throws Exception {
+        policy("{\"knowledgeChat\":true}");
+        assertThat(libraries.resolveAuthorizedKbIds(sample.org(), sample.employee(), "member", List.of(), false)).isEmpty();
+        assertThat(libraries.resolveAuthorizedKbIds(sample.org(), sample.employee(), "member",
+                List.of(sample.library(), Long.MAX_VALUE), false)).isEmpty();
+        mvc.perform(post("/v1/kb/search").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"query\":\"城市\",\"kbIds\":[]}"))
+                .andExpect(status().isBadRequest());
+        assertThatThrownBy(() -> libraries.createKb(sample.org(), Map.of("name", "错误模式",
+                "visibility", "unknown"), "admin:1", "测试")).isInstanceOf(DenApiException.class);
+        libraries.createKb(sample.org(), Map.of("name", "无人", "visibility", "restricted"), "admin:1", "测试");
+        libraries.createKb(sample.org(), Map.of("name", "双来源", "visibility", "restricted",
+                "roles", List.of("member"), "memberIds", List.of(sample.employee())), "admin:1", "测试");
+        assertThat(libraries.resolveAuthorizedKbIds(sample.org(), sample.employee(), "member", null, false))
+                .hasSize(2).doesNotHaveDuplicates();
+        assertThat(libraries.resolveAuthorizedKbIds(sample.org(), sample.admin(), "member", null, false)).isEmpty();
+    }
+
+    /** 即使平台账号带管理员标志，也不能忽略内容管理资格或目标组织状态。 */
+    @Test
+    void requiresExplicitContentManagementPermission() throws Exception {
+        String token = "Bearer " + StpUtil.createLoginSession("1:1");
+        String root = "/admin/openwork/den/org/" + sample.org() + "/kbs";
+        jdbc.update("DELETE FROM smart_admin.t_role_menu WHERE role_id=1 AND menu_id=9931");
+        mvc.perform(get(root).header("Authorization", token)).andExpect(jsonPath("$.ok").value(true));
+        for (String suffix : List.of("/documents", "/documents/" + sample.document() + "/chunks")) {
+            mvc.perform(get(root + "/" + sample.library() + suffix).header("Authorization", token))
+                    .andExpect(jsonPath("$.ok").value(false)).andExpect(jsonPath("$.data").doesNotExist());
+        }
+        mvc.perform(post(root + "/hit-test").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"query\":\"城市\"}")).andExpect(jsonPath("$.ok").value(false));
+        jdbc.update("UPDATE den.den_organization SET status='suspended' WHERE id=?", sample.org());
+        mvc.perform(get(root).header("Authorization", token)).andExpect(jsonPath("$.ok").value(false));
     }
 
     /** 老端、伪造开关、非布尔标记和切换组织均不得自动启用。 */

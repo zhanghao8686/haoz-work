@@ -35,6 +35,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -73,6 +75,24 @@ class GwUsageMeteringAndResetTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    /** 内部调用不伪造外部 Key；现有用量报表仍应计入这次尝试。 */
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void separatesInternalUsageFromExternalKeys() {
+        String id = UUID.randomUUID().toString();
+        jdbcTemplate.update("""
+                INSERT INTO gateway.gw_usage_log(request_id,organization_id,user_id,provider_id,
+                  gateway_model_id,upstream_model_name,http_status,usage_purpose,turn_id,prompt_tokens)
+                VALUES (?, ?, 'member', 'provider', 'alias', 'model', 200, 'embedding', ?, 7)
+                """, id, id, id);
+        assertEquals(7L, meteringService.getOrgUsageSummary(id, 1).getTotalTokens());
+        assertEquals("unverified", jdbcTemplate.queryForObject(
+                "SELECT cost_state FROM gateway.gw_usage_log WHERE request_id=?", String.class, id));
+        assertThrows(IllegalArgumentException.class, () -> meteringService.recordSync(new GwUsageRecorder.UsageEvent(
+                UUID.randomUUID().toString(), id, "member", null, "provider", "alias", "model", 200,
+                1, 1, 0, BigDecimal.ONE, BigDecimal.ONE, 1, 1)));
+    }
 
     @Test
     void shouldEnforceIdempotentMeteringAndCompleteQuotaResetApprovalLoop() throws Exception {

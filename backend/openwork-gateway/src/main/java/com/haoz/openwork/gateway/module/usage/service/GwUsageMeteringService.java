@@ -87,6 +87,9 @@ public class GwUsageMeteringService implements GwUsageRecorder {
      */
     @Transactional(rollbackFor = Exception.class)
     public boolean recordSync(UsageEvent event) {
+        if (!StringUtils.hasText(event.apiKeyId())) {
+            throw new IllegalArgumentException("外部网关调用必须关联已认证的密钥 ID");
+        }
         BigDecimal estimatedCost = calculateCost(
                 event.promptTokens(), event.completionTokens(),
                 event.inputPricePerMillion(), event.outputPricePerMillion());

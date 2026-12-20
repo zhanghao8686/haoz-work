@@ -14,7 +14,7 @@ FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 RUN useradd -r -u 1001 -m haozwork
 COPY --from=builder /build/backend/sa-admin/target/sa-admin-*.jar /app/app.jar
-RUN mkdir -p /app/logs && chown -R haozwork:haozwork /app
+RUN mkdir -p /app/logs /app/kb-files && chmod 700 /app/kb-files && chown -R haozwork:haozwork /app
 USER haozwork
 EXPOSE 1024
 ENV JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC"

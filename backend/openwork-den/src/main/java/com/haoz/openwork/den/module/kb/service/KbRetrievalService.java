@@ -11,6 +11,7 @@ import com.haoz.openwork.den.module.kb.domain.entity.KbGraphEdgeEntity;
 import com.haoz.openwork.den.module.kb.domain.entity.KbGraphNodeEntity;
 import com.haoz.openwork.den.module.kb.store.KbGraphStore;
 import com.haoz.openwork.den.module.kb.store.KbVectorStore;
+import com.haoz.openwork.den.module.kb.store.KbDocumentStorage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -44,6 +45,7 @@ public class KbRetrievalService {
     private final KbBaseDao kbBaseDao;
     private final KbChunkDao chunkDao;
     private final KbDocumentDao documentDao;
+    private final KbDocumentStorage storage;
     private final KbGraphStore graphStore;
     private final KbEmbeddingClient embeddingClient;
     private final KbVectorStore vectorStore;
@@ -186,6 +188,12 @@ public class KbRetrievalService {
             hit.rrfScore += GRAPH_RRF_WEIGHT / (RRF_K + hit.graphRank);
         }
 
+        Map<Long, Boolean> verified = new LinkedHashMap<>();
+        merged.values().removeIf(hit -> !verified.computeIfAbsent(hit.documentId, id -> {
+            var doc = documentDao.selectById(id);
+            return doc != null && organizationId.equals(doc.getOrganizationId())
+                    && authorizedKbIds.contains(doc.getKbId()) && storage.available(doc);
+        }));
         List<CandidateHit> ranked = new ArrayList<>(merged.values());
         ranked.sort(Comparator.comparingDouble((CandidateHit h) -> h.rrfScore).reversed()
                 .thenComparingDouble((CandidateHit h) -> h.vectorScore + h.keywordScore).reversed());

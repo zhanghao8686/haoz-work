@@ -1,6 +1,8 @@
 package com.haoz.openwork.den.module.kb.parser;
 
 import com.haoz.openwork.common.exception.DenApiException;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVRecord;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -26,11 +28,6 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.Charset;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -64,15 +61,24 @@ public class KbDocumentParser {
             Integer chunkSizeParam,
             Integer chunkOverlapParam,
             String customSeparator) {
-        if (contentBytes == null || contentBytes.length == 0) {
-            throw DenApiException.badRequest("empty_file", "上传文件内容不能为空");
-        }
         String ext = extractExtension(fileName);
-        if (!SUPPORTED_EXTS.contains(ext)) {
-            throw DenApiException.badRequest("unsupported_file_type",
-                    "仅支持 .md / .txt / .pdf / .docx / .xlsx / .csv / .pptx 格式文件");
+        KbFilePolicy.validate(fileName, ext, contentBytes);
+        KbFilePolicy.checkOffice(ext, contentBytes);
+        try {
+            List<KbParsedChunk> chunks = parse(ext, contentBytes, chunkSizeParam, chunkOverlapParam, customSeparator);
+            if (chunks.isEmpty()) throw KbFilePolicy.invalid();
+            if (chunks.size() > KbFilePolicy.MAX_BLOCKS) throw KbFilePolicy.oversized();
+            return chunks;
+        } catch (DenApiException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw KbFilePolicy.invalid();
         }
+    }
 
+    /** 只处理校验过的原件，为每块保留可复现的局部位置。 */
+    private List<KbParsedChunk> parse(String ext, byte[] contentBytes, Integer chunkSizeParam,
+                                      Integer chunkOverlapParam, String customSeparator) {
         int chunkSize = normalizeChunkSize(chunkSizeParam);
         int chunkOverlap = normalizeChunkOverlap(chunkOverlapParam, chunkSize);
         String sep = normalizeSeparator(customSeparator);
@@ -86,8 +92,8 @@ public class KbDocumentParser {
         }
 
         List<SectionUnit> units = switch (ext) {
-            case "md" -> extractMarkdownUnits(decodeTextSafely(contentBytes));
-            case "txt" -> extractPlainTextUnits(decodeTextSafely(contentBytes));
+            case "md" -> extractMarkdownUnits(KbFilePolicy.decode(contentBytes));
+            case "txt" -> extractPlainTextUnits(KbFilePolicy.decode(contentBytes));
             case "pdf" -> extractPdfUnits(contentBytes);
             case "docx" -> extractDocxUnits(contentBytes);
             case "pptx" -> extractPptxUnits(contentBytes);
@@ -95,22 +101,47 @@ public class KbDocumentParser {
         };
 
         List<KbParsedChunk> chunks = new ArrayList<>();
-        int idx = 0;
+        int paragraph = 1;
         for (SectionUnit unit : units) {
-            List<String> pieces = splitText(unit.text(), chunkSize, chunkOverlap, sep);
-            for (String piece : pieces) {
-                String trimmed = piece.trim();
-                if (trimmed.isEmpty()) {
+            String text = unit.text();
+            int pos = 0;
+            int counted = 0;
+            if (unit.pageNumber() != null) paragraph = 1;
+            String page = unit.pageNumber() == null ? "" : "第 " + unit.pageNumber() + " 页 · ";
+            int separatorAt = sep == null ? -1 : text.indexOf(sep);
+            while (pos < text.length()) {
+                if (pos == separatorAt) {
+                    pos += sep.length();
+                    separatorAt = text.indexOf(sep, pos);
                     continue;
                 }
-                chunks.add(KbParsedChunk.builder()
-                        .chunkIndex(idx++)
-                        .sectionTitle(unit.sectionTitle())
-                        .pageNumber(unit.pageNumber())
-                        .content(trimmed)
-                        .charCount(trimmed.length())
-                        .build());
+                int limit = separatorAt < 0 ? text.length() : separatorAt;
+                int end = Math.min(limit, pos + chunkSize);
+                if (end < limit) {
+                    int boundary = findSentenceBoundary(text, pos + chunkSize / 2, end);
+                    if (boundary > pos) end = boundary;
+                    if (Character.isHighSurrogate(text.charAt(end - 1))) end--;
+                }
+                int start = pos;
+                while (start < end && Character.isWhitespace(text.charAt(start))) start++;
+                if (start < end) {
+                    while (counted < start) {
+                        if (text.charAt(counted++) == '\n') paragraph++;
+                    }
+                    int last = paragraph;
+                    String piece = text.substring(start, end).stripTrailing();
+                    for (int i = 0; i < piece.length(); i++) if (piece.charAt(i) == '\n') last++;
+                    String locator = page + "第 " + paragraph + (last == paragraph ? "" : "-" + last) + " 段";
+                    if (chunks.size() >= KbFilePolicy.MAX_BLOCKS) throw KbFilePolicy.oversized();
+                    chunks.add(KbParsedChunk.builder().chunkIndex(chunks.size()).sectionTitle(unit.sectionTitle())
+                            .pageNumber(unit.pageNumber()).locator(locator).start(start)
+                            .content(piece).charCount(piece.length()).build());
+                }
+                pos = end == limit ? end : Math.max(pos + 1, end - chunkOverlap);
+                if (pos < text.length() && Character.isLowSurrogate(text.charAt(pos))) pos++;
             }
+            for (; counted < text.length(); counted++) if (text.charAt(counted) == '\n') paragraph++;
+            paragraph++;
         }
         return chunks;
     }
@@ -127,12 +158,11 @@ public class KbDocumentParser {
 
     private List<SectionUnit> extractMarkdownUnits(String raw) {
         String normalized = raw.replace("\r\n", "\n").replace("\r", "\n");
-        String[] lines = normalized.split("\n", -1);
         List<SectionUnit> units = new ArrayList<>();
         String currentTitle = null;
         StringBuilder buf = new StringBuilder();
 
-        for (String line : lines) {
+        for (String line : (Iterable<String>) normalized.lines()::iterator) {
             Matcher m = MD_HEADING_PATTERN.matcher(line.trim());
             if (m.matches()) {
                 flushUnit(units, currentTitle, null, buf);
@@ -158,8 +188,17 @@ public class KbDocumentParser {
         List<SectionUnit> units = new ArrayList<>();
         try (PDDocument doc = Loader.loadPDF(bytes)) {
             int pages = doc.getNumberOfPages();
+            if (doc.isEncrypted() || pages > 1000) throw KbFilePolicy.invalid();
+            long expanded = 0;
+            byte[] buffer = new byte[8192];
             PDFTextStripper stripper = new PDFTextStripper();
             for (int p = 1; p <= pages; p++) {
+                try (var stream = doc.getPage(p - 1).getContents()) {
+                    for (int read; (read = stream.read(buffer)) != -1;) {
+                        expanded += read;
+                        if (expanded > 64 * 1024 * 1024) throw KbFilePolicy.oversized();
+                    }
+                }
                 stripper.setStartPage(p);
                 stripper.setEndPage(p);
                 String text = stripper.getText(doc);
@@ -170,7 +209,7 @@ public class KbDocumentParser {
                 }
             }
         } catch (IOException ex) {
-            throw DenApiException.badRequest("pdf_parse_failed", "PDF 解析失败：" + ex.getMessage());
+            throw KbFilePolicy.invalid();
         }
         return units;
     }
@@ -194,7 +233,7 @@ public class KbDocumentParser {
                         currentTitle = truncateTitle(text.trim());
                         buf.append(text.trim()).append("\n");
                     } else {
-                        buf.append(text.trim()).append("\n\n");
+                        buf.append(text.trim()).append("\n");
                     }
                 } else if (element instanceof XWPFTable table) {
                     List<List<String>> rows = new ArrayList<>();
@@ -214,7 +253,7 @@ public class KbDocumentParser {
             }
             flushUnit(units, currentTitle, null, buf);
         } catch (IOException ex) {
-            throw DenApiException.badRequest("docx_parse_failed", "Word (.docx) 解析失败：" + ex.getMessage());
+            throw KbFilePolicy.invalid();
         }
         return units;
     }
@@ -258,7 +297,7 @@ public class KbDocumentParser {
                 flushUnit(units, slideTitle != null ? slideTitle : "第 " + (i + 1) + " 页", i + 1, buf);
             }
         } catch (IOException ex) {
-            throw DenApiException.badRequest("pptx_parse_failed", "PPT (.pptx) 解析失败：" + ex.getMessage());
+            throw KbFilePolicy.invalid();
         }
         return units;
     }
@@ -268,7 +307,7 @@ public class KbDocumentParser {
      */
     private List<KbParsedChunk> parseXlsxToChunks(byte[] bytes, int chunkSize) {
         List<KbParsedChunk> result = new ArrayList<>();
-        DataFormatter formatter = new DataFormatter();
+        DataFormatter formatter = new DataFormatter(Locale.ROOT);
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
             int chunkIdx = 0;
             for (int s = 0; s < workbook.getNumberOfSheets(); s++) {
@@ -278,11 +317,13 @@ public class KbDocumentParser {
                 }
                 String sheetName = truncateTitle(sheet.getSheetName());
                 List<List<String>> rows = new ArrayList<>();
+                List<Integer> numbers = new ArrayList<>();
                 int maxCols = 0;
                 for (Row row : sheet) {
                     if (row == null || row.getLastCellNum() <= 0) {
                         continue;
                     }
+                    if (row.getLastCellNum() > 512 || rows.size() >= 100000) throw KbFilePolicy.oversized();
                     List<String> cells = new ArrayList<>();
                     boolean hasText = false;
                     for (int c = 0; c < row.getLastCellNum(); c++) {
@@ -296,15 +337,16 @@ public class KbDocumentParser {
                     if (hasText) {
                         maxCols = Math.max(maxCols, cells.size());
                         rows.add(cells);
+                        numbers.add(row.getRowNum() + 1);
                     }
                 }
                 if (rows.isEmpty()) {
                     continue;
                 }
-                chunkIdx = appendTableChunks(result, chunkIdx, sheetName, rows, maxCols, chunkSize);
+                chunkIdx = appendTableChunks(result, chunkIdx, sheetName, rows, numbers, maxCols, chunkSize);
             }
         } catch (IOException ex) {
-            throw DenApiException.badRequest("xlsx_parse_failed", "Excel (.xlsx) 解析失败：" + ex.getMessage());
+            throw KbFilePolicy.invalid();
         }
         return result;
     }
@@ -313,25 +355,26 @@ public class KbDocumentParser {
      * 解析 CSV (.csv)：UTF-8/GBK 容错，支持引号包裹逗号，按表头重复策略输出 Markdown 表格分块。
      */
     private List<KbParsedChunk> parseCsvToChunks(byte[] bytes, int chunkSize) {
-        String text = decodeTextSafely(bytes).replace("\r\n", "\n").replace("\r", "\n");
-        if (text.startsWith("\uFEFF")) {
-            text = text.substring(1);
-        }
+        String text = KbFilePolicy.decode(bytes);
         List<List<String>> rows = new ArrayList<>();
+        List<Integer> numbers = new ArrayList<>();
         int maxCols = 0;
-        for (String line : text.split("\n")) {
-            if (line.trim().isEmpty()) {
-                continue;
+        try (var csv = CSVFormat.RFC4180.parse(new java.io.StringReader(text))) {
+            for (CSVRecord record : csv) {
+                if (record.size() > 512 || rows.size() >= 100000) throw KbFilePolicy.oversized();
+                List<String> cells = record.stream().map(this::cleanTableCell).toList();
+                if (cells.stream().anyMatch(s -> !s.isEmpty())) {
+                    maxCols = Math.max(maxCols, cells.size());
+                    rows.add(cells);
+                    numbers.add(Math.toIntExact(record.getRecordNumber()));
+                }
             }
-            List<String> cells = parseCsvLine(line);
-            if (cells.stream().anyMatch(s -> !s.isEmpty())) {
-                maxCols = Math.max(maxCols, cells.size());
-                rows.add(cells);
-            }
+        } catch (IOException ex) {
+            throw KbFilePolicy.invalid();
         }
         List<KbParsedChunk> result = new ArrayList<>();
         if (!rows.isEmpty()) {
-            appendTableChunks(result, 0, "CSV 数据表", rows, maxCols, chunkSize);
+            appendTableChunks(result, 0, "CSV 数据表", rows, numbers, maxCols, chunkSize);
         }
         return result;
     }
@@ -341,17 +384,22 @@ public class KbDocumentParser {
             int startIdx,
             String sectionTitle,
             List<List<String>> rows,
+            List<Integer> numbers,
             int maxCols,
             int chunkSize) {
+        if ((long) maxCols * rows.size() > 1000000) throw KbFilePolicy.oversized();
         List<String> headers = padRow(rows.get(0), maxCols);
         String headerBlock = "### " + (sectionTitle != null ? sectionTitle : "表格") + "\n"
                 + formatMarkdownRow(headers) + "\n"
                 + formatMarkdownSeparator(maxCols);
+        if (headerBlock.length() > 8192) throw KbFilePolicy.oversized();
+        String table = sectionTitle + " · 第 1-" + maxCols + " 列 · 表头第 " + numbers.get(0) + " 行";
 
         if (rows.size() == 1) {
             target.add(KbParsedChunk.builder()
                     .chunkIndex(startIdx++)
                     .sectionTitle(sectionTitle)
+                    .locator(table)
                     .content(headerBlock)
                     .charCount(headerBlock.length())
                     .build());
@@ -365,9 +413,11 @@ public class KbDocumentParser {
             String rowLine = "\n" + formatMarkdownRow(padRow(rows.get(i), maxCols));
             if (rowsInChunk > 0 && (rowsInChunk >= MAX_TABLE_ROWS_PER_CHUNK || current.length() + rowLine.length() > effectiveLimit)) {
                 String content = current.toString().trim();
+                if (target.size() >= KbFilePolicy.MAX_BLOCKS) throw KbFilePolicy.oversized();
                 target.add(KbParsedChunk.builder()
                         .chunkIndex(startIdx++)
                         .sectionTitle(sectionTitle)
+                        .locator(table + " · 第 " + numbers.get(i - rowsInChunk) + "-" + numbers.get(i - 1) + " 行")
                         .content(content)
                         .charCount(content.length())
                         .build());
@@ -382,47 +432,12 @@ public class KbDocumentParser {
             target.add(KbParsedChunk.builder()
                     .chunkIndex(startIdx++)
                     .sectionTitle(sectionTitle)
+                    .locator(table + " · 第 " + numbers.get(rows.size() - rowsInChunk) + "-" + numbers.get(rows.size() - 1) + " 行")
                     .content(content)
                     .charCount(content.length())
                     .build());
         }
         return startIdx;
-    }
-
-    private List<String> parseCsvLine(String line) {
-        List<String> cols = new ArrayList<>();
-        StringBuilder cur = new StringBuilder();
-        boolean inQuotes = false;
-        for (int i = 0; i < line.length(); i++) {
-            char ch = line.charAt(i);
-            if (ch == '"') {
-                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
-                    cur.append('"');
-                    i++;
-                } else {
-                    inQuotes = !inQuotes;
-                }
-            } else if (ch == ',' && !inQuotes) {
-                cols.add(cleanTableCell(cur.toString()));
-                cur.setLength(0);
-            } else {
-                cur.append(ch);
-            }
-        }
-        cols.add(cleanTableCell(cur.toString()));
-        return cols;
-    }
-
-    private String decodeTextSafely(byte[] bytes) {
-        try {
-            return StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes))
-                    .toString();
-        } catch (CharacterCodingException ex) {
-            return new String(bytes, Charset.forName("GB18030"));
-        }
     }
 
     private String formatMarkdownTable(List<String> headers, List<List<String>> dataRows) {
@@ -464,86 +479,6 @@ public class KbDocumentParser {
             return "";
         }
         return raw.replace("|", "\\|").replaceAll("\\s+", " ").trim();
-    }
-
-    private List<String> splitText(String text, int chunkSize, int chunkOverlap, String separator) {
-        String cleaned = text == null ? "" : text.trim();
-        if (cleaned.isEmpty()) {
-            return List.of();
-        }
-        if (cleaned.length() <= chunkSize && (separator == null || !cleaned.contains(separator))) {
-            return List.of(cleaned);
-        }
-
-        // 先按自定义分隔符或双换行切出自然段，再合并/滑动切块
-        String splitToken = separator != null ? separator : "\n\n";
-        String[] rawSegments = cleaned.split(Pattern.quote(splitToken));
-
-        List<String> result = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-
-        for (String seg : rawSegments) {
-            String part = seg.trim();
-            if (part.isEmpty()) {
-                continue;
-            }
-            if (part.length() > chunkSize) {
-                if (!current.isEmpty()) {
-                    result.add(current.toString().trim());
-                    current.setLength(0);
-                }
-                result.addAll(sliceLongSegment(part, chunkSize, chunkOverlap));
-                continue;
-            }
-            int projected = current.isEmpty() ? part.length() : current.length() + 2 + part.length();
-            if (projected <= chunkSize) {
-                if (!current.isEmpty()) {
-                    current.append("\n\n");
-                }
-                current.append(part);
-            } else {
-                String finished = current.toString().trim();
-                result.add(finished);
-                current.setLength(0);
-                if (chunkOverlap > 0 && finished.length() > 0) {
-                    int ov = Math.min(chunkOverlap, finished.length());
-                    String tail = finished.substring(finished.length() - ov).trim();
-                    if (!tail.isEmpty() && tail.length() + 2 + part.length() <= chunkSize) {
-                        current.append(tail).append("\n\n");
-                    }
-                }
-                current.append(part);
-            }
-        }
-        if (!current.isEmpty()) {
-            result.add(current.toString().trim());
-        }
-        return result;
-    }
-
-    private List<String> sliceLongSegment(String text, int chunkSize, int chunkOverlap) {
-        List<String> slices = new ArrayList<>();
-        int step = Math.max(1, chunkSize - chunkOverlap);
-        int start = 0;
-        while (start < text.length()) {
-            int end = Math.min(text.length(), start + chunkSize);
-            // 尽量在句号/换行边界断开
-            if (end < text.length()) {
-                int boundary = findSentenceBoundary(text, start + chunkSize / 2, end);
-                if (boundary > start) {
-                    end = boundary;
-                }
-            }
-            slices.add(text.substring(start, end).trim());
-            if (end >= text.length()) {
-                break;
-            }
-            start = Math.max(start + 1, end - chunkOverlap);
-            if (start >= text.length() || (end - start) < 1) {
-                start += step;
-            }
-        }
-        return slices;
     }
 
     private int findSentenceBoundary(String text, int minPos, int maxPos) {

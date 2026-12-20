@@ -33,12 +33,15 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.backend
     restart: unless-stopped
+    volumes:
+      - haoz_kb_files:/app/kb-files
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     environment:
+      OPENWORK_KB_STORAGEDIR: /app/kb-files
       OPENWORK_DB_URL: jdbc:postgresql://postgres:5432/haoz_work?currentSchema=smart_admin,den,gateway&stringtype=unspecified
       OPENWORK_DB_USERNAME: openwork_app
       OPENWORK_DB_PASSWORD: ${OPENWORK_DB_PASSWORD:?请设置 OPENWORK_DB_PASSWORD}
@@ -66,3 +69,4 @@ services:
 volumes:
   haoz_pg_data:
   haoz_redis_data:
+  haoz_kb_files:

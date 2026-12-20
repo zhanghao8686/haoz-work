@@ -20,6 +20,10 @@ public class KbParsedChunk {
     private int chunkIndex;
     private String sectionTitle;
     private Integer pageNumber;
+    /** 原件中的页段或表格范围，不采用人工编辑的标题。 */
+    private String locator;
+    /** 对应规范化原文单元内 UTF-16 起点。 */
+    private int start;
     private String content;
     private int charCount;
 }

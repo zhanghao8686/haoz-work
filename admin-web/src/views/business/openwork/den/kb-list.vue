@@ -439,6 +439,8 @@
     <a-modal
       v-model:open="uploadWizardOpen"
       title="上传文档到知识库"
+      :closable="!uploadingDoc"
+      :keyboard="!uploadingDoc"
       width="760px"
       :footer="null"
       :mask-closable="false"
@@ -455,20 +457,23 @@
           :before-upload="handlePickFile"
           :show-upload-list="false"
           :multiple="true"
+          :disabled="uploadingDoc"
           accept=".md,.txt,.pdf,.docx,.xlsx,.csv,.pptx"
         >
           <p class="upload-title">
             {{ uploadForm.files.length > 0 ? `已选择 ${uploadForm.files.length} 个文件（点击可继续追加）` : '点击或将文件拖拽到这里（支持单文件或批量多选）' }}
           </p>
           <p class="upload-sub">
-            支持 .pdf、.docx、.xlsx、.csv、.pptx、.md、.txt，单文件 ≤ 20 MB，单批最多 10 个
+            支持 .pdf、.docx、.xlsx、.csv、.pptx、.md、.txt，单文件 ≤ 20 MiB，单批最多 10 个
           </p>
         </a-upload-dragger>
 
         <div v-if="uploadForm.files.length > 0" class="picked-files-box">
           <div v-for="(f, idx) in uploadForm.files" :key="`${f.name}-${idx}`" class="picked-file-row">
-            <span>{{ f.name }} <span class="muted-text">({{ formatBytes(f.size) }})</span></span>
-            <a-button type="link" size="small" danger @click="removePickedFile(idx)">移除</a-button>
+            <span>{{ f.name }} <span class="muted-text">({{ formatBytes(f.size) }})</span>
+              <span v-if="uploadErrors.get(f)" class="file-error">{{ uploadErrors.get(f) }}</span>
+            </span>
+            <a-button type="link" size="small" danger :disabled="uploadingDoc" @click="removePickedFile(idx)">移除</a-button>
           </div>
         </div>
 
@@ -479,7 +484,7 @@
             @click="uploadForm.processMode = 'direct'"
           >
             <div class="mode-title">原文直接分块（推荐）</div>
-            <div class="mode-desc">保留标题、页码与 Excel/Word 表格表头，速度快、零额外 Token 消耗</div>
+            <div class="mode-desc">保留页段和表头。已配置向量模型时可能产生模型费用。</div>
           </div>
           <div
             class="mode-card"
@@ -491,22 +496,19 @@
           </div>
         </div>
 
-        <a-checkbox v-model:checked="uploadForm.overwrite" class="mt-12">
-          如知识库已有相同内容文档，允许直接覆盖更新
-        </a-checkbox>
-
         <div class="wizard-foot">
-          <a-button @click="uploadWizardOpen = false">取消</a-button>
+          <a-button :disabled="uploadingDoc" @click="uploadWizardOpen = false">取消</a-button>
           <a-button
             v-if="uploadForm.files.length === 1"
             :loading="previewLoading"
+            :disabled="uploadingDoc"
             @click="goToPreviewStep"
           >
             预览分段效果
           </a-button>
           <a-button
             type="primary"
-            :disabled="uploadForm.files.length === 0"
+            :disabled="uploadForm.files.length === 0 || previewLoading"
             :loading="uploadingDoc"
             @click="submitUploadDoc"
           >
@@ -558,7 +560,7 @@
           <a-descriptions-item label="处理模式">{{ uploadForm.processMode === 'qa' ? 'QA 问答对提炼' : '原文直接分块' }}</a-descriptions-item>
           <a-descriptions-item label="预计分块数">{{ previewData.totalChunks }} 块</a-descriptions-item>
           <a-descriptions-item label="分段长度 / 重叠">{{ uploadForm.chunkSize }} / {{ uploadForm.chunkOverlap }} 字</a-descriptions-item>
-          <a-descriptions-item label="重复文档策略">{{ uploadForm.overwrite ? '允许覆盖' : '拦截重复' }}</a-descriptions-item>
+          <a-descriptions-item label="重复文档策略">保留原有文档</a-descriptions-item>
         </a-descriptions>
 
         <div class="wizard-foot">
@@ -693,6 +695,7 @@ const uploadWizardOpen = ref(false);
 const uploadStep = ref(0);
 const previewLoading = ref(false);
 const uploadingDoc = ref(false);
+const uploadErrors = reactive(new Map<File, string>());
 const uploadForm = reactive<{
   file: File | null;
   files: File[];
@@ -700,7 +703,6 @@ const uploadForm = reactive<{
   chunkSize: number;
   chunkOverlap: number;
   separator: string;
-  overwrite: boolean;
 }>({
   file: null,
   files: [],
@@ -708,7 +710,6 @@ const uploadForm = reactive<{
   chunkSize: 500,
   chunkOverlap: 80,
   separator: '',
-  overwrite: false,
 });
 let docPollTimer: ReturnType<typeof setInterval> | null = null;
 const previewData = reactive<{ totalChunks: number; previewCount: number; chunks: any[] }>({
@@ -778,6 +779,10 @@ async function initPage() {
 
 async function onOrgChange() {
   stopDocPolling();
+  uploadWizardOpen.value = false;
+  uploadForm.files = [];
+  uploadForm.file = null;
+  uploadErrors.clear();
   activeKb.value = null;
   kbList.value = [];
   providerList.value = [];
@@ -965,7 +970,7 @@ function openUploadWizard() {
   uploadForm.chunkSize = activeKb.value?.chunkSize || 500;
   uploadForm.chunkOverlap = activeKb.value?.chunkOverlap ?? 80;
   uploadForm.separator = activeKb.value?.chunkSeparator || '';
-  uploadForm.overwrite = false;
+  uploadErrors.clear();
   previewData.totalChunks = 0;
   previewData.previewCount = 0;
   previewData.chunks = [];
@@ -973,6 +978,15 @@ function openUploadWizard() {
 }
 
 function handlePickFile(file: File) {
+  if (uploadingDoc.value) return false;
+  if (!file.size || file.size > 20 * 1024 * 1024) {
+    message.warning('文件大小须大于零且不超过 20 MiB');
+    return false;
+  }
+  if (!/\.(pdf|docx|xlsx|csv|pptx|md|txt)$/i.test(file.name)) {
+    message.warning('不支持此文件类型');
+    return false;
+  }
   if (uploadForm.files.length >= 10) {
     message.warning('单次最多批量选择 10 个文件');
     return false;
@@ -983,6 +997,7 @@ function handlePickFile(file: File) {
 }
 
 function removePickedFile(index: number) {
+  uploadErrors.delete(uploadForm.files[index]);
   uploadForm.files.splice(index, 1);
   uploadForm.file = uploadForm.files[0] || null;
 }
@@ -1020,32 +1035,46 @@ async function fetchChunkPreview(): Promise<boolean> {
   }
 }
 
+/** 每件单独提交，部分失败只保留未入队的文件。 */
 async function submitUploadDoc() {
-  if (uploadForm.files.length === 0 || !activeKb.value) return;
+  if (uploadingDoc.value || !uploadForm.files.length || !activeKb.value) return;
+  const org = selectedOrgId.value;
+  const kb = activeKb.value.id;
+  const batch = { ...uploadForm };
+  const failed: File[] = [];
+  const current = () => org === selectedOrgId.value && activeKb.value?.id === kb && uploadWizardOpen.value;
+  uploadErrors.clear();
   uploadingDoc.value = true;
   try {
-    const fd = new FormData();
-    fd.append('processMode', uploadForm.processMode);
-    fd.append('chunkSize', String(uploadForm.chunkSize));
-    fd.append('chunkOverlap', String(uploadForm.chunkOverlap));
-    if (uploadForm.separator) {
-      fd.append('separator', uploadForm.separator);
+    for (const file of batch.files) {
+      if (!current()) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('processMode', batch.processMode);
+      fd.append('chunkSize', String(batch.chunkSize));
+      fd.append('chunkOverlap', String(batch.chunkOverlap));
+      if (batch.separator) fd.append('separator', batch.separator);
+      try {
+        const res = await openworkAdminApi.uploadKbDocumentAsync(org, kb, fd);
+        if (!res.data?.id) throw new Error('未收到入队确认，请刷新核对');
+      } catch (e: any) {
+        if (!current()) return;
+        failed.push(file);
+        uploadErrors.set(file, e?.msg || e?.message || '提交失败，请检查文件并重试');
+      }
     }
-    fd.append('overwrite', String(uploadForm.overwrite));
-    if (uploadForm.files.length === 1) {
-      fd.append('file', uploadForm.files[0]);
-      await openworkAdminApi.uploadKbDocumentAsync(selectedOrgId.value, activeKb.value.id, fd);
-      message.success('文档已提交至后台异步解析');
+    if (!current()) return;
+    const count = batch.files.length - failed.length;
+    uploadForm.files = failed;
+    uploadForm.file = failed[0] || null;
+    if (failed.length) {
+      uploadStep.value = 0;
+      message.warning(`已入队 ${count} 个，${failed.length} 个未提交`);
     } else {
-      uploadForm.files.forEach((f) => fd.append('files', f));
-      const res = await openworkAdminApi.uploadKbDocumentsBatch(selectedOrgId.value, activeKb.value.id, fd);
-      const d = res.data || {};
-      message.success(`批量提交完成：${d.acceptedCount ?? 0} 个已入队${d.skippedCount ? `，${d.skippedCount} 个跳过` : ''}`);
+      message.success(`已入队 ${count} 个，正在解析`);
+      uploadWizardOpen.value = false;
     }
-    uploadWizardOpen.value = false;
-    await refreshActiveKb();
-  } catch (e: any) {
-    message.error(e?.message || '上传入库失败');
+    if (count) await refreshActiveKb();
   } finally {
     uploadingDoc.value = false;
   }
@@ -1781,6 +1810,7 @@ onBeforeUnmount(stopDocPolling);
 .wizard-foot {
   margin-top: 20px;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
 }
@@ -1836,10 +1866,16 @@ onBeforeUnmount(stopDocPolling);
 
 .picked-file-row {
   display: flex;
+  overflow-wrap: anywhere;
   justify-content: space-between;
   align-items: center;
   font-size: 12px;
   padding: 2px 0;
+}
+
+.file-error {
+  display: block;
+  color: #b42318;
 }
 
 .mt-12 {

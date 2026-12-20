@@ -1,5 +1,6 @@
 package com.haoz.openwork.den;
 
+import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.kb.parser.KbDocumentParser;
 import com.haoz.openwork.den.module.kb.parser.KbParsedChunk;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -24,6 +25,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -35,6 +37,33 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class KbDocumentParserTest {
 
     private final KbDocumentParser parser = new KbDocumentParser();
+
+    /** 错签名、损坏文本、穿越文件名和空白原件均不能发布。 */
+    @Test
+    void rejectsUntrustedFiles() {
+        for (String file : List.of("bad.txt", "bad.csv", "bad.md", "bad.docx", "bad.pdf", "../bad.txt")) {
+            assertThrows(DenApiException.class, () -> parser.parseAndChunk(file,
+                    "PK\u0003\u0004\u0000".getBytes(StandardCharsets.UTF_8), null, null, null), file);
+        }
+        assertThrows(DenApiException.class, () -> parser.parseAndChunk("empty.md",
+                "\n \t".getBytes(StandardCharsets.UTF_8), null, null, null));
+        assertThrows(DenApiException.class, () -> parser.parseAndChunk("bad.csv",
+                "a,b\n1,\"broken".getBytes(StandardCharsets.UTF_8), null, null, null));
+    }
+
+    /** 无重叠也不能漏掉中间一段，切分不拆开扩展字符。 */
+    @Test
+    void keepsEveryCharacterAndBoundsFileSize() {
+        String text = "a".repeat(99) + "\uD840\uDC00" + "b".repeat(241);
+        var chunks = parser.parseAndChunk("text.txt", text.getBytes(StandardCharsets.UTF_8), 100, 0, null);
+        assertEquals(text, String.join("", chunks.stream().map(KbParsedChunk::getContent).toList()));
+        assertTrue(chunks.stream().noneMatch(c -> Character.isHighSurrogate(c.getContent().charAt(c.getCharCount() - 1))));
+        byte[] exact = new byte[20 * 1024 * 1024];
+        java.util.Arrays.fill(exact, (byte) 'A');
+        assertFalse(parser.parseAndChunk("limit.txt", exact, 4000, 0, null).isEmpty());
+        assertThrows(DenApiException.class, () -> parser.parseAndChunk("over.txt",
+                java.util.Arrays.copyOf(exact, exact.length + 1), 4000, 0, null));
+    }
 
     @Test
     void shouldParseMarkdownWithHeadingsAndCustomSeparator() {
@@ -51,6 +80,7 @@ class KbDocumentParserTest {
                 "travel.md", md.getBytes(StandardCharsets.UTF_8), 200, 20, "---");
         assertTrue(chunks.size() >= 2);
         assertEquals("差旅报销制度", chunks.get(0).getSectionTitle());
+        assertTrue(chunks.get(0).getLocator().contains("段"));
         assertTrue(chunks.stream().anyMatch(c -> "发票要求".equals(c.getSectionTitle()) && c.getContent().contains("增值税专用发票")));
     }
 
@@ -68,6 +98,7 @@ class KbDocumentParserTest {
         List<KbParsedChunk> chunks = parser.parseAndChunk("refund.docx", out.toByteArray(), 300, 30, null);
         assertFalse(chunks.isEmpty());
         assertEquals("Refund Policy", chunks.get(0).getSectionTitle());
+        assertEquals("第 1-2 段", chunks.get(0).getLocator());
         assertTrue(chunks.get(0).getContent().contains("monthly net sales"));
     }
 
@@ -100,6 +131,7 @@ class KbDocumentParserTest {
         assertEquals(1, chunks.get(0).getPageNumber());
         assertEquals(2, chunks.get(1).getPageNumber());
         assertTrue(chunks.get(1).getContent().contains("Refund Deduction"));
+        assertTrue(chunks.get(1).getLocator().startsWith("第 2 页"));
     }
 
     @Test
@@ -121,6 +153,7 @@ class KbDocumentParserTest {
         assertTrue(chunks.size() >= 2, "25 行表格应切出至少 2 块");
         for (KbParsedChunk c : chunks) {
             assertEquals("华东报价单", c.getSectionTitle());
+            assertTrue(c.getLocator().startsWith("华东报价单 · 第 1-2 列"));
             assertTrue(c.getContent().contains("| 产品型号 | 标准价 |"), "每块都必须自动保留表头");
         }
     }
@@ -151,6 +184,7 @@ class KbDocumentParserTest {
         assertEquals(1, chunks.get(0).getPageNumber());
         assertEquals(2, chunks.get(1).getPageNumber());
         assertTrue(chunks.get(1).getContent().contains("首单超 10 万元"));
+        assertTrue(chunks.get(1).getLocator().startsWith("第 2 页"));
     }
 
     @Test

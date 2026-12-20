@@ -227,7 +227,8 @@ public class AdminOpenworkKbController {
                         processMode, chunkSize, chunkOverlap, separator, overwrite,
                         currentActorId(), currentActorName()));
             } catch (Exception ex) {
-                skipped.add(Map.of("fileName", name != null ? name : "unknown", "reason", ex.getMessage() != null ? ex.getMessage() : "提交失败"));
+                skipped.add(Map.of("fileName", name != null && !name.contains("/") && !name.contains("\\") ? name : "未命名",
+                        "reason", ex instanceof com.haoz.openwork.common.exception.DenApiException ? ex.getMessage() : "提交失败"));
             }
         }
         return ResponseDTO.ok(Map.of(

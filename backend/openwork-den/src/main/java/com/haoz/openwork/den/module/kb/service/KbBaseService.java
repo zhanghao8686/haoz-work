@@ -16,6 +16,7 @@ import com.haoz.openwork.den.module.kb.domain.entity.KbBaseEntity;
 import com.haoz.openwork.den.module.kb.domain.entity.KbChunkEntity;
 import com.haoz.openwork.den.module.kb.domain.entity.KbDocumentEntity;
 import com.haoz.openwork.den.module.kb.parser.KbDocumentParser;
+import com.haoz.openwork.den.module.kb.store.KbDocumentStorage;
 import com.haoz.openwork.den.module.kb.parser.KbParsedChunk;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -57,6 +58,7 @@ public class KbBaseService implements DenKnowledgeFacade {
     private final KbDocumentDao kbDocumentDao;
     private final KbChunkDao kbChunkDao;
     private final KbDocumentParser documentParser;
+    private final KbDocumentStorage storage;
     private final DenAuditLogService auditLogService;
     private final DenOrganizationFacade organizations;
     private final ObjectProvider<SerialNumberService> serialNumberServiceProvider;
@@ -460,7 +462,7 @@ public class KbBaseService implements DenKnowledgeFacade {
                 .in(KbDocumentEntity::getKbId, allowedIds)
                 .apply("deleted_flag = FALSE")
                 .eq(KbDocumentEntity::getStatus, "ready"))) {
-            docCounts.merge(doc.getKbId(), 1, Integer::sum);
+            if (storage.available(doc)) docCounts.merge(doc.getKbId(), 1, Integer::sum);
         }
         List<Map<String, Object>> res = new ArrayList<>();
         for (KbBaseEntity kb : kbs) {

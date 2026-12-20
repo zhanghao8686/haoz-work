@@ -1,5 +1,6 @@
 package com.haoz.openwork.den;
 
+import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -29,6 +31,27 @@ class KbAsyncIngestionTest {
 
     @Autowired
     private KbIngestionService ingestionService;
+
+    /** 即使旧客户端传覆盖标记，也不能替换相同指纹的有效件。 */
+    @Test
+    void mixedUploadsPreservePublishedCopy() {
+        String org = UlidGenerator.nextId("org");
+        long kb = Long.parseLong(kbBaseService.createKb(org, Map.of("name", "混合上传"), "test", "负责人").get("id").toString());
+        byte[] bytes = "第 4 条 住宿 400 元".getBytes(StandardCharsets.UTF_8);
+        try {
+            var good = ingestionService.uploadAndProcessDocument(org, kb, "制度.txt", bytes,
+                    "direct", 400, 0, null, false, "test", "负责人");
+            assertEquals("ready", good.get("status"));
+            assertEquals(409, assertThrows(DenApiException.class, () -> ingestionService.submitDocumentAsync(
+                    org, kb, "同名.txt", bytes, "qa", 400, 0, null, true, "test", "负责人")).getHttpStatus());
+            assertThrows(DenApiException.class, () -> ingestionService.submitDocumentAsync(
+                    org, kb, "损坏.pdf", bytes, "direct", 400, 0, null, false, "test", "负责人"));
+            assertEquals(List.of(good.get("id")), ingestionService.listDocuments(org, kb, null, "ready")
+                    .stream().map(d -> d.get("id")).toList());
+        } finally {
+            kbBaseService.deleteKb(org, kb, "test", "负责人");
+        }
+    }
 
     @Test
     void shouldReturnQueuedImmediatelyAndCompleteAsynchronouslyWithProgress() throws Exception {

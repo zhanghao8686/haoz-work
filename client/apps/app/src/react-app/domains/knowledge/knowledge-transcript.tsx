@@ -1,8 +1,10 @@
 /** @jsxImportSource react */
-import { useMemo, useState } from "react";
-import { ArrowUpRight, BookMarked, Check, CheckCheck, Copy, ListChecks, LoaderCircle, PanelsTopLeft } from "lucide-react";
-import { useKnowledgeRoom, type Turn } from "./knowledge-room";
-import type { Answer } from "./knowledge-stream";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, BookMarked, Check, CheckCheck, Copy, FileText, ListChecks, LoaderCircle, PanelsTopLeft } from "lucide-react";
+import { turnPath, useKnowledgeRoom, type Turn } from "./knowledge-room";
+import type { Answer, Citation } from "./knowledge-stream";
+import { SourcePanel, useKnowledgeRead } from "./knowledge-base-view";
+import { citationPage, verifiedHighlight } from "./knowledge-source";
 
 const status = {
   queued: "正在排队", accepted: "已受理", retrieving: "正在检索资料", generating: "正在生成回答", checking: "正在核对引文",
@@ -46,10 +48,46 @@ function Usage({ turn }: { turn: Turn }) {
   </details>;
 }
 
+/** 切换引用会销毁上一条请求和原文，不以题名猜测版本。 */
+function CitationBody({ hit, turnId }: { hit: Citation; turnId: string }) {
+  const { room } = useKnowledgeRoom();
+  const key = room ? turnPath(room.identity, `/${turnId}/citations/${hit.citationId}`) : "";
+  const { data, loading, error, retry } = useKnowledgeRead(key, citationPage);
+  const range = data && verifiedHighlight(data, hit);
+  const mark = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (range) mark.current?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, [range]);
+  if (loading) return <p className="p-4 text-sm" role="status">正在核对原文…</p>;
+  if (!data || !range) return <p role="alert" className="p-4 text-sm">
+    {error ?? "原文已变更，请重新选择"} <button type="button" className="text-blue-600 hover:underline" onClick={retry}>重试</button>
+  </p>;
+  return <div className="flex min-h-0 flex-1 flex-col bg-muted/30 p-4 text-sm [overflow-wrap:anywhere]">
+    <div className="mb-4 flex items-center gap-3">
+      <FileText className="size-5 shrink-0 text-blue-600" />
+      <div className="min-w-0"><h3 className="line-clamp-3 font-medium" title={hit.fileName}>{hit.fileName}</h3>
+        <p className="text-xs text-muted-foreground">{hit.sourceVersion} · 已发布</p></div>
+    </div>
+    <article className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-md border border-border bg-background p-4">
+      {data.paragraphs.map((p, i) => <section key={i} className="mb-4">
+        <h4 className="mb-3 border-b border-border pb-3 text-xs text-muted-foreground">{p.locator}</h4>
+        <p className="whitespace-pre-wrap leading-7">{i !== range.paragraph ? p.text : <>
+          {p.text.slice(0, range.start)}<mark ref={mark} className="rounded-sm bg-amber-100 px-0.5 py-1 text-amber-950">{p.text.slice(range.start, range.end)}</mark>{p.text.slice(range.end)}
+        </>}</p>
+      </section>)}
+    </article>
+  </div>;
+}
+
 /** 正文只展示协议已核验的原句，原句中的方括号不解析为引用。 */
 function Evidence({ result }: { result: Answer }) {
   const [active, setActive] = useState<number>();
+  const [opened, open] = useState<Citation>();
   const hits = result.citations;
+  function show(hit: Citation) {
+    setActive(hit.number);
+    open(hit);
+  }
   if (result.outcome === "no_evidence") return <p>未找到可靠依据。请核对资料范围或向制度负责人确认。</p>;
   if (result.outcome === "retrieval_only") return <>
     <p className="font-medium">仅检索结果，模型暂不可用</p>
@@ -61,16 +99,23 @@ function Evidence({ result }: { result: Answer }) {
     {result.outcome === "conflict" && <p className="font-medium text-amber-700 dark:text-amber-300">资料存在冲突，请向制度负责人核实。</p>}
     {hits.map(h => <p key={h.citationId} className="whitespace-pre-wrap leading-7">{h.quote}
       <button type="button" aria-label={`引用 ${h.number}`} className={`${badge} ml-1 align-middle hover:underline`}
-        onFocus={() => setActive(h.number)} onClick={() => setActive(h.number)}>{h.number}</button>
+        onFocus={() => setActive(h.number)} onClick={() => show(h)}>{h.number}</button>
     </p>)}
     <h4 className="mb-1 mt-5 flex items-center gap-1 text-xs text-muted-foreground"><BookMarked className="size-3.5" />引用依据 · {hits.length}</h4>
     {hits.map(h => <button key={h.citationId} type="button" aria-label={`来源 ${h.number} ${h.fileName}`}
       className={`flex w-full items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 hover:bg-muted ${active === h.number ? "bg-muted" : ""}`}
-      onFocus={() => setActive(h.number)} onClick={() => setActive(h.number)}>
+      onFocus={() => setActive(h.number)} onClick={() => show(h)}>
       <span className={badge}>{h.number}</span><span className="min-w-0">{h.fileName}
         <span className="ml-2 text-muted-foreground">{h.sourceVersion} · {h.locator}</span>
       </span><ArrowUpRight className="ml-auto size-4 shrink-0 text-muted-foreground" />
     </button>)}
+    {opened && <SourcePanel close={() => open(undefined)}>
+      <CitationBody key={opened.citationId} turnId={result.turnId} hit={opened} />
+      {hits.length > 1 && <nav aria-label="切换依据" className="mt-auto flex flex-wrap items-center gap-2 border-t border-border p-4">
+        {hits.map(h => <button key={h.citationId} type="button" aria-pressed={opened === h}
+          onClick={() => show(h)} className="rounded-md px-2 py-1 text-sm hover:bg-muted aria-pressed:bg-blue-100 aria-pressed:text-blue-800">依据 {h.number}</button>)}
+      </nav>}
+    </SourcePanel>}
   </>;
 }
 

@@ -27,7 +27,7 @@ const action = "inline-flex shrink-0 items-center justify-center gap-1.5 rounded
 const blue = "inline-flex shrink-0 items-center gap-1 text-sm font-medium text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400";
 
 /** 旧查询完成时，本次选择、登录及清单必须仍与发起请求时相同。 */
-function useKnowledgeRead<T>(key: string, schema: z.ZodType<T>, body?: Record<string, unknown>) {
+export function useKnowledgeRead<T>(key: string, schema: z.ZodType<T>, body?: Record<string, unknown>) {
   const [result, setResult] = React.useState<{ key: string; data?: T; error?: string }>();
   const [retry, setRetry] = React.useState(0);
   const payload = body && JSON.stringify(body);
@@ -171,9 +171,33 @@ function Library({ libraries, kb, change, select }: {
   </>;
 }
 
-/** 原文面板复用原生对话框的焦点管理。按服务端游标翻页，关闭后恢复列表位置。 */
-function Preview({ target, close, choose }: { target: Target; close: () => void; choose?: (doc: DocumentItem) => void }) {
+/** 目录和消息共用原文侧栏；切换内容不重挂对话框，关闭回到初始触发器。 */
+export function SourcePanel({ close, children }: { close: () => void; children: React.ReactNode }) {
   const dialog = React.useRef<HTMLDialogElement>(null);
+  React.useLayoutEffect(() => {
+    const el = dialog.current!;
+    const trigger = document.activeElement;
+    el.showModal();
+    return () => {
+      el.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <dialog ref={dialog} aria-label="原文依据" onCancel={event => { event.preventDefault(); close(); }}
+      className="fixed inset-y-0 right-0 m-0 ml-auto h-dvh max-h-none w-full max-w-none bg-background p-0 text-foreground shadow-lg backdrop:bg-black/20 sm:max-w-[440px]">
+      <div className="flex h-full flex-col">
+        <header className="flex items-center justify-between border-b border-border p-4">
+          <b>原文依据</b><button type="button" title="关闭" aria-label="关闭原文" onClick={close}><X className="size-5" /></button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+/** 目录预览按服务端游标翻页。 */
+function Preview({ target, close, choose }: { target: Target; close: () => void; choose?: (doc: DocumentItem) => void }) {
   const [cursors, setCursors] = React.useState<string[]>([]);
   const { doc, locator } = target;
   const params = new URLSearchParams({ sourceVersion: doc.sourceVersion });
@@ -181,18 +205,8 @@ function Preview({ target, close, choose }: { target: Target; close: () => void;
   else if (locator) params.set("locator", locator);
   const result = useKnowledgeRead(`${doc.kbId}/documents/${doc.id}/preview?${params}`, pageSchema);
   const page = result.data?.documentId === doc.id && result.data.sourceVersion === doc.sourceVersion ? result.data : null;
-  React.useLayoutEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
   return (
-    <dialog ref={dialog} aria-label="原文依据" onCancel={event => { event.preventDefault(); close(); }}
-      className="fixed inset-y-0 right-0 m-0 ml-auto h-dvh max-h-none w-full max-w-lg bg-background p-0 text-foreground shadow-lg backdrop:bg-black/20">
-      <div className="flex h-full flex-col">
-        <header className="flex items-center justify-between border-b border-border p-4">
-          <b>原文依据</b><button type="button" title="关闭" aria-label="关闭原文" onClick={close}><X className="size-5" /></button>
-        </header>
+    <SourcePanel close={close}>
         <article key={params.toString()} className="min-h-0 flex-1 overflow-y-auto p-5 text-sm [overflow-wrap:anywhere]">
           {result.loading ? <p role="status">正在核对原文…</p> : !page ? <p role="alert">
             {result.error ?? "原文已变更，请重新选择"} <button className={blue} onClick={result.retry}>重试</button></p> : <>
@@ -213,7 +227,6 @@ function Preview({ target, close, choose }: { target: Target; close: () => void;
             <Plus className="size-4" />带入对话
           </button>}
         </footer>
-      </div>
-    </dialog>
+    </SourcePanel>
   );
 }

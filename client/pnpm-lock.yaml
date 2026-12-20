@@ -226,6 +226,9 @@ importers:
       dompurify:
         specifier: ^3.4.17
         version: 3.4.17
+      eventsource-parser:
+        specifier: 3.1.1
+        version: 3.1.1
       fuzzysort:
         specifier: ^3.1.0
         version: 3.1.0

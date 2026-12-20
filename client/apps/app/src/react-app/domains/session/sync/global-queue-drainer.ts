@@ -63,6 +63,20 @@ type WatchedSession = {
 };
 
 const watchedSessions = new Map<string, WatchedSession>();
+const managedSends = new Map<string, string>();
+
+/** 共用会话出队互斥，不把受管正文交给个人队列、持久化和模型故障重试。 */
+export function claimKnowledgeSlot(sessionId: string, messageId: string) {
+  if (managedSends.has(sessionId) || watchedSessions.get(sessionId)?.sendInFlight || hasComposerAutoSend(sessionId)
+    || hasPendingQueuedAdmission(getQueuedDrainState(sessionId))
+    || getComposerQueuedDrafts(useComposerStateStore.getState(), sessionId).length) return null;
+  managedSends.set(sessionId, messageId);
+  return () => {
+    if (managedSends.get(sessionId) !== messageId) return;
+    managedSends.delete(sessionId);
+    if (startRefs) void attemptDrain(sessionId);
+  };
+}
 let startRefs = 0;
 let unsubscribeComposerStore: (() => void) | null = null;
 let unsubscribeContexts: (() => void) | null = null;
@@ -397,7 +411,7 @@ function reconcileWatchedSessions() {
 
 async function attemptDrain(sessionId: string) {
   const watched = watchedSessions.get(sessionId);
-  if (!watched || watched.sendInFlight) return;
+  if (!watched || watched.sendInFlight || managedSends.has(sessionId)) return;
   const context = getQueuedSendContext(sessionId);
   if (!context) return;
   const nextItem = getNextComposerQueuedDraft(useComposerStateStore.getState(), sessionId, context.owner, getQueuedSendGeneration(sessionId));

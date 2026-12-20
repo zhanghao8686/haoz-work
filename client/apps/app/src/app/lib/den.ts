@@ -3079,6 +3079,24 @@ export function createDenClient(options: {
       });
     },
 
+    /** 与远程会话一样直接读响应流，避免桌面 JSON 桥缓冲整轮；问题不跟随跳转。 */
+    async askKnowledge(organizationId: string, body: Record<string, unknown>, signal: AbortSignal) {
+      const path = "/v1/kb/ask";
+      const response = await fetch(`${resolveRequestBaseUrl(baseUrls, path)}${path}`, {
+        method: "POST", signal, cache: "no-store", redirect: "error",
+        headers: {
+          Accept: "text/event-stream", "Content-Type": "application/json", "X-Work-Contract": "managed-v1",
+          Authorization: `Bearer ${token}`, [ORG_SCOPE_HEADER]: organizationId, [ORG_PROXY_HEADER]: organizationId,
+        },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new DenApiError(response.status, "ask_failed", "企业问答暂不可用");
+      if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
+        throw new DenApiError(426, "unsupported_contract", "请升级企业服务或客户端");
+      }
+      return response.body;
+    },
+
     /** 下载完整清单，不从浏览器缓存恢复权限。 */
     async getResourceSnapshot(orgId: string): Promise<DenManagedResourceSnapshot> {
       const payload = await requestJson<unknown>(baseUrls, "/v1/resources", {

@@ -228,9 +228,11 @@ function pluginSlashCommandName(file: CloudImportedPluginFile) {
 export const ReactSessionComposer = memo(function ReactSessionComposer(props: ComposerProps) {
   return <KnowledgeComposer workspace={props.knowledgeWorkspaceId} session={props.sessionId}
     draftOwner={props.draftScopeKey} draft={props.draft} change={props.onDraftChange}
-    blocked={!!props.knowledgeBlocked || props.submissionPreparing || props.busy || !!props.editing}
-    unsupported={!!(props.attachments.length || props.pastedText.length || Object.keys(props.mentions).length)}>
-    {accessory => <PersonalComposer {...props} topAccessory={accessory ? <>{props.topAccessory}{accessory}</> : props.topAccessory} />}
+    blocked={!!props.knowledgeBlocked || props.submissionPreparing || props.busy || !!props.editing || props.queuedCount > 0}
+    unsupported={!!(props.attachments.length || props.pastedText.length || Object.keys(props.mentions).length
+      || (props.selectedAgent && props.selectedAgent !== DEFAULT_AGENT_NAME))}>
+    {(accessory, confirming) => <PersonalComposer {...props} disabled={props.disabled || !!confirming}
+      topAccessory={accessory ? <>{props.topAccessory}{accessory}</> : props.topAccessory} />}
   </KnowledgeComposer>;
 });
 

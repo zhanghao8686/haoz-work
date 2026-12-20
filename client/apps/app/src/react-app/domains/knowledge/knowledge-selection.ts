@@ -8,8 +8,8 @@ export type KnowledgeScope =
   | { mode: "kbs"; kbIds: string[] }
   | { mode: "documents"; kbIds: string[]; documentIds: string[] };
 export type KnowledgeSelection = { scope: KnowledgeScope; draftText: string };
-export type KnowledgePick = KnowledgeSelection & { label: string; revision: string };
-export type KnowledgeDraft = { text: string; selected?: KnowledgePick; pending?: KnowledgePick };
+export type KnowledgePick = KnowledgeSelection & { label: string; revision: string; context?: string };
+export type KnowledgeDraft = { text: string; selected?: KnowledgePick; pending?: KnowledgePick; submitted?: string };
 
 /** 不用字符串拼接分隔符，避免不同工作区和会话碰撞。 */
 export function knowledgeOwner(user?: string | null, org?: string | null, workspace?: string | null, session?: string | null) {

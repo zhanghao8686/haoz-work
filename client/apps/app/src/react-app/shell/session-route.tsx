@@ -7,7 +7,7 @@ import { getSessionDraft, clearSessionDraft } from "@/react-app/domains/session/
 import { acknowledgePendingSession, beginPendingConversation, bindPendingConversationWorkspace, createPendingConversation, ensurePendingConversationGroup, pendingConversationAutoSendPayload, pendingConversationForRoute, publishPendingSideChat, usePendingConversationStore, withPendingSessionPublication, type PendingConversation } from "@/react-app/domains/session/chat/pending-conversation-store";
 import { PendingConversationView } from "@/react-app/domains/session/chat/pending-conversation";
 import { KnowledgeBaseView } from "@/react-app/domains/knowledge/knowledge-base-view";
-import { bringKnowledge, KnowledgeWorkspace } from "@/react-app/domains/knowledge/knowledge-composer";
+import { bringKnowledge, KnowledgeProvider } from "@/react-app/domains/knowledge/knowledge-composer";
 import { useManagedInventory } from "@/react-app/domains/cloud/use-managed-inventory";
 import { assignNewSessionGroup } from "@/react-app/domains/session/sidebar/session-management-store";
 import {
@@ -2840,6 +2840,7 @@ export function SessionRoute() {
     && selectedWorkspaceId && !remoteTaskRouteActive && !pendingConversation && !activityRouteActive ? {
       ...managedInventory, user: denAuth.verifiedIdentity.principalId, org: denAuth.verifiedIdentity.organizationId,
       workspace: selectedWorkspaceId, session: selectedSessionId || null, draftOwner: newTaskComposerContext?.draftOwnerKey,
+      createSession: () => handleCreateTaskInWorkspaceWithOpenMode(selectedWorkspaceId, "primary"),
     } : null;
   const agentExtensions = usePersonalAgentSessionExtensions(agentsRuntime, standingChatFeature, TextComposer);
   const standingChatSlot = selectedSessionId ? agentExtensions.renderStandingChat?.(selectedSessionId) : null;
@@ -3974,7 +3975,7 @@ export function SessionRoute() {
     <PersonalAgentsProvider value={agentsRuntime}>
     <ConnectionCardResolverProvider value={cloudCodingSlots.resolveCard}>
     <SessionExtensionsProvider value={sessionExtensions}>
-    <KnowledgeWorkspace.Provider value={knowledgeWorkspace}>
+    <KnowledgeProvider value={knowledgeWorkspace}>
     <SessionPage
       sandboxTrialNotice={<SandboxTrialNotice />}
       ref={composerImpressionRef}
@@ -4332,7 +4333,7 @@ export function SessionRoute() {
       onOpenKnowledge={() => setKnowledgeMainOpen(true)}
       onAccessibleTargetsChange={setPaletteAccessibleTargets}
     />
-    </KnowledgeWorkspace.Provider>
+    </KnowledgeProvider>
     </SessionExtensionsProvider>
     </ConnectionCardResolverProvider>
     </PersonalAgentsProvider>

@@ -1,11 +1,13 @@
 /** @jsxImportSource react */
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, ChevronDown, X } from "lucide-react";
+import { readManagedInventory } from "@/app/cloud/desktop-cloud-sync";
 import type { useManagedInventory } from "../cloud/use-managed-inventory";
 import { useComposerStateStore } from "../session/surface/composer-state-store";
 import { TextComposer } from "../session/surface/composer/text-composer";
 import { KnowledgeBaseView } from "./knowledge-base-view";
 import { knowledgeOwner, mergeQuestion, type KnowledgeSelection } from "./knowledge-selection";
+import { createKnowledgeRoom, RoomContext, useKnowledgeRoom } from "./knowledge-room";
 
 type Workspace = ReturnType<typeof useManagedInventory> & {
   user: string;
@@ -13,8 +15,20 @@ type Workspace = ReturnType<typeof useManagedInventory> & {
   workspace: string;
   session: string | null;
   draftOwner?: string | null;
+  createSession: () => Promise<string | null>;
 };
-export const KnowledgeWorkspace = createContext<Workspace | null>(null);
+const KnowledgeWorkspace = createContext<Workspace | null>(null);
+
+/** 只给当前主对话创建短期问答上下文。 */
+export function KnowledgeProvider({ value, children }: { value: Workspace | null; children: ReactNode }) {
+  const room = useMemo(() => value?.session && value.inventory.snapshot?.organizationId === value.org
+    ? createKnowledgeRoom({ user: value.user, org: value.org, workspace: value.workspace, session: value.session }) : null,
+  [value?.user, value?.org, value?.workspace, value?.session, value?.inventory.snapshot]);
+  useLayoutEffect(() => room?.connect(), [room]);
+  return <KnowledgeWorkspace.Provider value={value}><RoomContext.Provider value={room}>
+    {children}
+  </RoomContext.Provider></KnowledgeWorkspace.Provider>;
+}
 
 /** 目录与输入区只提交待确认选择，不代用户发送。 */
 export function bringKnowledge(work: Workspace, selection: KnowledgeSelection, label: string) {
@@ -23,7 +37,8 @@ export function bringKnowledge(work: Workspace, selection: KnowledgeSelection, l
   if (!owner || !snapshot || snapshot.organizationId !== work.org) return false;
   const store = useComposerStateStore.getState();
   store.setKnowledgeDraft(owner, {
-    ...(store.knowledgeDrafts[owner] ?? { text: "" }), pending: { ...selection, label, revision: snapshot.revision },
+    ...(store.knowledgeDrafts[owner] ?? { text: "" }),
+    pending: { ...selection, label, revision: snapshot.revision, context: crypto.randomUUID() },
   });
   return true;
 }
@@ -58,7 +73,7 @@ function Picker({ work, close }: { work: Workspace; close: () => void }) {
 type SlotProps = {
   workspace?: string | null; session?: string; draftOwner?: string; draft: string;
   change: (value: string) => void; unsupported: boolean; blocked: boolean;
-  children: (accessory?: ReactNode) => ReactNode;
+  children: (accessory?: ReactNode, confirming?: boolean) => ReactNode;
 };
 
 /** 仅主工作区的原输入框可接收选择；分屏、远程任务和侧边助手不继承。 */
@@ -74,6 +89,11 @@ export function KnowledgeComposer(props: SlotProps) {
 /** 选中资料后仍用工作区原有 Lexical 编辑器和 ComposerFrame，隔离个人引擎的工具、历史与附件。 */
 function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; work: Workspace }) {
   const [picker, setPicker] = useState(false);
+  const { room, turns, busy, stopping, queue } = useKnowledgeRoom();
+  const last = turns.at(-1);
+  const [creating, setCreating] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [regenerate, setRegenerate] = useState<string>();
   const draft = useComposerStateStore(s => s.knowledgeDrafts[owner]);
   const update = useComposerStateStore(s => s.setKnowledgeDraft);
   const root = useRef<HTMLDivElement>(null);
@@ -83,9 +103,49 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
   const available = snapshot && snapshot.organizationId === work.org;
   const valid = available && selected?.revision === snapshot.revision;
   const original = draft?.text || props.draft;
-  const incompatible = props.unsupported || props.blocked;
+  const incompatible = props.unsupported || props.blocked || creating;
   const stale = pending && (!available || pending.revision !== snapshot.revision);
-  const confirm = pending && (original || incompatible || stale);
+  const confirm = pending && (original || incompatible || stale || busy);
+  const uncertain = !busy && turns.find(t => t.phase === "unknown" || t.phase === "accepted");
+  const disabled = !!(incompatible || !valid || pending || uncertain || stopping || queue.length >= 3 || (draft?.text.length ?? 0) > 6000);
+
+  /** 首次只建空壳；由实际会话的编辑器核验并领取一次性交接。 */
+  async function submit() {
+    if (disabled || !draft?.text.trim() || !selected || useComposerStateStore.getState().knowledgeDrafts[owner] !== draft) return;
+    const id = crypto.randomUUID();
+    setNotice("");
+    if (room) {
+      if (room.enqueue(id, draft.text, selected)) update(owner, { selected, text: "" });
+      else setNotice("当前无法发送，请重新核验资料。");
+      return;
+    }
+    if (work.session) return;
+    const held = { ...draft, submitted: id };
+    update(owner, held);
+    setCreating(true);
+    try {
+      const session = await work.createSession();
+      const target = knowledgeOwner(work.user, work.org, work.workspace, session);
+      const drafts = useComposerStateStore.getState().knowledgeDrafts;
+      if (drafts[owner] !== held) return;
+      if (!target || drafts[target] || readManagedInventory().snapshot !== snapshot) {
+        update(owner, draft);
+        setNotice("会话或资料已变化，请核验后再发送。");
+        return;
+      }
+      update(target, held);
+      update(owner);
+    } catch {
+      if (useComposerStateStore.getState().knowledgeDrafts[owner] === held) update(owner, draft);
+      setNotice("会话创建失败，请重试。");
+    } finally { setCreating(false); }
+  }
+  useLayoutEffect(() => {
+    if (!room || !draft?.submitted || !selected || disabled || useComposerStateStore.getState().knowledgeDrafts[owner] !== draft) return;
+    const sent = room.enqueue(draft.submitted, draft.text, selected);
+    update(owner, { text: sent ? "" : draft.text, selected });
+    if (!sent) setNotice("未提交，请重新核验资料。");
+  }, [room, draft, selected, disabled, owner, update]);
   function apply() {
     if (!pending || !available || pending.revision !== snapshot.revision || incompatible) return;
     if (props.draft && !draft.text) props.change("");
@@ -99,29 +159,49 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
   }, [selected, picker, pending]);
   if (!available && !draft && !picker) return props.children();
   const accessory = <div className="flex min-w-0 flex-wrap items-center gap-2 px-4 pt-3 text-sm">
-    <button type="button" className="inline-flex items-center gap-1 text-blue-600 hover:underline dark:text-blue-400"
+    <button type="button" disabled={!!busy || creating} className="inline-flex items-center gap-1 text-blue-600 hover:underline dark:text-blue-400 disabled:opacity-50"
       onClick={() => setPicker(true)}><BookOpen className="size-4" />知识范围<ChevronDown className="size-3" /></button>
     {selected && <span className="inline-flex max-w-full min-w-0 items-center gap-2 rounded-md bg-blue-50 px-2 py-1 text-xs text-blue-800 dark:bg-blue-950 dark:text-blue-200">
       <span className="truncate" title={valid ? selected.label : undefined}>{valid ? selected.label : "资料待核验"}</span>
-      <button type="button" title="移除资料" aria-label="移除资料" onClick={() => update(owner, draft.text ? { text: draft.text } : undefined)}>
+      <button type="button" disabled={!!busy || creating} title="移除资料" aria-label="移除资料" onClick={() => update(owner, draft.text ? { text: draft.text } : undefined)}>
         <X className="size-3.5" />
       </button>
     </span>}
     {confirm && <div role="alert" className="flex w-full flex-wrap items-center gap-3 text-sm">
-      <span>{stale ? "资料已变化，请重新选择。" : incompatible ? "请先结束当前操作，移除附件和工具。" : "输入区已有草稿，是否带入所选资料？"}</span>
+      <span>{stale ? "资料已变化，请重新选择。" : incompatible || busy ? "请先结束当前操作，移除附件、工具或自定义助手。" : "输入区已有草稿，是否带入所选资料？"}</span>
       <button type="button" onClick={() => update(owner, selected || draft.text ? { ...draft, pending: undefined } : undefined)}>保留草稿</button>
-      {!incompatible && !stale && <button type="button" className="font-medium text-blue-600" onClick={apply}>合并到对话</button>}
+      {!incompatible && !busy && !stale && <button type="button" className="font-medium text-blue-600" onClick={apply}>合并到对话</button>}
     </div>}
     {!selected && draft?.text && !pending && <>
       <span className="text-xs text-muted-foreground">未发送。请重新选择资料。</span>
       <button type="button" onClick={() => update(owner)}>清空并退出</button>
     </>}
+    {busy && <button type="button" onClick={room?.stop} disabled={stopping} className="ml-auto text-red-600">
+      {stopping ? "正在停止" : "停止生成"}
+    </button>}
+    {!!queue.length && <button type="button" onClick={room?.clearQueue}>取消排队（{queue.length}）</button>}
+    {uncertain && <button type="button" onClick={() => room?.reconcile(uncertain)}>核对原消息状态</button>}
+    {last?.question && selected && !busy && !disabled && !draft.text && (regenerate === selected.context
+      ? <div className="flex w-full flex-wrap gap-2" role="alert">
+          <span>按当前范围重新生成，可能新增费用。</span>
+          <button type="button" onClick={() => setRegenerate(undefined)}>取消</button>
+          <button type="button" className="text-blue-600" onClick={() => {
+            setRegenerate(undefined);
+            if (room?.state.getState().busy) return;
+            const pick = { ...selected, context: crypto.randomUUID() };
+            if (room?.enqueue(crypto.randomUUID(), last.question!, pick)) update(owner, { selected: pick, text: "" });
+          }}>确认重新生成</button>
+        </div>
+      : <button type="button" onClick={() => setRegenerate(selected.context)}>重新生成</button>)}
+    {notice && <span role="alert">{notice}</span>}
     {picker && <Picker work={work} close={() => setPicker(false)} />}
   </div>;
-  if (!draft || (!selected && !draft.text)) return props.children(accessory);
+  if (!draft || (!selected && !draft.text)) return props.children(accessory, !!pending);
   return <div ref={root} data-knowledge-composer>
-    <TextComposer draft={draft.text} label="基于所选资料提问" topAccessory={accessory} sendLabel="发送"
+    <TextComposer draft={draft.text} label="基于所选资料提问" topAccessory={accessory} sendLabel={busy ? "加入队列" : "发送"}
+      status={draft.text.length > 6000 ? "问题不能超过 6000 字" : !valid ? "请重新选择资料" : busy ? "企业问答中" :
+        uncertain ? "结果待核实" : last?.phase === "cancelled" ? "已停止" : last?.phase === "failed" ? "未完成" : "企业默认模型"}
       onDraftChange={text => update(owner, !selected && !pending && !text ? undefined : { ...draft, text })}
-      disabled sending={false} onSend={() => {}} />
+      disabled={disabled} sending={creating} onSend={submit} />
   </div>;
 }

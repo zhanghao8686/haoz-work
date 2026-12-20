@@ -89,7 +89,12 @@ export function KnowledgeComposer(props: SlotProps) {
 /** 选中资料后仍用工作区原有 Lexical 编辑器和 ComposerFrame，隔离个人引擎的工具、历史与附件。 */
 function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; work: Workspace }) {
   const [picker, setPicker] = useState(false);
-  const { room, turns, busy, stopping, queue } = useKnowledgeRoom();
+  const { room, turns, busy, stopping, queue, picking } = useKnowledgeRoom();
+  useLayoutEffect(() => {
+    if (!room || !picking) return;
+    room.state.setState({ picking: false });
+    setPicker(true);
+  }, [room, picking]);
   const last = turns.at(-1);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");

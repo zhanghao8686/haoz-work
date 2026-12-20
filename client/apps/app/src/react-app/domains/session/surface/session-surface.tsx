@@ -178,6 +178,7 @@ import {
   useComposerStateStore,
 } from "./composer-state-store";
 import { MessageList } from "@/components/chat/message-list";
+import { useKnowledgeTimeline } from "../../knowledge/knowledge-transcript";
 import { MessageListProvider, type DispatchAction } from "@/components/chat/message-list-provider";
 import { NoCreatedSkillSharing, type CreatedSkillSharingProviderProps } from "@/react-app/kernel/created-skill-sharing";
 import { useSessionExtensions } from "@/react-app/kernel/session-extensions";
@@ -1134,6 +1135,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
 }
 
 function WorkspaceSessionSurface(props: SessionSurfaceProps) {
+  const knowledgeTurns = useKnowledgeTimeline(props.workspaceId, props.chatPane === "secondary" ? null : props.sessionId);
   const SkillSharingProvider = props.skillSharingProvider ?? NoCreatedSkillSharing;
   const extensions = useSessionExtensions();
   const extensionOwnsSession = extensions.ownedSessionIds.has(props.sessionId);
@@ -3886,7 +3888,7 @@ function WorkspaceSessionSurface(props: SessionSurfaceProps) {
               null
             ) : (
               <>
-              {snapshot && renderedMessages.length === 0 ? <extensions.Greeting sessionId={props.sessionId} setPrompt={handleMessageListSetPrompt} /> : null}
+              {snapshot && renderedMessages.length === 0 && !knowledgeTurns.length ? <extensions.Greeting sessionId={props.sessionId} setPrompt={handleMessageListSetPrompt} /> : null}
               <DevProfiler id="MessageList">
                 <OpenTargetProvider
                   client={props.client}
@@ -3945,6 +3947,7 @@ function WorkspaceSessionSurface(props: SessionSurfaceProps) {
                       >
                         <SandboxActivityContext.Provider value={sandboxActivity}>
                         <MessageList
+                          extraTurns={knowledgeTurns}
                           messageIdReplacements={pendingReconciliation.messageIdReplacements}
                           viewport={messageViewport}
                           messages={visibleMessages}

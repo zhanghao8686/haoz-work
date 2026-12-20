@@ -71,6 +71,7 @@ import { TaskSuggestions } from "@/components/chat/task-suggestions"
 import { useSessionReferencesMaybe, type SessionReferences } from "@/components/chat/session-reference-context"
 import { SessionReferenceLink } from "@/components/chat/session-reference-link"
 import { ProgressiveMessageList, type MessageListViewport } from "@/components/chat/progressive-message-list"
+import { mergeTimeline } from "./merge-timeline"
 import {
   DescriptiveButtonContent,
   DescriptiveButtonDescription,
@@ -1803,6 +1804,7 @@ export interface RunSyncHealth {
 }
 
 interface MessageListProps {
+  extraTurns?: { key: string; createdAt: number; content: React.ReactNode }[]
   messages: UIMessage[]
   messageIdReplacements?: ReadonlyMap<string, string>
   status: ThreadStatus
@@ -1824,7 +1826,7 @@ export function shouldShowRunReconnecting(status: ThreadStatus, syncDegraded: bo
   return status === "submitted" || status === "streaming" || status === "retrying"
 }
 
-export function MessageList({ messages, messageIdReplacements, status, activityStatus, retryStatus, syncHealth, viewport, sessionErrorHandled = false, trailing, fallbackRunStartedAt = null }: MessageListProps) {
+export function MessageList({ messages, extraTurns, messageIdReplacements, status, activityStatus, retryStatus, syncHealth, viewport, sessionErrorHandled = false, trailing, fallbackRunStartedAt = null }: MessageListProps) {
   const { workspaceId, sessionId, onStopSubagentSession, resolveReplyModelTitle, autoRoutes, resolveAutoRouteName } = useMessageList()
   const workingModel = React.useMemo<WorkingModel | null>(() => {
     const lastUser = messages.findLastIndex((message) => message.role === "user")
@@ -1897,6 +1899,8 @@ export function MessageList({ messages, messageIdReplacements, status, activityS
   const latestUserMessageId = React.useMemo(() => messages.findLast((message) => message.role === "user")?.id, [messages])
   const visibleMessages = React.useMemo(() => dedupeRenderedTurnErrors(joinRecoveredReplies(withoutSilentSteps(messages))), [messages]);
   const items = React.useMemo(() => groupMessages(visibleMessages, status), [visibleMessages, status]);
+  const timeline = React.useMemo(() => mergeTimeline(items, extraTurns ?? [], item =>
+    getMessageCreated(isMessageGroup(item) ? item.messages[0]!.message : item.message)), [items, extraTurns])
   const lastVisibleIndex = visibleMessages.length - 1;
   const error = useSessionErrorMessage();
   const hasSessionErrorMessage = React.useMemo(() => messages.some(isSessionErrorMessage), [messages])
@@ -1933,15 +1937,16 @@ export function MessageList({ messages, messageIdReplacements, status, activityS
       currentToolCallIds={currentToolCallIds}
     >
       <ProgressiveMessageList
-        groups={items}
+        groups={timeline}
         groupKeyReplacements={messageIdReplacements}
         priorityMessageId={latestUserMessageId}
         viewport={viewport}
         className="@container/message-list"
-        getGroupKey={(item) => isMessageGroup(item) ? item.messages[0]?.message.id ?? "empty-assistant-group" : item.message.id}
-        getMessageIds={(item) => isMessageGroup(item) ? item.messages.flatMap(({ message }) => [message.id, `${message.id}:steps`]) : [item.message.id]}
-        header={messages.length === 0 && <TaskSuggestions className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-3 md:px-5 md:pb-5 grow" />}
+        getGroupKey={(item) => "content" in item ? item.key : isMessageGroup(item) ? item.messages[0]?.message.id ?? "empty-assistant-group" : item.message.id}
+        getMessageIds={(item) => "content" in item ? [item.key] : isMessageGroup(item) ? item.messages.flatMap(({ message }) => [message.id, `${message.id}:steps`]) : [item.message.id]}
+        header={messages.length === 0 && !extraTurns?.length && <TaskSuggestions className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-3 md:px-5 md:pb-5 grow" />}
         renderGroup={(item) => {
+        if ("content" in item) return item.content
         if (isMessageGroup(item)) {
           return (
             <MemoizedMessageGroup

@@ -13,7 +13,7 @@ export type Turn = {
   phase: Progress["phase"] | "queued" | "completed" | "failed" | "cancelled" | "unknown" | "revoked" | "source_changed" | "expired";
   reason?: string; result?: Answer;
 };
-type State = { turns: Turn[]; queue: string[]; busy?: string; stopping?: boolean };
+type State = { turns: Turn[]; queue: string[]; busy?: string; stopping?: boolean; picking?: boolean };
 const empty = createStore<State>(() => ({ turns: [], queue: [] }));
 
 /** 同一会话的每次读写都由当前登录决定，URL 不放正文。 */

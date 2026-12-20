@@ -108,9 +108,9 @@ class DenAuthContractTest {
                         .content(objectMapper.writeValueAsString(Map.of("organizationId", orgB.getId()))))
                 .andExpect(status().isForbidden());
 
-        // 7. 撤销成员资格后原 Token 立刻失效（403）
+        // 7. 撤销成员资格时同步吊销登录会话，原 Token 未认证（401）。
         organizationFacade.revokeMember(orgA.getId(), memberA.getUserId());
         mockMvc.perform(get("/v1/me").header("Authorization", "Bearer " + token))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 }

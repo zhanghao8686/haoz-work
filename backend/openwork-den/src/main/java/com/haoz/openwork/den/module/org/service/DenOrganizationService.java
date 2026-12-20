@@ -1,6 +1,7 @@
 package com.haoz.openwork.den.module.org.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.crypto.TokenHashUtil;
@@ -49,6 +50,26 @@ public class DenOrganizationService implements DenOrganizationFacade {
     private final DenOrganizationInviteDao inviteDao;
     private final GatewayKeyFacade gatewayKeyFacade;
     private final ObjectMapper objectMapper;
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    /** 组织行作为策略写入和敏感操作交接的共同串行化点。 */
+    @Override
+    public void lockPolicy(String organizationId, boolean exclusive) {
+        sqlSession.clearCache();
+        var org = organizationDao.selectOne(new LambdaQueryWrapper<DenOrganizationEntity>()
+                .select(DenOrganizationEntity::getId).eq(DenOrganizationEntity::getId, organizationId)
+                .last(exclusive ? "FOR UPDATE" : "FOR SHARE"));
+        if (org == null) throw DenApiException.notFound("组织不存在");
+    }
+
+    /** 只包含最后一次校验和提交，不等待模型回包。 */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public <T> T dispatch(String organizationId, java.util.function.Supplier<T> submit) {
+        lockPolicy(organizationId, false);
+        requireActiveOrganization(organizationId);
+        return submit.get();
+    }
 
     /** 绑定组织被删除或暂停后不再允许管理访问。 */
     @Override
@@ -200,6 +221,7 @@ public class DenOrganizationService implements DenOrganizationFacade {
             throw DenApiException.badRequest("invite_expired", "邀请已过期");
         }
 
+        lockPolicy(invite.getOrganizationId(), true);
         DenOrganizationEntity org = requireActiveOrganization(invite.getOrganizationId());
         assertSeatAvailable(org);
 
@@ -220,10 +242,19 @@ public class DenOrganizationService implements DenOrganizationFacade {
             member.setJoinedAt(LocalDateTime.now());
             memberDao.insert(member);
         } else {
+            if (!"revoked".equals(member.getStatus())) throw DenApiException.conflict("member_already_exists", "成员状态已变化");
+            // 历史数据也必须先完成清理，再允许激活。任一清理失败则整个激活事务回滚。
+            revokeAccess(org.getId(), user.getId(), member.getRole());
             member.setRole(invite.getRole());
             member.setStatus("active");
             member.setRevokedAt(null);
-            memberDao.updateById(member);
+            member.setJoinedAt(LocalDateTime.now());
+            memberDao.update(null, new LambdaUpdateWrapper<DenOrganizationMemberEntity>()
+                    .eq(DenOrganizationMemberEntity::getId, member.getId())
+                    .set(DenOrganizationMemberEntity::getRole, member.getRole())
+                    .set(DenOrganizationMemberEntity::getJoinedAt, member.getJoinedAt())
+                    .set(DenOrganizationMemberEntity::getStatus, "active")
+                    .set(DenOrganizationMemberEntity::getRevokedAt, null));
         }
 
         invite.setStatus("accepted");
@@ -234,19 +265,24 @@ public class DenOrganizationService implements DenOrganizationFacade {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateMemberRole(String organizationId, String userId, String newRole) {
+        lockPolicy(organizationId, true);
         requireActiveOrganization(organizationId);
         String targetRole = StringUtils.isBlank(newRole) ? "" : newRole.trim().toLowerCase(Locale.ROOT);
         if (!VALID_ROLES.contains(targetRole)) {
             throw DenApiException.badRequest("invalid_role", "非法角色: " + newRole);
         }
         DenOrganizationMemberEntity member = requireActiveMembership(organizationId, userId);
+        String before = member.getRole();
+        if (targetRole.equals(before)) return;
         member.setRole(targetRole);
         memberDao.updateById(member);
+        events.publishEvent(new AccessChange(organizationId, userId, before, targetRole));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void revokeMember(String organizationId, String userId) {
+        lockPolicy(organizationId, true);
         requireActiveOrganization(organizationId);
         DenOrganizationMemberEntity member = findMember(organizationId, userId);
         if (member == null) {
@@ -259,7 +295,12 @@ public class DenOrganizationService implements DenOrganizationFacade {
         member.setRevokedAt(LocalDateTime.now());
         memberDao.updateById(member);
 
-        // 联动吊销该成员在该组织下的网关密钥
+        revokeAccess(organizationId, userId, member.getRole());
+    }
+
+    /** 撤销与再入职使用相同的幂等清理。 */
+    private void revokeAccess(String organizationId, String userId, String role) {
+        events.publishEvent(new AccessChange(organizationId, userId, role, null));
         gatewayKeyFacade.revokeKeysByMember(organizationId, userId);
     }
 
@@ -318,6 +359,7 @@ public class DenOrganizationService implements DenOrganizationFacade {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DenOrganizationEntity updateOrganization(String organizationId, String name, String status, Integer seatLimit) {
+        lockPolicy(organizationId, true);
         DenOrganizationEntity org = organizationDao.selectById(organizationId);
         if (org == null) {
             throw DenApiException.notFound("组织不存在");
@@ -329,6 +371,10 @@ public class DenOrganizationService implements DenOrganizationFacade {
             String normalizedStatus = status.trim().toLowerCase(Locale.ROOT);
             if (!Set.of("active", "suspended", "archived").contains(normalizedStatus)) {
                 throw DenApiException.badRequest("invalid_status", "不支持的组织状态: " + status);
+            }
+            if ("active".equals(org.getStatus()) && !"active".equals(normalizedStatus)) {
+                events.publishEvent(new AccessChange(organizationId, null, null, null));
+                gatewayKeyFacade.revokeKeysByOrganization(organizationId);
             }
             org.setStatus(normalizedStatus);
         }

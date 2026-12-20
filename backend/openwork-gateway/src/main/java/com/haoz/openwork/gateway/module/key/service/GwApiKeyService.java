@@ -7,6 +7,7 @@ import com.haoz.openwork.common.crypto.TokenHashUtil;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.gateway.api.GatewayKeyFacade;
+import com.haoz.openwork.gateway.module.credential.service.GwMemberProviderCredentialService;
 import com.haoz.openwork.gateway.module.key.dao.GwApiKeyDao;
 import com.haoz.openwork.gateway.module.key.domain.entity.GwApiKeyEntity;
 import com.haoz.openwork.gateway.module.key.domain.vo.GwIssuedKeyVO;
@@ -35,6 +36,7 @@ public class GwApiKeyService implements GatewayKeyFacade {
     private static final Duration CACHE_TTL = Duration.ofMinutes(10);
 
     private final GwApiKeyDao apiKeyDao;
+    private final GwMemberProviderCredentialService credentials;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
 
@@ -70,21 +72,13 @@ public class GwApiKeyService implements GatewayKeyFacade {
     }
 
     /**
-     * 实时校验 ow_gw_* 网关密钥有效性（优先命中 Redis 缓存，未命中回源 gateway.gw_api_key，零反向依赖 den 库）。
+     * 凭据是否有效只认数据库，迟到写入的缓存不能让旧密钥复活。
      */
     public AuthenticatedKey authenticateKey(String rawKey) {
         if (!StringUtils.hasText(rawKey) || !rawKey.startsWith("ow_gw_")) {
             throw DenApiException.unauthorized("无效的网关 API Key");
         }
         String keyHash = TokenHashUtil.sha256Hex(rawKey.trim());
-        String cached = redisTemplate.opsForValue().get(CACHE_KEY_PREFIX + keyHash);
-        if (StringUtils.hasText(cached)) {
-            try {
-                return objectMapper.readValue(cached, AuthenticatedKey.class);
-            } catch (Exception ignored) {
-            }
-        }
-
         GwApiKeyEntity entity = apiKeyDao.selectOne(new LambdaQueryWrapper<GwApiKeyEntity>()
                 .eq(GwApiKeyEntity::getKeyHash, keyHash));
         if (entity == null || !"active".equals(entity.getStatus())) {
@@ -96,7 +90,6 @@ public class GwApiKeyService implements GatewayKeyFacade {
 
         AuthenticatedKey principal = new AuthenticatedKey(
                 entity.getId(), entity.getOrganizationId(), entity.getUserId(), entity.getProviderId());
-        cacheKeyPrincipal(keyHash, principal);
         return principal;
     }
 
@@ -106,6 +99,7 @@ public class GwApiKeyService implements GatewayKeyFacade {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public int revokeKeysByMember(String organizationId, String userId) {
+        credentials.revokeAll(organizationId, userId);
         List<GwApiKeyEntity> activeKeys = apiKeyDao.selectList(new LambdaQueryWrapper<GwApiKeyEntity>()
                 .eq(GwApiKeyEntity::getOrganizationId, organizationId)
                 .eq(GwApiKeyEntity::getUserId, userId)
@@ -119,7 +113,7 @@ public class GwApiKeyService implements GatewayKeyFacade {
                 .eq(GwApiKeyEntity::getStatus, "active")
                 .set(GwApiKeyEntity::getStatus, "revoked"));
         for (GwApiKeyEntity key : activeKeys) {
-            redisTemplate.delete(CACHE_KEY_PREFIX + key.getKeyHash());
+            clearCachedPrincipal(key.getKeyHash());
         }
         return updated;
     }
@@ -129,6 +123,7 @@ public class GwApiKeyService implements GatewayKeyFacade {
      */
     @Transactional(rollbackFor = Exception.class)
     public int revokeKeysByOrganization(String organizationId) {
+        credentials.revokeAll(organizationId, null);
         List<GwApiKeyEntity> activeKeys = apiKeyDao.selectList(new LambdaQueryWrapper<GwApiKeyEntity>()
                 .eq(GwApiKeyEntity::getOrganizationId, organizationId)
                 .eq(GwApiKeyEntity::getStatus, "active"));
@@ -140,9 +135,15 @@ public class GwApiKeyService implements GatewayKeyFacade {
                 .eq(GwApiKeyEntity::getStatus, "active")
                 .set(GwApiKeyEntity::getStatus, "revoked"));
         for (GwApiKeyEntity key : activeKeys) {
-            redisTemplate.delete(CACHE_KEY_PREFIX + key.getKeyHash());
+            clearCachedPrincipal(key.getKeyHash());
         }
         return updated;
+    }
+
+    /** 缓存没有鉴权能力，缓存清理故障不得回滚数据库吊销。 */
+    private void clearCachedPrincipal(String hash) {
+        try { redisTemplate.delete(CACHE_KEY_PREFIX + hash); }
+        catch (org.springframework.dao.DataAccessException ignored) { /* 旧摘要按原 TTL 到期。 */ }
     }
 
     private void cacheKeyPrincipal(String keyHash, AuthenticatedKey principal) {

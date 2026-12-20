@@ -17,6 +17,15 @@ public interface DenOrganizationFacade {
     /** 旧组织保留非知识业务；显式关闭试点后不允许回落到旧分发模式。 */
     enum ManagedWork { LEGACY, DISABLED, KNOWLEDGE }
 
+    /** 组织策略变更须在原事务内通知知识、登录等持有授权数据的模块。 */
+    record AccessChange(String organizationId, String userId, String previousRole, String currentRole) {}
+
+    /** 先锁组织再处理授权、文档与轮次；读侧只持有共享锁。 */
+    void lockPolicy(String organizationId, boolean exclusive);
+
+    /** 在同一授权窗口内完成校验与异步请求交接，不在事务里等待模型。 */
+    <T> T dispatch(String organizationId, java.util.function.Supplier<T> submit);
+
     /** 按当前有效组织读取首批服务端策略，不使用客户端传入的功能声明。 */
     ManagedWork managedWork(String organizationId);
 

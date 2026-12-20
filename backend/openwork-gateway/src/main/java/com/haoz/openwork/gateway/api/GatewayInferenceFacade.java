@@ -24,7 +24,8 @@ public interface GatewayInferenceFacade {
 
     record Target(String providerId, String alias, String model, String baseUrl) {}
     record Call(String org, String user, String role, Purpose purpose, String turnId, Instant deadline,
-                String dataClass, Target primary, List<Target> backups, Runnable recheck) {}
+                String dataClass, Target primary, List<Target> backups, Runnable recheck,
+                java.util.function.Consumer<Runnable> dispatch) {}
     record Result(String requestId, String model, JsonNode body) {}
 
     /** 没有获准路由返回空，已尝试但失败用受控异常区分。 */

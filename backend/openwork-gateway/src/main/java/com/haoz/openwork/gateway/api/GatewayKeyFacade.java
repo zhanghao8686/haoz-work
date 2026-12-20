@@ -16,4 +16,7 @@ public interface GatewayKeyFacade {
      * @return 被吊销的密钥数量
      */
     int revokeKeysByMember(String organizationId, String userId);
+
+    /** 停用组织时同时撤销全部终端的网关凭据。 */
+    int revokeKeysByOrganization(String organizationId);
 }

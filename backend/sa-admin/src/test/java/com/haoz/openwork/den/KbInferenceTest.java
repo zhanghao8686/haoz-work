@@ -10,6 +10,7 @@ import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
 import com.haoz.openwork.den.module.kb.service.KbScope;
 import com.haoz.openwork.den.module.kb.service.KbTurnRetention;
+import com.haoz.openwork.den.module.kb.service.KbTurnService;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import com.haoz.openwork.den.api.DenInventoryFacade;
 import com.haoz.openwork.gateway.api.GatewayInferenceFacade.Purpose;
@@ -62,6 +63,7 @@ class KbInferenceTest {
     @LocalServerPort private int port;
     @Autowired private ObjectMapper json;
     @Autowired private KbTurnRetention retention;
+    @Autowired private KbTurnService turns;
     @Autowired private DenInventoryFacade inventory;
     private final HttpClient http = HttpClient.newHttpClient();
     private String login;
@@ -228,6 +230,126 @@ class KbInferenceTest {
     private String accepted(String stream) throws Exception {
         return json.readTree(stream.lines().filter(line -> line.startsWith("data:")).findFirst().orElseThrow()
                 .substring(5)).path("turnId").asText();
+    }
+
+    /** 每次保存都携带后台实际读到的库修订。 */
+    private void grants(List<String> users, List<String> roles, String status) {
+        libraries.updateKb(f.org(), f.library(), Map.of("userIds", users, "roles", roles, "status", status,
+                "expectedRevision", libraries.revision(f.org(), f.library())), "admin:1", "测试");
+    }
+
+    /** 持有另一有效来源者保留历史；失去最后来源后，父子两轮都不能复活。 */
+    @Test
+    void revokeLastSourceOnly() throws Exception {
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null)));
+        responseText = claim(1, QUOTE, "400 元");
+        grants(List.of(f.employee()), List.of("member"), "active");
+        var parent = question("住宿限额");
+        String first = accepted(ask(parent).body());
+        var follow = question("住宿");
+        follow.put("parentTurnId", first);
+        String second = accepted(ask(follow).body());
+        String other = auth.issueSession(f.other(), f.org(), "desktop");
+        String original = login;
+        login = other;
+        var peer = question("住宿限额");
+        peer.put("inventoryRevision", inventory.authorize(f.org(), f.other()).revision());
+        String third = accepted(ask(peer).body());
+        login = original;
+        grants(List.of(), List.of("member"), "active");
+        assertThat(history("/" + second, login, "").body()).contains("400 元");
+        orgs.updateMemberRole(f.org(), f.employee(), "admin");
+        orgs.updateMemberRole(f.org(), f.employee(), "member");
+        assertThat(history("/" + first, login, "").statusCode()).isEqualTo(404);
+        assertThat(history("/" + second, login, "").statusCode()).isEqualTo(404);
+        assertThat(history("/" + third, other, "").body()).contains("400 元");
+        assertThat(ask(parent).statusCode()).isEqualTo(404);
+        assertThat(ask(question("住宿")).body()).contains("400 元");
+        grants(List.of(), List.of("member"), "archived");
+        grants(List.of(), List.of("member"), "active");
+        assertThat(history("/" + third, other, "").statusCode()).isEqualTo(404);
+        assertThat(sent).hasSize(4);
+    }
+
+    /** 在模型尚未返回时撤回，再次授权也不能使已取消的请求重新写回。 */
+    @Test
+    void revokeWhileWaiting() throws Exception {
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null)));
+        status = 202;
+        responseText = claim(1, QUOTE, "400 元");
+        var input = question("住宿");
+        var pending = http.sendAsync(askRequest(input), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(received.await(3, TimeUnit.SECONDS)).isTrue();
+        grants(List.of(), List.of(), "active");
+        grants(List.of(f.employee()), List.of(), "active");
+        String stream = pending.get(2, TimeUnit.SECONDS).body();
+        release.countDown();
+        assertThat(stream).contains("event:error", "access_revoked").doesNotContain("event:delta", "event:citations", "400 元");
+        assertThat(history("/" + accepted(stream), login, "").statusCode()).isEqualTo(404);
+        assertThat(history("", login, "").body()).contains("revoked").doesNotContain("住宿");
+        assertThat(ask(input).statusCode()).isEqualTo(404);
+        assertThat(sent).hasSize(1);
+    }
+
+    /** 仅移除冗余来源不能中断另一条角色规则仍覆盖的请求。 */
+    @Test
+    void keepRunningWithRemainingRole() throws Exception {
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null)));
+        grants(List.of(f.employee()), List.of("member"), "active");
+        status = 202;
+        responseText = claim(1, QUOTE, "400 元");
+        var pending = http.sendAsync(askRequest(question("住宿")), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(received.await(3, TimeUnit.SECONDS)).isTrue();
+        grants(List.of(), List.of("member"), "active");
+        release.countDown();
+        assertThat(pending.get(3, TimeUnit.SECONDS).body()).contains("event:done", "400 元").doesNotContain("event:error");
+        assertThat(sent).hasSize(1);
+    }
+
+    /** 在执行权领取前、完成写回前及结果释放前撤权，提交后的重验均须失败。 */
+    @Test
+    void revokeBeforeStartSaveAndReopen() throws Exception {
+        var owner = new KbTurnService.Owner(f.org(), f.employee(), "ws", "chat");
+        for (int boundary = 0; boundary < 3; boundary++) {
+            var input = new KbTurnService.Submission(UUID.randomUUID().toString(),
+                    "住宿", inventory.authorize(f.org(), f.employee()).revision(), null,
+                    new KbScope("kbs", List.of(f.library()), List.of()), 5);
+            var id = turns.accept(owner, input).id();
+            var empty = json.createObjectNode().put("outcome", "no_evidence");
+            if (boundary > 0) turns.start(owner, id);
+            if (boundary > 1) turns.complete(owner, id, empty, json.createArrayNode());
+            grants(List.of(), List.of(), "active");
+            grants(List.of(f.employee()), List.of(), "active");
+            assertThatThrownBy(() -> turns.start(owner, id)).isInstanceOf(DenApiException.class);
+            assertThatThrownBy(() -> turns.complete(owner, id, empty, json.createArrayNode())).isInstanceOf(DenApiException.class);
+            assertThatThrownBy(() -> turns.content(owner, id)).isInstanceOf(DenApiException.class);
+            assertThat(history("/" + id, login, "").statusCode()).isEqualTo(404);
+        }
+        assertThat(sent).isEmpty();
+    }
+
+
+    /** 离职后旧的终端和个人授权不可在重新入职时使用，组织停用也撤回已保存回答。 */
+    @Test
+    void rejoinStartsClean() throws Exception {
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null)));
+        responseText = claim(1, QUOTE, "400 元");
+        String first = accepted(ask(question("住宿")).body());
+        var before = orgs.listOrganizationMembers(f.org()).stream().filter(m -> m.userId().equals(f.employee())).findFirst().orElseThrow();
+        orgs.revokeMember(f.org(), f.employee());
+        var invitation = orgs.inviteMember(f.org(), before.email(), "member", "admin:1");
+        orgs.acceptInvite(invitation, "甲一", UUID.randomUUID().toString());
+        assertThat(auth.resolve(login, f.org())).isEmpty();
+        login = auth.issueSession(f.employee(), f.org(), "desktop");
+        assertThat(inventory.authorize(f.org(), f.employee()).grants()).isEmpty();
+        grants(List.of(f.employee()), List.of(), "active");
+        assertThat(history("/" + first, login, "").statusCode()).isEqualTo(404);
+        String fresh = accepted(ask(question("住宿")).body());
+        orgs.updateOrganization(f.org(), null, "suspended", null);
+        orgs.updateOrganization(f.org(), null, "active", null);
+        assertThat(auth.resolve(login, f.org())).isEmpty();
+        login = auth.issueSession(f.employee(), f.org(), "desktop");
+        assertThat(history("/" + fresh, login, "").statusCode()).isEqualTo(404);
     }
 
     /** 多页本人历史、跨轮次猜测、重复原句和 UTF-16 偏移。 */

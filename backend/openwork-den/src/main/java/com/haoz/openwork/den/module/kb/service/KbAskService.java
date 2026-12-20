@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.api.DenSessionFacade;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.kb.domain.entity.KbTurnEntity;
 import com.haoz.openwork.den.module.kb.service.KbTurnService.Owner;
 import com.haoz.openwork.den.module.kb.service.KbTurnService.Receipt;
@@ -38,6 +39,7 @@ public class KbAskService {
     private final KbEmbeddingClient models;
     private final KbEvidenceVerifier verifier;
     private final DenSessionFacade sessions;
+    private final DenOrganizationFacade organizations;
     private final GatewayUsageFacade usage;
     private final ObjectMapper json;
     private final ThreadPoolTaskExecutor kbAnswerExecutor;
@@ -56,7 +58,7 @@ public class KbAskService {
     public void stopCancelled() {
         if (streams.isEmpty()) return;
         var stopped = turns.stoppedIds(streams.stream().map(stream -> stream.id).distinct().toList());
-        streams.forEach(stream -> { if (stopped.contains(stream.id)) stream.interrupt(); });
+        streams.forEach(stream -> { if (stopped.containsKey(stream.id)) stream.interrupt(stopped.get(stream.id)); });
     }
 
     /** SSE 前确定协议、身份、范围、版本和幂等结果；新老参数不得混淆。 */
@@ -99,7 +101,7 @@ public class KbAskService {
         private boolean terminal;
         private volatile boolean detached;
         private Thread worker;
-        private boolean interrupted;
+        private volatile String stopReason;
 
         /** 异步线程只使用请求时确定的身份，不依赖线程本地登录状态。 */
         Stream(DenRequestContext login, Owner owner, Receipt receipt, Submission input) {
@@ -134,7 +136,7 @@ public class KbAskService {
                     case "revision_conflict" -> "source_changed";
                     default -> ex.getHttpStatus() == 429 ? "quota_exceeded" : "request_failed";
                 });
-            } catch (IOException | InterruptedException disconnected) {
+            } catch (IOException | java.io.UncheckedIOException | InterruptedException disconnected) {
                 error(disconnected instanceof InterruptedException ? "cancelled" : "disconnected");
             } catch (RuntimeException failure) {
                 error("save_failed");
@@ -146,9 +148,9 @@ public class KbAskService {
         }
 
         /** 与退出线程池互斥，避免迟到的停止信号误伤下一项工作。 */
-        private synchronized void interrupt() {
-            if (worker != null && !terminal && !interrupted) {
-                interrupted = true;
+        private synchronized void interrupt(String reason) {
+            if (worker != null && !terminal && stopReason == null) {
+                stopReason = reason;
                 worker.interrupt();
             }
         }
@@ -242,14 +244,21 @@ public class KbAskService {
             var evidence = json.createObjectNode().put("retrievalMode", result.path("retrievalMode").asText());
             evidence.set("hits", result.path("citations"));
             if (result.has("clues")) evidence.set("clues", result.get("clues"));
-            current();
-            send("citations", evidence);
+            releaseFrame("citations", evidence);
             if (!result.path("answer").asText().isEmpty()) {
-                current();
-                send("delta", Map.of("content", result.path("answer").asText()));
+                releaseFrame("delta", Map.of("content", result.path("answer").asText()));
             }
-            current();
-            send("done", Map.of("ok", true, "outcome", row.getOutcome(), "turnId", id, "applied", result.path("applied")));
+            releaseFrame("done", Map.of("ok", true, "outcome", row.getOutcome(), "turnId", id, "applied", result.path("applied")));
+        }
+
+        /** 每一帧单独与撤权互斥，不在等待下一帧或生成时持锁。 */
+        private void releaseFrame(String event, Object data) {
+            organizations.dispatch(owner.org(), () -> {
+                current();
+                try { send(event, data); }
+                catch (IOException ex) { throw new java.io.UncheckedIOException(ex); }
+                return null;
+            });
         }
 
         /** 发送阶段进度不附加任何候选内容。 */
@@ -277,6 +286,7 @@ public class KbAskService {
         /** 重连观察者失败不能改执行者状态。 */
         private void error(String code) {
             if (terminal) return;
+            if (stopReason != null) code = stopReason;
             if (receipt.fresh()) {
                 try { turns.fail(owner, id, code); }
                 catch (RuntimeException ignored) { code = "save_failed"; }

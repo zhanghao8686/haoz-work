@@ -61,6 +61,7 @@ public class KbBaseService implements DenKnowledgeFacade {
     private final KbDocumentStorage storage;
     private final DenAuditLogService auditLogService;
     private final DenOrganizationFacade organizations;
+    private final KbRevocationService revocations;
     private final ObjectProvider<SerialNumberService> serialNumberServiceProvider;
 
     /**
@@ -139,6 +140,7 @@ public class KbBaseService implements DenKnowledgeFacade {
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> createKb(String organizationId, Map<String, Object> body, String actorId, String actorName) {
+        organizations.lockPolicy(organizationId, false);
         String name = trimToNull(asString(body.get("name")));
         if (name == null || name.length() > 100) {
             throw DenApiException.badRequest("invalid_kb_name", "知识库名称长度需在 1~100 字符之间");
@@ -283,6 +285,7 @@ public class KbBaseService implements DenKnowledgeFacade {
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> updateKb(
             String organizationId, Long kbId, Map<String, Object> body, String actorId, String actorName) {
+        organizations.lockPolicy(organizationId, true);
         KbBaseEntity kb = lockKb(organizationId, kbId, body.get("expectedRevision"));
         var rules = rulesFor(organizationId, kbId);
         var current = KbAudience.from(kb.getVisibility(), rules);
@@ -330,6 +333,8 @@ public class KbBaseService implements DenKnowledgeFacade {
             kb.setMcpEnabled(b);
         }
         if (!current.equals(next) || !before.equals(toAdminKbVo(kb, rules, 0, 0))) {
+            before.put("visibility", kb.getVisibility());
+            boolean accessOnly = before.equals(toAdminKbVo(kb, rules, 0, 0));
             if (!current.equals(next)) {
                 rules = replaceAccessRules(organizationId, kbId, next, actorId);
             }
@@ -339,6 +344,11 @@ public class KbBaseService implements DenKnowledgeFacade {
             kb.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
             kbBaseDao.updateById(kb);
             var impact = current.impact(oldStatus, next, kb.getStatus(), members);
+            var lost = members.stream().filter(m -> !current.sources(oldStatus, m.userId(), m.role()).isEmpty()
+                    && next.sources(kb.getStatus(), m.userId(), m.role()).isEmpty())
+                    .map(DenOrganizationFacade.MemberDetail::userId).toList();
+            revocations.lost(organizationId, kbId, "archived".equals(kb.getStatus()) ? null : lost, actorId);
+            if (accessOnly) revocations.retain(organizationId, kbId, kb.getRevision());
             auditLogService.record(organizationId, actorId, "kb.update", "knowledge_base", String.valueOf(kbId),
                     Map.of("requestId", UlidGenerator.nextId("req"), "revision", kb.getRevision().toString(),
                             "status", kb.getStatus(), "visibility", kb.getVisibility(), "impact", impact));
@@ -355,6 +365,7 @@ public class KbBaseService implements DenKnowledgeFacade {
     /** 兼容旧后台删除路径，但必须提交已确认的修订。 */
     @Transactional(rollbackFor = Exception.class)
     public void deleteAtRevision(String organizationId, Long kbId, Object revision, String actorId, String actorName) {
+        organizations.lockPolicy(organizationId, true);
         lockKb(organizationId, kbId, revision);
         deleteKb(organizationId, kbId, actorId, actorName);
     }
@@ -364,7 +375,8 @@ public class KbBaseService implements DenKnowledgeFacade {
      */
     @Transactional(rollbackFor = Exception.class)
     public void deleteKb(String organizationId, Long kbId, String actorId, String actorName) {
-        KbBaseEntity kb = requireKbInOrg(organizationId, kbId);
+        organizations.lockPolicy(organizationId, true);
+        KbBaseEntity kb = lockCurrent(organizationId, kbId);
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         kbBaseDao.update(null, new LambdaUpdateWrapper<KbBaseEntity>()
                 .eq(KbBaseEntity::getId, kbId)
@@ -381,6 +393,7 @@ public class KbBaseService implements DenKnowledgeFacade {
         kbChunkDao.delete(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getKbId, kbId));
         kbAccessDao.delete(new LambdaQueryWrapper<KbAccessEntity>().eq(KbAccessEntity::getKbId, kbId));
 
+        revocations.lost(organizationId, kbId, null, actorId);
         auditLogService.record(organizationId, actorId, "kb.delete", "knowledge_base", String.valueOf(kbId),
                 Map.of("requestId", UlidGenerator.nextId("req"), "revision", String.valueOf(kb.getRevision() + 1)));
     }

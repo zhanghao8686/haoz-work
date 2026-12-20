@@ -97,6 +97,10 @@ public class DenAuthService implements DenSessionResolver, DenSessionFacade {
      */
     @Transactional(rollbackFor = Exception.class)
     public String issueSession(String userId, String organizationId, String clientType) {
+        if (organizationId != null) {
+            organizationService.lockPolicy(organizationId, false);
+            organizationService.requireActiveMembership(organizationId, userId);
+        }
         String rawToken = TokenHashUtil.generateToken("ow_ses_");
         DenClientSessionEntity session = new DenClientSessionEntity();
         session.setId(UlidGenerator.nextId("ses"));
@@ -209,6 +213,17 @@ public class DenAuthService implements DenSessionResolver, DenSessionFacade {
                 .orgMemberId(memberId)
                 .role(role)
                 .build());
+    }
+
+    /** 离职和组织停用吊销绑定终端；变更角色仍以现有会话重新判权。 */
+    @org.springframework.context.event.EventListener
+    public void revokeLogins(com.haoz.openwork.den.api.DenOrganizationFacade.AccessChange change) {
+        if (change.currentRole() != null) return;
+        sessionDao.update(null, new LambdaUpdateWrapper<DenClientSessionEntity>()
+                .eq(DenClientSessionEntity::getOrganizationId, change.organizationId())
+                .eq(change.userId() != null, DenClientSessionEntity::getUserId, change.userId())
+                .isNull(DenClientSessionEntity::getRevokedAt)
+                .set(DenClientSessionEntity::getRevokedAt, LocalDateTime.now()));
     }
 
     /** 登录终端与组织切换绑定，不能用另一组织尚未切换的会话代报。 */

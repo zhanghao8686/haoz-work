@@ -79,6 +79,7 @@ public class KbTurnService {
     /** 不持有网络调用事务；仅在本事务提交以后才允许发送受理事件。 */
     @Transactional(rollbackFor = Exception.class)
     public Receipt accept(Owner owner, Submission input) {
+        organizations.lockPolicy(owner.org(), false);
         var auth = authorization(owner);
         var filters = owned(owner, auth.memberId()).eq(KbTurnEntity::getClientMessageId, input.clientMessageId());
         String canonical = encode(input);
@@ -180,7 +181,8 @@ public class KbTurnService {
         for (var source : meta.path("grants")) {
             var grant = auth.grants().stream().filter(g -> g.id().equals(source.path("id").asText())).findFirst()
                     .orElseThrow(() -> DenApiException.notFound("消息不可用"));
-            if (!anchored && !grant.revision().equals(source.path("revision").asText())) throw changed();
+            var expected = meta.path("accessRevisions").path(grant.id()).asText(source.path("revision").asText());
+            if (!anchored && !grant.revision().equals(expected)) throw changed();
         }
         for (var anchor : meta.path("anchors")) {
             if (!scope.kbIds().contains(anchor.path("kbId").asLong())
@@ -234,7 +236,9 @@ public class KbTurnService {
     }
 
     /** 只展开服务端核准并加密的可见字段，不返回授权来源、原件指纹或密钥。 */
+    @Transactional(rollbackFor = Exception.class)
     public ObjectNode detail(Owner owner, String id) {
+        organizations.lockPolicy(owner.org(), false);
         var row = current(owner, id);
         var data = decrypt(row);
         data.put("turnId", id).put("state", row.getState()).put("clientMessageId", row.getClientMessageId())
@@ -254,7 +258,9 @@ public class KbTurnService {
     }
 
     /** 引用仅在指定轮次内解析；未知引用不能打开任意分块。 */
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> citation(Owner owner, String id, String citationId) {
+        organizations.lockPolicy(owner.org(), false);
         var row = current(owner, id);
         for (var anchor : object(row.getBindingsJson()).path("anchors")) {
             if (citationId.equals(anchor.path("citationId").asText())) return evidence.source(owner.org(), anchor);
@@ -265,6 +271,7 @@ public class KbTurnService {
     /** 停止与完成竞争同一行；重复取消返回原终态。 */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, String> cancel(Owner owner, String id) {
+        organizations.lockPolicy(owner.org(), false);
         var auth = authorization(owner);
         var row = turns.selectOne(owned(owner, auth.memberId()).eq(KbTurnEntity::getId, id).last("FOR UPDATE"));
         if (row == null) throw DenApiException.notFound("消息不可用");
@@ -278,17 +285,19 @@ public class KbTurnService {
     }
 
     /** 执行端批量读取共享停止信号，不依赖请求路由到同一实例。 */
-    Set<String> stoppedIds(List<String> active) {
-        if (active.isEmpty()) return Set.of();
-        return turns.selectList(new LambdaQueryWrapper<KbTurnEntity>().select(KbTurnEntity::getId)
+    Map<String, String> stoppedIds(List<String> active) {
+        if (active.isEmpty()) return Map.of();
+        return turns.selectList(new LambdaQueryWrapper<KbTurnEntity>().select(KbTurnEntity::getId, KbTurnEntity::getReasonCode)
                 .in(KbTurnEntity::getId, active).and(w -> w.in(KbTurnEntity::getState, "cancelled", "purged")
                         .or().apply("expires_at <= now() OR bindings_json->>'revokedAt' IS NOT NULL")))
-                .stream().map(KbTurnEntity::getId).collect(Collectors.toSet());
+                .stream().collect(Collectors.toMap(KbTurnEntity::getId,
+                        row -> "cancelled".equals(row.getReasonCode()) ? "cancelled" : "access_revoked"));
     }
 
     /** 只有获得数据库执行权的请求可发起本轮推理。 */
     @Transactional(rollbackFor = Exception.class)
     public void start(Owner owner, String id) {
+        organizations.lockPolicy(owner.org(), false);
         var row = current(owner, id);
         if (turns.update(null, active(row).eq(KbTurnEntity::getState, "accepted").set(KbTurnEntity::getState, "running")) != 1) {
             throw stopped();
@@ -303,6 +312,7 @@ public class KbTurnService {
     /** 写回摘要及密文必须与成功终态同事务，迟到结果不能覆盖停止、过期或撤权。 */
     @Transactional(rollbackFor = Exception.class)
     public void complete(Owner owner, String id, ObjectNode result, com.fasterxml.jackson.databind.node.ArrayNode anchors) {
+        organizations.lockPolicy(owner.org(), false);
         var row = current(owner, id);
         var metadata = object(row.getBindingsJson());
         metadata.set("anchors", anchors);
@@ -355,6 +365,7 @@ public class KbTurnService {
     /** 清空正文和敏感关联，防重信息最多保留到此次获准留存期末。 */
     @Transactional(rollbackFor = Exception.class)
     public void erase(Owner owner, String id) {
+        organizations.lockPolicy(owner.org(), false);
         var member = organizations.requireActiveMembership(owner.org(), owner.user());
         var row = turns.selectOne(owned(owner, member.getId()).eq(KbTurnEntity::getId, id).last("FOR UPDATE"));
         if (row == null) throw DenApiException.notFound("消息不可用");

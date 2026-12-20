@@ -144,15 +144,17 @@ public class GwProxyService implements GatewayInferenceFacade {
         long start = System.nanoTime();
         int status = 0, input = -1, output = -1;
         String state = "released";
-        CompletableFuture<HttpResponse<byte[]>> future = null;
+        var dispatched = new java.util.concurrent.atomic.AtomicReference<CompletableFuture<HttpResponse<byte[]>>>();
         try {
-            call.recheck().run();
-            long remaining = Math.min(timeout, Duration.between(Instant.now(), call.deadline()).toMillis());
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            call.dispatch().accept(() -> {
+                if (!Instant.now().isBefore(call.deadline())) throw new DenApiException(504, "timeout", "模型响应超时");
+                dispatched.set(httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray()));
+            });
+            long remaining = Math.min(timeout, Duration.between(Instant.now(), call.deadline()).toMillis());
             if (remaining <= 0) throw new TimeoutException();
             state = "unknown";
-            future = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
-            var response = future.get(remaining, TimeUnit.MILLISECONDS);
+            var response = dispatched.get().get(remaining, TimeUnit.MILLISECONDS);
             status = response.statusCode();
             boolean retryable = status == 429 || status >= 500;
             JsonNode body;
@@ -174,10 +176,8 @@ public class GwProxyService implements GatewayInferenceFacade {
             call.recheck().run();
             return new Result(attempt.event().requestId(), attempt.event().upstreamModelName(), body);
         } catch (InterruptedException stopped) {
-            if (future != null) future.cancel(true);
             throw new DenApiException(409, "cancelled", "调用已停止");
         } catch (TimeoutException timedOut) {
-            if (future != null) future.cancel(true);
             throw new DenApiException(504, "timeout", "模型响应超时");
         } catch (ExecutionException failure) {
             if (failure.getCause() instanceof java.net.http.HttpTimeoutException) {
@@ -185,6 +185,9 @@ public class GwProxyService implements GatewayInferenceFacade {
             }
             return null;
         } finally {
+            var future = dispatched.get();
+            if (future != null && !future.isDone()) future.cancel(true);
+            if (future != null && "released".equals(state)) state = "unknown";
             int elapsed = (int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
             recorder.finish(attempt.response(status, input, output, 0, elapsed, null), state);
         }

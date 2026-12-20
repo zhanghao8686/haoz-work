@@ -127,7 +127,12 @@ public class KbEmbeddingClient {
             if (!role.equals(verify(context, user, ingest))) throw DenApiException.forbidden("调用权限已变更");
         };
         return gateway.infer(new GatewayInferenceFacade.Call(context.org(), user, role, purpose, context.turnId(),
-                context.deadline(), rule.dataClass(), rule.target(), backups, recheck), inputs);
+                context.deadline(), rule.dataClass(), rule.target(), backups, recheck, send ->
+                organizations.dispatch(context.org(), () -> {
+                    recheck.run();
+                    send.run();
+                    return null;
+                })), inputs);
     }
 
     /** 校验组织、身份与来源；入库账号只按规则中明确列出的库和用途获得处理资格。 */

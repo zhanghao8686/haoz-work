@@ -1,6 +1,7 @@
 package com.haoz.openwork.gateway.module.credential.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.crypto.AesGcmCryptoService;
@@ -151,6 +152,16 @@ public class GwMemberProviderCredentialService {
             entity.setUpdateTime(LocalDateTime.now());
             credentialDao.updateById(entity);
         }
+    }
+
+    /** 离职或停用组织时，个人上游授权与受控网关密钥同时失效。 */
+    public void revokeAll(String org, String user) {
+        credentialDao.update(null, new LambdaUpdateWrapper<GwMemberProviderCredentialEntity>()
+                .eq(GwMemberProviderCredentialEntity::getOrganizationId, org)
+                .eq(user != null, GwMemberProviderCredentialEntity::getUserId, user)
+                .eq(GwMemberProviderCredentialEntity::getStatus, "active")
+                .set(GwMemberProviderCredentialEntity::getStatus, "revoked")
+                .set(GwMemberProviderCredentialEntity::getUpdateTime, LocalDateTime.now()));
     }
 
     private GwMemberCredentialVO toVO(GwMemberProviderCredentialEntity entity) {

@@ -10,6 +10,40 @@
                 #{contentEnc},#{expiresAt},#{userId},#{userId})
         ON CONFLICT ON CONSTRAINT uk_den_turn_message DO NOTHING
     </insert>
+    <select id="revoke" resultType="string" affectData="true" flushCache="true" useCache="false">
+        WITH RECURSIVE affected AS (
+            SELECT id FROM den.den_managed_turn
+            WHERE organization_id=#{org} AND expires_at > now() AND content_enc IS NOT NULL
+              AND bindings_json->>'revokedAt' IS NULL
+            <if test="kb != null">
+              AND bindings_json->'grants' @> jsonb_build_array(jsonb_build_object('id', #{kb}::text))
+            </if>
+            <if test="users != null">
+              AND user_id IN <foreach collection="users" item="uid" open="(" separator="," close=")">#{uid}</foreach>
+            </if>
+            UNION
+            SELECT child.id FROM den.den_managed_turn child JOIN affected a ON a.id=child.parent_turn_id
+            WHERE child.organization_id=#{org} AND child.content_enc IS NOT NULL
+        )
+        UPDATE den.den_managed_turn t
+        SET bindings_json=jsonb_set(bindings_json,'{revokedAt}',to_jsonb(clock_timestamp())),
+            state=CASE WHEN state IN ('accepted','running') THEN 'cancelled' ELSE state END,
+            reason_code=CASE WHEN state IN ('accepted','running') THEN 'access_revoked' ELSE reason_code END,
+            finished_at=coalesce(finished_at,now()), update_time=now(), update_user_id=#{actor}
+        FROM affected a WHERE t.id=a.id AND t.organization_id=#{org} AND t.content_enc IS NOT NULL
+            AND t.bindings_json->>'revokedAt' IS NULL
+        RETURNING t.id
+    </select>
+    <update id="retain">
+        UPDATE den.den_managed_turn t
+        SET bindings_json=jsonb_set(bindings_json,'{accessRevisions}',
+            coalesce(bindings_json->'accessRevisions','{}') || jsonb_build_object(#{kb}::text,#{revision}::text))
+        WHERE organization_id=#{org} AND expires_at > now() AND content_enc IS NOT NULL
+          AND bindings_json->>'revokedAt' IS NULL AND state IN ('accepted','running')
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(t.bindings_json->'grants') g
+              WHERE g->>'id'=#{kb} AND coalesce(t.bindings_json->'accessRevisions'->>#{kb}::text,
+                  g->>'revision')=(#{revision} - 1)::text)
+    </update>
     <update id="purgeExpired">
         WITH batch AS (
             SELECT id FROM den.den_managed_turn WHERE expires_at &lt;= now() AND content_enc IS NOT NULL

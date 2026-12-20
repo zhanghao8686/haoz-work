@@ -44,6 +44,8 @@ import java.util.Optional;
 public class DenGatewaySyncController {
 
     private final GwCatalogFacade gwCatalogFacade;
+    private final com.haoz.openwork.den.api.DenOrganizationFacade organizations;
+    private final com.haoz.openwork.den.api.DenSessionFacade sessions;
     private final GwApiKeyService gwApiKeyService;
     private final GwModelAccessService modelAccessService;
     private final GwMemberProviderCredentialService memberCredentialService;
@@ -211,9 +213,12 @@ public class DenGatewaySyncController {
         LocalDateTime expiresAt = form.getExpiresInSeconds() != null && form.getExpiresInSeconds() > 0
                 ? LocalDateTime.now().plusSeconds(form.getExpiresInSeconds())
                 : null;
-        return memberCredentialService.saveMemberToken(
-                ctx.getOrganizationId(), providerId, ctx.getUserId(),
-                form.getAccessToken(), form.getRefreshToken(), expiresAt);
+        return organizations.dispatch(ctx.getOrganizationId(), () -> {
+            sessions.lockSession(ctx);
+            organizations.requireActiveMembership(ctx.getOrganizationId(), ctx.getUserId());
+            return memberCredentialService.saveMemberToken(ctx.getOrganizationId(), providerId, ctx.getUserId(),
+                    form.getAccessToken(), form.getRefreshToken(), expiresAt);
+        });
     }
 
     /**
@@ -251,7 +256,11 @@ public class DenGatewaySyncController {
                         ctx.getOrganizationId(), m.getId(), ctx.getUserId(), ctx.getRole()))
                 .toList();
 
-        GwIssuedKeyVO issued = gwApiKeyService.issueKey(ctx.getOrganizationId(), ctx.getUserId(), target.getId());
+        GwIssuedKeyVO issued = organizations.dispatch(ctx.getOrganizationId(), () -> {
+            sessions.lockSession(ctx);
+            organizations.requireActiveMembership(ctx.getOrganizationId(), ctx.getUserId());
+            return gwApiKeyService.issueKey(ctx.getOrganizationId(), ctx.getUserId(), target.getId());
+        });
         String origin = resolveOrigin(request);
         String gatewayBaseUrl = origin + "/api/v1/providers/" + target.getId();
         DenLlmProvidersVO.DenProviderItemVO inferenceProvider = buildProviderItem(

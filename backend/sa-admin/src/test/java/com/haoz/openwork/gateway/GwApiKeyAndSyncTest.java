@@ -143,8 +143,15 @@ class GwApiKeyAndSyncTest {
             assertEquals("revoked", dbKey.getStatus());
             assertNull(redisTemplate.opsForValue().get(GwApiKeyService.CACHE_KEY_PREFIX + keyHash));
 
-            DenApiException revokedEx = assertThrows(DenApiException.class, () -> apiKeyService.authenticateKey(rawGwKey));
-            assertEquals(401, revokedEx.getHttpStatus());
+            // 模拟旧登录请求的缓存迟到，数据库里的撤销仍然优先。
+            redisTemplate.opsForValue().set(GwApiKeyService.CACHE_KEY_PREFIX + keyHash, objectMapper.writeValueAsString(authKey),
+                    java.time.Duration.ofSeconds(10));
+            try {
+                DenApiException revokedEx = assertThrows(DenApiException.class, () -> apiKeyService.authenticateKey(rawGwKey));
+                assertEquals(401, revokedEx.getHttpStatus());
+            } finally {
+                redisTemplate.delete(GwApiKeyService.CACHE_KEY_PREFIX + keyHash);
+            }
         } finally {
             jdbcTemplate.update("DELETE FROM gateway.gw_api_key WHERE organization_id = ?", org.getId());
             jdbcTemplate.update("DELETE FROM gateway.gw_upstream_provider WHERE organization_id = ?", org.getId());

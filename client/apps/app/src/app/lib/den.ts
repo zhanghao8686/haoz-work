@@ -3071,6 +3071,14 @@ export function createDenClient(options: {
       return member.data;
     },
 
+    /** 知识目录只走当前企业服务；与清单共用身份头、超时及取消处理。 */
+    async knowledge(organizationId: string, path: string, signal: AbortSignal, body?: Record<string, unknown>) {
+      return requestJson<unknown>(baseUrls, `/v1/kb/${path}`, {
+        method: body ? "POST" : "GET", managedContract: true, cache: "no-store",
+        token, organizationId, signal, body,
+      });
+    },
+
     /** 下载完整清单，不从浏览器缓存恢复权限。 */
     async getResourceSnapshot(orgId: string): Promise<DenManagedResourceSnapshot> {
       const payload = await requestJson<unknown>(baseUrls, "/v1/resources", {

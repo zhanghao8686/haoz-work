@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -65,14 +66,35 @@ public class DenKbController {
     @GetMapping("/{kbId}/documents")
     public Map<String, Object> listAuthorizedDocuments(@PathVariable("kbId") Long kbId) {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        List<Long> allowed = kbBaseService.resolveAuthorizedKbIds(
-                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), List.of(kbId), false);
-        if (!allowed.contains(kbId)) {
-            throw DenApiException.notFound("知识库不存在或无权访问");
-        }
-        List<Map<String, Object>> docs = kbIngestionService.listDocuments(
-                ctx.getOrganizationId(), kbId, null, "ready");
+        String revision = authorize(ctx, kbId);
+        var docs = kbIngestionService.listDocuments(ctx.getOrganizationId(), kbId, null, "ready").stream()
+                .map(doc -> Map.of("id", doc.get("id"), "kbId", doc.get("kbId"), "docNo", doc.get("docNo"),
+                        "sourceVersion", doc.get("sourceVersion"), "fileName", doc.get("fileName"),
+                        "fileExt", doc.get("fileExt"), "chunkCount", doc.get("chunkCount"))).toList();
+        if (!revision.equals(authorize(ctx, kbId))) throw DenApiException.conflict("source_changed", "资料已变更");
         return Map.of("items", docs, "total", docs.size());
+    }
+
+    /** 原文只允许当前授权成员逐段查看，不返回文件位置或下载地址。 */
+    @GetMapping("/{kbId}/documents/{docId}/preview")
+    public Map<String, Object> preview(@PathVariable("kbId") long kbId, @PathVariable("docId") long docId,
+                                       @RequestParam("sourceVersion") String version,
+                                       @RequestParam(value = "locator", required = false) String locator,
+                                       @RequestParam(value = "cursor", required = false) String cursor) {
+        var ctx = DenRequestContextHolder.require();
+        String revision = authorize(ctx, kbId);
+        var result = kbIngestionService.preview(ctx.getOrganizationId(), kbId, docId, version, locator, cursor);
+        if (!revision.equals(authorize(ctx, kbId))) throw DenApiException.conflict("source_changed", "资料已变更");
+        return result;
+    }
+
+    /** 在读取前后核对成员和库状态，不以清单或先前命中作为阅读凭证。 */
+    private String authorize(DenRequestContext ctx, long kbId) {
+        var org = ctx.getOrganizationId();
+        if (kbBaseService.resolveAuthorizedKbIds(org, ctx.getUserId(), ctx.getRole(), List.of(kbId), false).isEmpty()) {
+            throw DenApiException.notFound("资料不存在或无权访问");
+        }
+        return kbBaseService.revision(org, kbId);
     }
 
     /**

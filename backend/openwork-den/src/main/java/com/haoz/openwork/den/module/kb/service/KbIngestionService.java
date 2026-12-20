@@ -426,6 +426,53 @@ public class KbIngestionService {
         return KbParsedChunk.match(parsed, chunk.getChunkIndex(), chunk.getContent(), chunk.getPageNumber());
     }
 
+    /** 按同版原件和启用分块求交。只在首屏按原文定位，后续游标为下一块在原件中的序号。 */
+    public Map<String, Object> preview(String org, long kb, long docId, String version, String locator, String cursor) {
+        if (cursor != null && (locator != null || !cursor.matches("0|[1-9][0-9]{0,8}"))) {
+            throw DenApiException.badRequest("invalid_cursor", "分页参数无效");
+        }
+        var doc = requireDocInKb(org, kb, docId);
+        if (!doc.getDocNo().equals(version) || !"ready".equals(doc.getStatus())) {
+            throw DenApiException.conflict("source_changed", "资料已变更，请重新选择");
+        }
+        var blocks = storage.source(doc);
+        int start = cursor == null ? 0 : Integer.parseInt(cursor);
+        if (locator != null) {
+            while (start < blocks.size() && !locator.equals(blocks.get(start).getLocator())) start++;
+        }
+        var rows = new ArrayList<Map<String, String>>();
+        var result = new LinkedHashMap<String, Object>();
+        int offset = start;
+        while (offset < blocks.size() && rows.size() <= 3) {
+            var chunks = chunkDao.selectList(new LambdaQueryWrapper<KbChunkEntity>()
+                    .eq(KbChunkEntity::getOrganizationId, org).eq(KbChunkEntity::getKbId, kb)
+                    .eq(KbChunkEntity::getDocumentId, docId).apply("enabled = TRUE")
+                    .ge(KbChunkEntity::getChunkIndex, offset).lt(KbChunkEntity::getChunkIndex, blocks.size())
+                    .orderByAsc(KbChunkEntity::getChunkIndex).last("LIMIT 16"));
+            if (chunks.isEmpty()) break;
+            for (var chunk : chunks) {
+                offset = chunk.getChunkIndex() + 1;
+                var block = matchingBlock(blocks, chunk);
+                if (block == null) continue;
+                if (rows.isEmpty() && (locator != null || cursor != null) && chunk.getChunkIndex() != start) {
+                    throw DenApiException.conflict("source_changed", "原文已变更");
+                }
+                if (rows.size() == 3) {
+                    result.put("nextCursor", chunk.getChunkIndex().toString());
+                    break;
+                }
+                rows.add(Map.of("chunkId", chunk.getId().toString(), "locator", block.getLocator(), "text", block.getContent()));
+            }
+            if (result.containsKey("nextCursor") || chunks.size() < 16) break;
+        }
+        if (rows.isEmpty()) throw DenApiException.conflict("source_changed", "原文已变更");
+        result.put("documentId", doc.getId().toString());
+        result.put("sourceVersion", doc.getDocNo());
+        result.put("fileName", doc.getFileName());
+        result.put("paragraphs", rows);
+        return result;
+    }
+
     /** 入口先校验内容资格；这里按组织、库、不可变文档号和分块重新加载原件。 */
     public Map<String, Object> verifiedSource(String org, long kb, long docId, long chunkId, String version) {
         kbBaseService.requireKbInOrg(org, kb);

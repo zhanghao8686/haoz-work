@@ -93,6 +93,41 @@ class ManagedWorkAccessTest {
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(request)));
     }
 
+    /** 不先提问即可按版本预览；分页、篡改、停用和失权不能泄漏资料。 */
+    @Test
+    void previewUsesOnlyVerifiedPublishedParagraphs() throws Exception {
+        policy("{\"knowledgeChat\":true}");
+        var root = "/v1/kb/" + sample.library() + "/documents";
+        var doc = documents.uploadAndProcessDocument(sample.org(), sample.library(), "多段.txt",
+                "第 1 条。很长的条款内容。\n".repeat(90).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "direct", 100, 0, null, false, "admin:1", "测试");
+        var path = root + "/" + doc.get("id") + "/preview";
+        var version = doc.get("docNo").toString();
+        String raw = mvc.perform(get(path).param("sourceVersion", version).header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.paragraphs.length()").value(3)).andExpect(jsonPath("$.nextCursor").isString())
+                .andExpect(jsonPath("$.paragraphs[0].locator").isNotEmpty())
+                .andExpect(content().string(not(containsString("storagePath"))))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        var page = json.readTree(raw);
+        mvc.perform(get(path).param("sourceVersion", version).param("cursor", page.path("nextCursor").asText())
+                .header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.paragraphs[0].chunkId").value(not(page.at("/paragraphs/0/chunkId").asText())));
+        mvc.perform(get(path).param("sourceVersion", "old").header("Authorization", bearer))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("source_changed"));
+        mvc.perform(get(path).param("sourceVersion", version).param("cursor", "-2").header("Authorization", bearer))
+                .andExpect(status().isBadRequest());
+        String two = "Bearer " + auth.issueSession(sample.other(), sample.org(), "desktop");
+        mvc.perform(get(path).param("sourceVersion", version).header("Authorization", two))
+                .andExpect(status().isNotFound()).andExpect(content().string(not(containsString("多段"))));
+        mvc.perform(get(root).header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("createUserName"))))
+                .andExpect(content().string(not(containsString("replacesDocumentId"))));
+        jdbc.update("update knowledge.kb_chunk set enabled=false where document_id=?", Long.parseLong(doc.get("id").toString()));
+        mvc.perform(get(path).param("sourceVersion", version).header("Authorization", bearer))
+                .andExpect(status().isConflict()).andExpect(content().string(not(containsString("条款内容"))));
+    }
+
     /** 每次使用新的独立身份。 */
     @BeforeEach
     void prepare() {

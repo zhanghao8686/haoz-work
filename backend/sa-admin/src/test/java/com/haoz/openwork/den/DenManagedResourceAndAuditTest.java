@@ -58,6 +58,38 @@ class DenManagedResourceAndAuditTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    /** 审计必须按条件先过滤再限制条数，不能让未知扩展字段随摘要返回。 */
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void auditFiltersBeforeLimitAndHidesContent() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String org = orgService.createOrganization(id, "审计验证", 5, id + "@example.test", "测试",
+                UUID.randomUUID().toString(), 1L).getId();
+        String run = "trn_" + id.substring(0, 26);
+        auditLogService.record(org, "operator", "kb.turn.completed", "kb_turn", run,
+                Map.of("traceId", run, "result", "answered", "question", "SENSITIVE-MARK", "quote", "PRIVATE-MARK"));
+        auditLogService.record(org, "operator", "kb.turn.accepted", "kb_turn", "trn_other", Map.of("result", "accepted"));
+        String token = cn.dev33.satoken.stp.StpUtil.createLoginSession("1:1");
+        String path = "/admin/openwork/den/org/" + org + "/audit-logs";
+        try {
+            jdbcTemplate.update("delete from smart_admin.t_role_menu where role_id=1 and menu_id in (9600,9203)");
+            mockMvc.perform(get(path).header("Authorization", "Bearer " + token)).andExpect(jsonPath("$.ok").value(false));
+            jdbcTemplate.update("insert into smart_admin.t_role_menu(role_id,menu_id) values(1,9600)");
+            String found = mockMvc.perform(get(path).header("Authorization", "Bearer " + token).param("turnId", run)
+                            .param("limit", "1").param("result", "answered").param("action", "kb.turn.completed"))
+                    .andExpect(jsonPath("$.data[0].targetId").value(run)).andReturn().getResponse().getContentAsString();
+            assertFalse(found.contains("SENSITIVE-MARK") || found.contains("PRIVATE-MARK"));
+            for (var invalid : List.of("target", "action", "result", "turnId")) {
+                mockMvc.perform(get(path).header("Authorization", "Bearer " + token).param(invalid, "missing"))
+                        .andExpect(jsonPath("$.data.length()").value(0));
+            }
+            mockMvc.perform(get(path).header("Authorization", "Bearer " + token).param("to", "2000-01-01"))
+                    .andExpect(jsonPath("$.data.length()").value(0));
+        } finally {
+            cn.dev33.satoken.stp.StpUtil.logoutByTokenValue(token);
+        }
+    }
+
     @Test
     void shouldIsolateResourcesHideSecretsMintValidMcpJwtAndRecordAuditLogs() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);

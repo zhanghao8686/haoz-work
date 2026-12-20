@@ -25,8 +25,11 @@ export const openworkAdminApi = {
   listResources: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/resources`),
   upsertResource: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/resources/upsert`, form),
-  listAuditLogs: (orgId: string, limit = 50) =>
-    getRequest(`/admin/openwork/den/org/${orgId}/audit-logs`, { limit }),
+  auditContext: () => getRequest('/admin/openwork/den/audit-logs/context'),
+  listAuditLogs: (orgId: string, limit = 50, filter?: Record<string, string>) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/audit-logs`, { ...filter, limit }),
+  inspectTurn: (orgId: string, id: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/audit-logs/turns/${encodeURIComponent(id)}`),
 
   // ========== 企业受管 MCP 连接 ==========
   listMcpConnections: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/mcp-connections`),

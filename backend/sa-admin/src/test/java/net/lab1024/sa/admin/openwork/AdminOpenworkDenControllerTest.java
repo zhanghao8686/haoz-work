@@ -58,6 +58,8 @@ class AdminOpenworkDenControllerTest {
         // 2. 使用超级管理员（ID=1）签发 Sa-Token（模拟 admin-web 已登录态）
         String saLoginId = "1:1";
         String adminToken = StpUtil.createLoginSession(saLoginId);
+        int added = jdbcTemplate.update("insert into smart_admin.t_role_menu(role_id,menu_id) select 1,9600 " +
+                "where not exists(select 1 from smart_admin.t_role_menu where role_id=1 and menu_id=9600)");
 
         try {
             // 3. 新建组织（返回标准 ResponseDTO）
@@ -141,6 +143,7 @@ class AdminOpenworkDenControllerTest {
                     .andExpect(jsonPath("$.ok").value(true))
                     .andExpect(jsonPath("$.data.length()").value(1));
         } finally {
+            if (added == 1) jdbcTemplate.update("delete from smart_admin.t_role_menu where role_id=1 and menu_id=9600");
             StpUtil.logout(saLoginId);
             if (orgId != null) {
                 jdbcTemplate.update("DELETE FROM den.den_audit_log WHERE organization_id = ?", orgId);

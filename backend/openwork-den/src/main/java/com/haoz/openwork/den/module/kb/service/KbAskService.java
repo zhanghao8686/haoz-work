@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.api.DenSessionFacade;
+import com.haoz.openwork.den.api.DenAuditFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.kb.domain.entity.KbTurnEntity;
 import com.haoz.openwork.den.module.kb.service.KbTurnService.Owner;
@@ -39,6 +40,7 @@ public class KbAskService {
     private final KbEmbeddingClient models;
     private final KbEvidenceVerifier verifier;
     private final DenSessionFacade sessions;
+    private final DenAuditFacade audit;
     private final DenOrganizationFacade organizations;
     private final GatewayUsageFacade usage;
     private final ObjectMapper json;
@@ -264,6 +266,8 @@ public class KbAskService {
         /** 发送阶段进度不附加任何候选内容。 */
         private void status(String phase) throws IOException {
             current();
+            audit.record(owner.org(), owner.user(), "kb.turn." + phase, "kb_turn", id,
+                    Map.of("traceId", id, "result", phase));
             send("status", Map.of("phase", phase));
         }
 

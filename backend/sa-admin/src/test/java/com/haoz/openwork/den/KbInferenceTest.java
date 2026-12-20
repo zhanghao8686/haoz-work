@@ -64,6 +64,7 @@ class KbInferenceTest {
     @Autowired private ObjectMapper json;
     @Autowired private KbTurnRetention retention;
     @Autowired private KbTurnService turns;
+    @Autowired private com.haoz.openwork.den.module.kb.service.KbTurnAuditService turnAudit;
     @Autowired private DenInventoryFacade inventory;
     private final HttpClient http = HttpClient.newHttpClient();
     private String login;
@@ -286,6 +287,8 @@ class KbInferenceTest {
         release.countDown();
         assertThat(stream).contains("event:error", "access_revoked").doesNotContain("event:delta", "event:citations", "400 元");
         assertThat(history("/" + accepted(stream), login, "").statusCode()).isEqualTo(404);
+        assertThat(turnAudit.inspect(f.org(), accepted(stream), false)).containsEntry("revoked", true)
+                .containsEntry("reason", "access_revoked").doesNotContainKey("attempts");
         assertThat(history("", login, "").body()).contains("revoked").doesNotContain("住宿");
         assertThat(ask(input).statusCode()).isEqualTo(404);
         assertThat(sent).hasSize(1);
@@ -447,6 +450,9 @@ class KbInferenceTest {
         assertThat(stream).contains("event:error", "cancelled").doesNotContain("event:done", "400 元");
         release.countDown();
         assertThat(history("/" + id, login, "").body()).contains("cancelled").doesNotContain("400 元");
+        var audit = turnAudit.inspect(f.org(), id, true);
+        assertThat(audit).containsEntry("state", "cancelled").containsKey("attempts");
+        assertThat(json.writeValueAsString(audit)).doesNotContain("住宿", "400 元", "contentEnc", "sha256");
         assertThat(db.queryForObject("select count(*) from gateway.gw_usage_log where turn_id=? and attempt_state='unknown'",
                 Integer.class, id)).isOne();
     }
@@ -509,6 +515,8 @@ class KbInferenceTest {
         var input = question("住宿限额");
         String stream = ask(input).body();
         assertThat(stream).contains("event:error", "timeout").doesNotContain("event:done", "event:delta");
+        assertThat(turnAudit.inspect(f.org(), accepted(stream), false)).containsEntry("state", "unknown")
+                .containsEntry("reason", "timeout").doesNotContainKey("attempts");
         assertThat(ask(input).body()).doesNotContain("event:done");
         assertThat(sent).hasSize(2);
     }

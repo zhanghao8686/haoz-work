@@ -45,6 +45,7 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
     public static final String KNOWLEDGE_MANAGE = "openwork.knowledgeManage";
     public static final String PROVIDER_ACCESS = "openwork.providerAccess";
     public static final String USAGE_REVIEW = "openwork.usageReview";
+    public static final String USAGE_ACCESS = "openwork.usageAccess";
     public static final String QUOTA_MANAGE = "openwork.quotaManage";
     private final DenOrganizationFacade organizations;
     private final RoleEmployeeService roleEmployees;
@@ -76,11 +77,13 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
             return false;
         }
         boolean usageContext = route.equals("/admin/openwork/gateway/usage/context");
-        boolean context = route.equals("/admin/openwork/den/kbs/context") || usageContext;
+        boolean auditContext = route.equals("/admin/openwork/den/audit-logs/context");
+        boolean audit = auditContext || route.startsWith("/admin/openwork/den/org/{orgId}/audit-logs");
+        boolean context = route.equals("/admin/openwork/den/kbs/context") || usageContext || auditContext;
         boolean usage = usageContext || route.startsWith("/admin/openwork/gateway/org/{orgId}/usage/");
         boolean knowledge = context || route.matches("/admin/openwork/den/org/\\{orgId}/(kbs|kb-graph|kb-metrics|resources/preview|resources/effective-access)(/.*)?")
                 || route.equals("/admin/openwork/den/org/{orgId}/members");
-        if (!bound || knowledge || usage) {
+        if (!bound || knowledge || usage || audit) {
             // 即使在同一事务内重新鉴权，也不能沿用上一次判断的角色和菜单。
             sqlSession.clearCache();
             var roles = roleEmployees.getRoleIdList(employee.getEmployeeId());
@@ -88,9 +91,10 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
                 SmartResponseUtil.write(response, ResponseDTO.userErrorParam("此操作需要平台角色"));
                 return false;
             }
-            if ((knowledge || usage) && ((!context && !organizations.isActiveOrganization(orgId))
+            if ((knowledge || usage || audit) && ((!context && !organizations.isActiveOrganization(orgId))
                     || !hasExplicitPermission(request, handler, roles.stream().map(RoleVO::getRoleId).toList()))) {
-                SmartResponseUtil.write(response, ResponseDTO.userErrorParam(usage ? "无权访问该组织的用量" : "无权访问该组织的知识资料"));
+                SmartResponseUtil.write(response, ResponseDTO.userErrorParam(audit ? "无权访问该组织的审计记录"
+                        : usage ? "无权访问该组织的用量" : "无权访问该组织的知识资料"));
                 return false;
             }
         }
@@ -131,6 +135,7 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
                 .map(String::trim).collect(Collectors.toSet());
         boolean manage = permissions.contains("openwork:kb:manage");
         request.setAttribute(USAGE_REVIEW, permissions.contains("openwork:usage:review"));
+        request.setAttribute(USAGE_ACCESS, permissions.contains("openwork:usage:query"));
         request.setAttribute(QUOTA_MANAGE, permissions.contains("openwork:quota:manage"));
         request.setAttribute(KNOWLEDGE_MANAGE, manage);
         boolean usage = "/admin/openwork/gateway/usage/context".equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(classes = AdminApplication.class)
 class KbGraphAndMetricTest {
+    @Autowired private com.haoz.openwork.den.module.org.service.DenOrganizationService orgs;
 
     @Autowired
     private KbBaseService kbBaseService;
@@ -38,7 +39,7 @@ class KbGraphAndMetricTest {
     @Test
     @SuppressWarnings("unchecked")
     void shouldExtract4LayerGraphTraverseWithRecursiveCteAndMarkStaleOnDocDelete() {
-        String orgId = UlidGenerator.nextId("org_g");
+        String orgId = ManagedKnowledgeFixture.organization(orgs);
         String adminId = UlidGenerator.nextId("usr_g");
 
         Map<String, Object> kb = kbBaseService.createKb(orgId, Map.of(

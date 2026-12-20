@@ -24,6 +24,13 @@ record ManagedKnowledgeFixture(String org, String secondOrg, String employee, St
     static final String CONFLICT = POLICY.replace("400 元", "550 元");
     static final String MISSING_TERM = "餐饮补贴";
 
+    /** 独立入库和图谱测试也用存在的组织，保证策略锁有真实归属。 */
+    static String organization(DenOrganizationService orgs) {
+        String suffix = UUID.randomUUID().toString().substring(0, 12);
+        return orgs.createOrganization("kb-" + suffix, "入库验证", 5, "kb-" + suffix + "@example.test",
+                "测试", UUID.randomUUID().toString(), 1L).getId();
+    }
+
     /** 调用业务入口创建测试资料，调用者在测试事务中使用，不留明文终端令牌。 */
     static ManagedKnowledgeFixture create(DenOrganizationService orgs, DenAuthService auth,
                                           KbBaseService libraries, KbIngestionService documents) {

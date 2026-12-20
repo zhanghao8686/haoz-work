@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(classes = AdminApplication.class)
 class KbAsyncIngestionTest {
+    @Autowired private com.haoz.openwork.den.module.org.service.DenOrganizationService orgs;
 
     @Autowired
     private KbBaseService kbBaseService;
@@ -61,7 +62,7 @@ class KbAsyncIngestionTest {
     /** 不可解析替换、跨库、重复和并发均不能破坏有效版本。 */
     @Test
     void publishesExactlyOneReplacement() throws Exception {
-        String org = UlidGenerator.nextId("org");
+        String org = ManagedKnowledgeFixture.organization(orgs);
         long kb = Long.parseLong(kbBaseService.createKb(org, Map.of("name", "替换"), "test", "负责人").get("id").toString());
         long other = Long.parseLong(kbBaseService.createKb(org, Map.of("name", "另库"), "test", "负责人").get("id").toString());
         try {
@@ -110,7 +111,7 @@ class KbAsyncIngestionTest {
     /** 即使旧客户端传覆盖标记，也不能替换相同指纹的有效件。 */
     @Test
     void mixedUploadsPreservePublishedCopy() {
-        String org = UlidGenerator.nextId("org");
+        String org = ManagedKnowledgeFixture.organization(orgs);
         long kb = Long.parseLong(kbBaseService.createKb(org, Map.of("name", "混合上传"), "test", "负责人").get("id").toString());
         byte[] bytes = "第 4 条 住宿 400 元".getBytes(StandardCharsets.UTF_8);
         try {
@@ -130,7 +131,7 @@ class KbAsyncIngestionTest {
 
     @Test
     void shouldReturnQueuedImmediatelyAndCompleteAsynchronouslyWithProgress() throws Exception {
-        String orgId = UlidGenerator.nextId("org_as");
+        String orgId = ManagedKnowledgeFixture.organization(orgs);
         String adminId = UlidGenerator.nextId("usr_as");
         Map<String, Object> kb = kbBaseService.createKb(orgId, Map.of(
                 "name", "异步入库测试库",

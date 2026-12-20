@@ -5,6 +5,7 @@ import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.api.DenKnowledgeFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
+import com.haoz.openwork.den.module.kb.service.KbTurnAuditService;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpConnectionSaveForm;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpCredentialSaveForm;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpDiscoverForm;
@@ -85,6 +86,7 @@ public class AdminOpenworkDenController {
     private final DenManagedResourceService managedResourceService;
     private final DenResourceReceiptService receipts;
     private final DenAuditLogService auditLogService;
+    private final KbTurnAuditService turnAudit;
     private final DenMcpConnectionService mcpConnectionService;
     private final DenMcpCredentialService mcpCredentialService;
     private final DenPluginService pluginService;
@@ -345,16 +347,39 @@ public class AdminOpenworkDenController {
         return ResponseDTO.ok(managedResourceService.toSafeView(saved));
     }
 
-    /**
-     * 查询指定组织最近的控制面审计日志。
-     */
+    /** 审计人员无须获取成员管理权限。 */
+    @Operation(summary = "查询可审计组织")
+    @GetMapping("/audit-logs/context")
+    @SaCheckPermission("openwork:audit:query")
+    public ResponseDTO<List<Map<String,String>>> auditContext() {
+        String bound = AdminOrgScopeInterceptor.resolveCurrentBoundOrgId();
+        return ResponseDTO.ok(organizationFacade.listOrganizations(null).stream()
+                .filter(org -> (bound == null || bound.equals(org.getId())) && "active".equals(org.getStatus()))
+                .map(org -> Map.of("id", org.getId(), "name", org.getName(), "slug", org.getSlug())).toList());
+    }
+
+    /** 不返回消息正文或原文，失效和跨组织的编号均不提供明细。 */
+    @Operation(summary = "按运行号查询问答处理记录")
+    @GetMapping("/org/{orgId}/audit-logs/turns/{turnId}")
+    @SaCheckPermission("openwork:audit:query")
+    public ResponseDTO<Map<String, Object>> inspectTurn(@PathVariable("orgId") String orgId,
+            @PathVariable("turnId") String turnId, @RequestAttribute(AdminOrgScopeInterceptor.USAGE_ACCESS) boolean usage) {
+        var data = turnAudit.inspect(orgId, turnId, usage);
+        var steps = auditLogService.search(orgId, 30, Map.of("turnId", turnId)).stream()
+                .sorted(java.util.Comparator.comparing(com.haoz.openwork.den.module.audit.domain.entity.DenAuditLogEntity::getId))
+                .map(log -> Map.of("action", log.getAction(), "time", log.getCreateTime())).toList();
+        data.put("steps", steps);
+        return ResponseDTO.ok(data);
+    }
+
+    /** 查询指定组织最近的控制面审计日志。 */
     @Operation(summary = "查询控制面审计日志")
     @GetMapping("/org/{orgId}/audit-logs")
     @SaCheckPermission("openwork:audit:query")
     public ResponseDTO<List<AdminAuditLogVO>> listAuditLogs(
             @PathVariable("orgId") String orgId,
-            @RequestParam(value = "limit", defaultValue = "50") int limit) {
-        List<AdminAuditLogVO> list = auditLogService.listRecent(orgId, limit).stream()
+            @RequestParam(value = "limit", defaultValue = "50") int limit, @RequestParam Map<String, String> filter) {
+        List<AdminAuditLogVO> list = auditLogService.search(orgId, limit, filter).stream()
                 .map(l -> AdminAuditLogVO.builder()
                         .id(l.getId())
                         .organizationId(l.getOrganizationId())
@@ -362,7 +387,7 @@ public class AdminOpenworkDenController {
                         .action(l.getAction())
                         .targetType(l.getTargetType())
                         .targetId(l.getTargetId())
-                        .summaryJson(l.getSummaryJson())
+                        .summaryJson(auditLogService.safeSummary(l))
                         .createTime(l.getCreateTime())
                         .build())
                 .toList();

@@ -5,7 +5,6 @@ import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
-import com.haoz.openwork.den.module.kb.service.KbEmbeddingClient;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.kb.service.KbMcpToolExtension;
 import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
@@ -45,7 +44,6 @@ public class DenKbController {
     private final KbBaseService kbBaseService;
     private final KbIngestionService kbIngestionService;
     private final KbRetrievalService kbRetrievalService;
-    private final KbEmbeddingClient kbEmbeddingClient;
     private final List<KbMcpToolExtension> mcpToolExtensions;
     private final ObjectMapper objectMapper;
 
@@ -100,7 +98,6 @@ public class DenKbController {
         String question = safeBody.get("question") == null ? "" : String.valueOf(safeBody.get("question")).trim();
         int topK = safeBody.get("topK") instanceof Number n ? n.intValue() : 5;
         List<Long> kbIds = safeBody.containsKey("kbIds") ? parseLongList(safeBody.get("kbIds")) : null;
-        String modelAlias = safeBody.get("modelAlias") == null ? null : String.valueOf(safeBody.get("modelAlias")).trim();
 
         SseEmitter emitter = new SseEmitter(60_000L);
         try {
@@ -121,12 +118,7 @@ public class DenKbController {
             if (hits.isEmpty()) {
                 answer = "在您当前有权限查看的企业知识库中，暂未检索到与该问题直接相关的文档内容。您可以换个关键词提问，或联系管理员确认知识库权限。";
             } else {
-                String contextText = buildRagContext(hits);
-                String systemPrompt = "你是企业知识库问答助手。请严格基于下方提供的企业文档参考片段回答用户问题，并在关键结论后用 [1]、[2] 标注出处编号。严禁编造文档中未提及的制度、金额或数字。";
-                String userPrompt = "【参考文档片段】\n" + contextText + "\n\n【员工问题】\n" + question;
-                Optional<String> llmAnswer = kbEmbeddingClient.completeChat(
-                        ctx.getOrganizationId(), modelAlias, systemPrompt, userPrompt);
-                answer = llmAnswer.orElseGet(() -> buildFallbackSummary(question, hits));
+                answer = buildFallbackSummary(question, hits);
             }
 
             // 3. 分段推送 delta 并结束

@@ -682,8 +682,9 @@ public class KbIngestionService {
      */
     private List<QaPair> extractQaPairs(KbBaseEntity kb, KbParsedChunk chunk) {
         String systemPrompt = "你是企业知识库整理助手。请根据给定的原文片段，提炼 1~3 组忠实于原文的问答对，只输出 JSON 数组：[{\"q\":\"问题\",\"a\":\"答案\"}]，不要输出其他任何文字。";
-        Optional<String> rawOpt = embeddingClient.completeChat(
-                kb.getOrganizationId(), kb.getQaModelAlias(), systemPrompt, chunk.getContent());
+        Optional<String> rawOpt = embeddingClient.extract(kb.getOrganizationId(), kb.getId(),
+                com.haoz.openwork.gateway.api.GatewayInferenceFacade.Purpose.INGEST_QA,
+                kb.getQaModelAlias(), systemPrompt, chunk.getContent());
         if (rawOpt.isPresent()) {
             try {
                 String jsonText = extractJsonArray(rawOpt.get());
@@ -702,7 +703,7 @@ public class KbIngestionService {
                     }
                 }
             } catch (Exception ex) {
-                log.debug("Fallback to rule-based QA extraction: {}", ex.getMessage());
+                log.debug("问答提取结果不可用，回退本地规则");
             }
         }
         // 规则兜底：按章节标题或首句生成问题
@@ -717,7 +718,8 @@ public class KbIngestionService {
             return false;
         }
         Optional<float[]> vecOpt = embeddingClient.embed(
-                kb.getOrganizationId(), kb.getEmbeddingProviderId(), kb.getEmbeddingModel(), chunk.getSearchText());
+                KbEmbeddingClient.Context.ingest(kb.getOrganizationId(), kb.getId()),
+                kb.getEmbeddingProviderId(), kb.getEmbeddingModel(), chunk.getSearchText());
         if (vecOpt.isEmpty()) {
             return false;
         }

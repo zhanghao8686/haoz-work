@@ -1,204 +1,152 @@
 package com.haoz.openwork.den.module.kb.service;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.haoz.openwork.common.crypto.AesGcmCryptoService;
-import com.haoz.openwork.gateway.module.catalog.dao.GwUpstreamProviderDao;
-import com.haoz.openwork.gateway.module.catalog.domain.entity.GwUpstreamProviderEntity;
+import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
+import com.haoz.openwork.gateway.api.GatewayInferenceFacade;
+import com.haoz.openwork.gateway.api.GatewayInferenceFacade.Purpose;
+import com.haoz.openwork.gateway.api.GatewayInferenceFacade.Result;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
-import java.util.ArrayList;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
-/**
- * 知识库外部 AI 模型调用客户端（复用 gateway 上游提供商与 AES-256-GCM 加密凭据）。
- * 负责 OpenAI 兼容 /v1/embeddings、/v1/rerank 以及 QA/图谱/SQL 所用聊天补全调用，
- * 任一外部接口未配置或暂不可用时优雅降级不阻断主流程。
- *
- * @author haoz
- * @date 2026-12-15
- */
-@Slf4j
+/** 仅构造知识用途与授权范围，凭据、HTTP、计量和主备选择均由网关负责。 */
 @Service
 @RequiredArgsConstructor
 public class KbEmbeddingClient {
+    private final GatewayInferenceFacade gateway;
+    private final KbInferencePolicy policy;
+    private final DenOrganizationFacade organizations;
+    private final KbBaseService libraries;
 
-    private final GwUpstreamProviderDao providerDao;
-    private final AesGcmCryptoService cryptoService;
-    private final ObjectMapper objectMapper;
+    public record Context(String org, String user, List<Long> kbIds, String turnId, Instant deadline, Runnable recheck) {
+        /** 复制范围，防止调用中修改集合。 */
+        public Context { kbIds = List.copyOf(kbIds); }
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+        /** 入库只能从获批规则解析受限身份。 */
+        public static Context ingest(String org, long kb) {
+            return new Context(org, null, List.of(kb), null, Instant.now().plusSeconds(45), () -> {});
+        }
 
-    /**
-     * 调用 OpenAI 兼容 /v1/embeddings 生成单条文本向量；未配置或调用失败返回 empty 供降级。
-     */
-    public Optional<float[]> embed(String organizationId, String providerId, String model, String text) {
-        if (!StringUtils.hasText(providerId) || !StringUtils.hasText(model) || !StringUtils.hasText(text)) {
-            return Optional.empty();
+        /** 搜索时主体由登录上下文提供。 */
+        public static Context search(String org, String user, List<Long> ids) {
+            return new Context(org, user, ids, null, Instant.now().plusSeconds(5), () -> {});
         }
-        GwUpstreamProviderEntity provider = resolveProvider(organizationId, providerId);
-        if (provider == null) {
-            return Optional.empty();
-        }
-        try {
-            String apiKey = decryptKey(provider);
-            String endpoint = buildEndpoint(provider.getBaseUrl(), "/embeddings");
-            String trimmed = text.length() > 6000 ? text.substring(0, 6000) : text;
-            Map<String, Object> payload = Map.of("model", model.trim(), "input", trimmed);
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(25))
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + apiKey)
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload)))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                log.warn("Embedding API returned HTTP {} for model {}", resp.statusCode(), model);
-                return Optional.empty();
-            }
-            JsonNode vecNode = objectMapper.readTree(resp.body()).path("data").path(0).path("embedding");
-            if (!vecNode.isArray() || vecNode.isEmpty()) {
-                return Optional.empty();
-            }
-            float[] vec = new float[vecNode.size()];
-            for (int i = 0; i < vecNode.size(); i++) {
-                vec[i] = (float) vecNode.get(i).asDouble();
-            }
-            return Optional.of(vec);
-        } catch (Exception ex) {
-            log.warn("Embedding call failed for model {}: {}", model, ex.getMessage());
-            return Optional.empty();
-        }
+
+        /** 后台账号不冒充员工。 */
+        boolean admin() { return user != null && user.matches("admin:[0-9]+"); }
     }
 
-    /**
-     * 可选调用兼容 /v1/rerank 的精排服务；返回 index -> relevance_score 映射。
-     */
-    public Optional<Map<Integer, Double>> rerank(
-            String organizationId, String providerId, String model, String query, List<String> documents) {
-        if (!StringUtils.hasText(providerId) || !StringUtils.hasText(model) || documents == null || documents.isEmpty()) {
-            return Optional.empty();
-        }
-        GwUpstreamProviderEntity provider = resolveProvider(organizationId, providerId);
-        if (provider == null) {
-            return Optional.empty();
-        }
-        try {
-            String apiKey = decryptKey(provider);
-            String endpoint = buildEndpoint(provider.getBaseUrl(), "/rerank");
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("model", model.trim());
-            payload.put("query", query);
-            payload.put("documents", documents);
-            payload.put("top_n", documents.size());
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(20))
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + apiKey)
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload)))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                return Optional.empty();
-            }
-            JsonNode results = objectMapper.readTree(resp.body()).path("results");
-            if (!results.isArray()) {
-                return Optional.empty();
-            }
+    public record Answer(String model, String content, String requestId) {}
+
+    /** 员工、管理试跑、入库分别核算。 */
+    public Optional<float[]> embed(Context context, String provider, String alias, String text) {
+        if (!StringUtils.hasText(provider) || !StringUtils.hasText(alias) || !StringUtils.hasText(text)) return Optional.empty();
+        Purpose purpose = context.user() == null ? Purpose.INGEST_EMBED : context.admin() ? Purpose.ADMIN_EMBED : Purpose.QUERY_EMBED;
+        return invoke(context, purpose, provider, alias, Map.of("input", text.substring(0, Math.min(6000, text.length()))))
+                .flatMap(result -> {
+                    var vector = result.body().path("data").path(0).path("embedding");
+                    if (!vector.isArray() || vector.isEmpty() || vector.size() > 16000) return Optional.empty();
+                    float[] values = new float[vector.size()];
+                    for (int i = 0; i < vector.size(); i++) {
+                        if (!vector.get(i).isNumber() || !Float.isFinite(vector.get(i).floatValue())) return Optional.empty();
+                        values[i] = vector.get(i).floatValue();
+                    }
+                    return Optional.of(values);
+                });
+    }
+
+    /** 排名索引仅在本次候选中有效，拒绝越界、重复或非数值结果。 */
+    public Optional<Map<Integer, Double>> rerank(Context context, String provider, String alias,
+                                                  String query, List<String> documents) {
+        if (documents.isEmpty() || !StringUtils.hasText(provider) || !StringUtils.hasText(alias)) return Optional.empty();
+        return invoke(context, context.admin() ? Purpose.ADMIN_RERANK : Purpose.RERANK, provider, alias,
+                Map.of("query", query, "documents", documents, "top_n", documents.size())).flatMap(result -> {
+            var rows = result.body().path("results");
+            if (!rows.isArray() || rows.isEmpty()) return Optional.empty();
             Map<Integer, Double> scores = new LinkedHashMap<>();
-            for (JsonNode item : results) {
-                scores.put(item.path("index").asInt(), item.path("relevance_score").asDouble());
+            for (var row : rows) {
+                var index = row.path("index");
+                var score = row.path("relevance_score");
+                if (!index.isIntegralNumber() || !index.canConvertToInt() || index.intValue() < 0
+                        || index.intValue() >= documents.size() || !score.isNumber() || !Double.isFinite(score.doubleValue())
+                        || scores.put(index.intValue(), score.doubleValue()) != null) return Optional.empty();
             }
             return Optional.of(scores);
-        } catch (Exception ex) {
-            log.warn("Rerank call failed for model {}: {}", model, ex.getMessage());
-            return Optional.empty();
-        }
+        });
     }
 
-    /**
-     * 调用组织第一个可用 OpenAI 兼容提供商执行结构化 JSON 对话（用于 QA 问答对提取、图谱/指标抽取与 Text-to-SQL）。
-     */
-    public Optional<String> completeChat(String organizationId, String preferredModel, String systemPrompt, String userPrompt) {
-        List<GwUpstreamProviderEntity> providers = providerDao.selectList(
-                new LambdaQueryWrapper<GwUpstreamProviderEntity>()
-                        .eq(GwUpstreamProviderEntity::getOrganizationId, organizationId)
-                        .eq(GwUpstreamProviderEntity::getEnabledFlag, true));
-        if (providers.isEmpty()) {
-            return Optional.empty();
-        }
-        GwUpstreamProviderEntity provider = providers.get(0);
-        String model = StringUtils.hasText(preferredModel) ? preferredModel.trim() : "deepseek-chat";
+    /** 生成只能从已受理的员工轮次发起，模型由服务器策略选定。 */
+    public Optional<Answer> answer(Context context, String system, String question) {
+        if (context.admin() || context.user() == null || !StringUtils.hasText(context.turnId())) return Optional.empty();
+        return chat(context, Purpose.ANSWER, null, system, question);
+    }
+
+    /** 文档加工与图谱提取不能借用员工身份。 */
+    Optional<String> extract(String org, long kb, Purpose purpose, String alias, String system, String content) {
+        if ((purpose != Purpose.INGEST_QA && purpose != Purpose.GRAPH) || !StringUtils.hasText(alias)) return Optional.empty();
+        return chat(Context.ingest(org, kb), purpose, alias, system, content).map(Answer::content);
+    }
+
+    /** 只取回答正文，拒绝透出供应方扩展字段和错误。 */
+    private Optional<Answer> chat(Context context, Purpose purpose, String alias, String system, String text) {
+        return invoke(context, purpose, null, alias, Map.of("temperature", 0, "messages", List.of(
+                Map.of("role", "system", "content", system), Map.of("role", "user", "content", text))))
+                .map(result -> new Answer(result.model(), result.body().path("choices").path(0)
+                        .path("message").path("content").asText(""), result.requestId()))
+                .filter(result -> !result.content().isBlank());
+    }
+
+    /** 明确区分没有获批路由与实际调用失败；多个主路由不能猜测。 */
+    private Optional<Result> invoke(Context context, Purpose purpose, String provider, String alias, Map<String, Object> inputs) {
+        var approved = policy.getRules().stream().filter(rule -> rule.covers(context, purpose)).toList();
+        var primary = approved.stream().filter(rule -> !StringUtils.hasText(rule.backupFor())
+                && (alias == null || alias.equals(rule.alias())) && (provider == null || provider.equals(rule.providerId()))).toList();
+        if (primary.size() != 1) return Optional.empty();
+        var rule = primary.get(0);
+        boolean ingest = purpose == Purpose.INGEST_EMBED || purpose == Purpose.INGEST_QA || purpose == Purpose.GRAPH;
+        String user = ingest ? rule.ingestionUserId() : context.user();
+        if (!StringUtils.hasText(user)) return Optional.empty();
+        String role;
         try {
-            String apiKey = decryptKey(provider);
-            String endpoint = buildEndpoint(provider.getBaseUrl(), "/chat/completions");
-            List<Map<String, String>> messages = new ArrayList<>();
-            if (StringUtils.hasText(systemPrompt)) {
-                messages.add(Map.of("role", "system", "content", systemPrompt));
+            role = verify(context, user, ingest);
+        } catch (DenApiException denied) {
+            if (ingest) return Optional.empty();
+            throw denied;
+        }
+        var backups = approved.stream().filter(other -> rule.alias().equals(other.backupFor())
+                && (!ingest || Objects.equals(other.ingestionUserId(), user))).map(KbInferencePolicy.Rule::target).toList();
+        Runnable recheck = () -> {
+            context.recheck().run();
+            if (!role.equals(verify(context, user, ingest))) throw DenApiException.forbidden("调用权限已变更");
+        };
+        return gateway.infer(new GatewayInferenceFacade.Call(context.org(), user, role, purpose, context.turnId(),
+                context.deadline(), rule.dataClass(), rule.target(), backups, recheck), inputs);
+    }
+
+    /** 校验组织、身份与来源；入库账号只按规则中明确列出的库和用途获得处理资格。 */
+    private String verify(Context context, String user, boolean ingest) {
+        var org = context.org();
+        if (organizations.managedWork(org) != DenOrganizationFacade.ManagedWork.KNOWLEDGE) {
+            throw DenApiException.forbidden("知识服务未开启");
+        }
+        if (ingest || context.admin()) {
+            for (var kb : context.kbIds()) {
+                if (!"active".equals(libraries.requireKbInOrg(org, kb).getStatus())) throw DenApiException.notFound("资料不可用");
             }
-            messages.add(Map.of("role", "user", "content", userPrompt));
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("model", model);
-            payload.put("temperature", 0.2);
-            payload.put("messages", messages);
-
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(endpoint))
-                    .timeout(Duration.ofSeconds(45))
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + apiKey)
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload)))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                log.warn("Chat completion returned HTTP {} for model {}", resp.statusCode(), model);
-                return Optional.empty();
-            }
-            String content = objectMapper.readTree(resp.body())
-                    .path("choices").path(0).path("message").path("content").asText(null);
-            return Optional.ofNullable(content);
-        } catch (Exception ex) {
-            log.warn("Chat completion failed for model {}: {}", model, ex.getMessage());
-            return Optional.empty();
+            if (context.admin()) return "operator";
         }
-    }
-
-    private GwUpstreamProviderEntity resolveProvider(String organizationId, String providerId) {
-        GwUpstreamProviderEntity p = providerDao.selectById(providerId);
-        if (p == null || !organizationId.equals(p.getOrganizationId()) || !Boolean.TRUE.equals(p.getEnabledFlag())) {
-            return null;
+        String role = organizations.requireActiveMembership(org, user).getRole();
+        if (ingest ? !"member".equals(role)
+                : !libraries.resolveAuthorizedKbIds(org, user, role, context.kbIds(), false).containsAll(context.kbIds())) {
+            throw DenApiException.forbidden("资料权限已变更");
         }
-        return p;
-    }
-
-    private String decryptKey(GwUpstreamProviderEntity provider) {
-        if (!StringUtils.hasText(provider.getApiKeyEnc())) {
-            return "";
-        }
-        return cryptoService.decrypt(provider.getApiKeyEnc());
-    }
-
-    private String buildEndpoint(String baseUrl, String suffix) {
-        String base = baseUrl.trim().replaceAll("/+$", "");
-        if (base.endsWith("/v1")) {
-            return base + suffix;
-        }
-        return base + "/v1" + suffix;
+        return role;
     }
 }

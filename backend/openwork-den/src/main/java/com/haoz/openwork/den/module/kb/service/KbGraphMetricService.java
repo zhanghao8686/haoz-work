@@ -493,7 +493,8 @@ public class KbGraphMetricService {
                 + "2) metrics（业务指标/关键实体数组，每项含 name, code, definition, formulaExpr, dimensions, evidence，优先复用已有名称：" + existingMetrics + "）；"
                 + "3) relations（指标间关系数组，每项含 source, target, relationType(depends_on/relates_to), evidence）。"
                 + "仅输出合法 JSON 对象，不要输出任何额外解释。";
-        Optional<String> llmRaw = embeddingClient.completeChat(organizationId, modelAlias, systemPrompt, docDigest);
+        Optional<String> llmRaw = embeddingClient.extract(organizationId, doc.getKbId(),
+                com.haoz.openwork.gateway.api.GatewayInferenceFacade.Purpose.GRAPH, modelAlias, systemPrompt, docDigest);
         if (llmRaw.isPresent()) {
             try {
                 String json = extractJsonObject(llmRaw.get());
@@ -537,7 +538,7 @@ public class KbGraphMetricService {
                     return new ExtractedDocGraph(domain, metrics, relations);
                 }
             } catch (Exception ex) {
-                log.debug("LLM graph extraction parse fallback to rules: {}", ex.getMessage());
+                log.debug("图谱提取结果不可用，回退本地规则");
             }
         }
         return extractByRules(doc, chunks);

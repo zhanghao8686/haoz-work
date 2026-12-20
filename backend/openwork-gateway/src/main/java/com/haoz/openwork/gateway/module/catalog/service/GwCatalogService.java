@@ -385,6 +385,12 @@ public class GwCatalogService implements GwCatalogFacade {
      */
     public ResolvedUpstreamTarget resolveUpstreamTarget(
             String organizationId, String providerId, String gatewayModelId, String userId) {
+        return resolveUpstreamTarget(organizationId, providerId, gatewayModelId, userId, null);
+    }
+
+    /** 角色只能来自内部调用方实时核验的成员记录。 */
+    public ResolvedUpstreamTarget resolveUpstreamTarget(
+            String organizationId, String providerId, String gatewayModelId, String userId, String role) {
         GwUpstreamProviderEntity provider = providerDao.selectById(providerId);
         if (provider == null || !organizationId.equals(provider.getOrganizationId()) || !Boolean.TRUE.equals(provider.getEnabledFlag())) {
             throw DenApiException.notFound("上游提供商不可用或不属于当前组织");
@@ -407,7 +413,7 @@ public class GwCatalogService implements GwCatalogFacade {
         if (model == null) {
             throw DenApiException.forbidden("模型未在当前组织开放白名单中: " + gatewayModelId);
         }
-        if (!modelAccessService.isModelAllowedForMember(organizationId, model.getId(), userId, null)) {
+        if (!modelAccessService.isModelAllowedForMember(organizationId, model.getId(), userId, role)) {
             throw DenApiException.forbidden("当前成员无权调用该模型: " + gatewayModelId);
         }
         String plaintextApiKey;

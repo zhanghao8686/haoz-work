@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.gateway.api.GatewayInferenceFacade;
 import com.haoz.openwork.gateway.module.catalog.service.GwCatalogService;
 import com.haoz.openwork.gateway.module.key.service.GwApiKeyService;
 import com.haoz.openwork.gateway.module.route.domain.entity.GwModelRouteEntity;
@@ -27,12 +28,18 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -44,7 +51,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 @Slf4j
 @Service
-public class GwProxyService {
+public class GwProxyService implements GatewayInferenceFacade {
 
     private final GwApiKeyService apiKeyService;
     private final GwCatalogService catalogService;
@@ -71,6 +78,121 @@ public class GwProxyService {
                 .connectTimeout(Duration.ofSeconds(15))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
+    }
+
+    /** 在原目录、路由、额度服务内完成受管调用；仅首个未成功的 HTTP 尝试可切换。 */
+    @Override
+    public Optional<Result> infer(Call call, Map<String, Object> inputs) {
+        if (!"knowledge".equals(call.dataClass()) || !StringUtils.hasText(call.user())
+                || !StringUtils.hasText(call.role())) return Optional.empty();
+        var targets = new java.util.LinkedHashMap<Target, Integer>();
+        targets.put(call.primary(), Integer.MAX_VALUE);
+        for (var route : modelRouteService.listEnabledRoutes(call.org(), call.primary().alias())) {
+            call.backups().stream().filter(t -> route.getProviderId().equals(t.providerId())
+                    && route.getUpstreamModelId().equals(t.model()))
+                    .forEach(t -> targets.putIfAbsent(t, route.getTimeoutMs() == null ? 30000 : route.getTimeoutMs()));
+        }
+        boolean attempted = false;
+        for (var approved : targets.keySet()) {
+            call.recheck().run();
+            GwCatalogService.ResolvedUpstreamTarget target;
+            try {
+                target = catalogService.resolveUpstreamTarget(call.org(), approved.providerId(), approved.alias(),
+                        call.user(), call.role());
+            } catch (DenApiException denied) {
+                if (!attempted) return Optional.empty();
+                continue;
+            }
+            var provider = target.provider();
+            var model = target.model();
+            if (!"openai".equals(provider.getProtocolFamily()) || !approved.model().equals(model.getUpstreamModelName())
+                    || !approved.baseUrl().equals(provider.getBaseUrl())
+                    || !approved.alias().equals(model.getGatewayModelId())
+                    || !"org_api_key".equals(provider.getAuthMode())) {
+                if (!attempted) return Optional.empty();
+                continue;
+            }
+            String base = approved.baseUrl().replaceAll("/+$", "");
+            URI uri = URI.create(base + (base.endsWith("/v1") ? "" : "/v1") + call.purpose().path());
+            if (uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
+                    || !("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost()))) {
+                throw DenApiException.forbidden("模型目的地不安全");
+            }
+            ObjectNode payload = objectMapper.valueToTree(inputs);
+            payload.put("model", approved.model());
+            String requestId = UlidGenerator.nextId("req_");
+            int timeout = provider.getTimeoutMs() != null && provider.getTimeoutMs() > 0 ? provider.getTimeoutMs() : 30000;
+            timeout = Math.min(timeout, targets.get(approved));
+            var request = HttpRequest.newBuilder(uri)
+                    .header("Authorization", "Bearer " + target.plaintextApiKey())
+                    .header("Content-Type", "application/json").header("X-Request-Id", requestId)
+                    .timeout(Duration.ofMillis(timeout)).POST(HttpRequest.BodyPublishers.ofByteArray(writeBytes(payload))).build();
+            var attempt = new GwUsageRecorder.Attempt(new GwUsageRecorder.UsageEvent(requestId, call.org(), call.user(), null,
+                    provider.getId(), approved.alias(), approved.model(), 0, 0, 0, 0, model.getInputPricePerMillion(),
+                    model.getOutputPricePerMillion(), 0, null), call.purpose().name().toLowerCase(Locale.ROOT),
+                    call.turnId(), maxBillableTokens);
+            var result = invokeApproved(call, request, attempt, timeout);
+            attempted = true;
+            if (result != null) return Optional.of(result);
+        }
+        throw unavailable();
+    }
+
+    /** 发出后即使取消、断流或超时也保留占用，只有明确未发出的请求可释放。 */
+    private Result invokeApproved(Call call, HttpRequest request, GwUsageRecorder.Attempt attempt, int timeout) {
+        if (!recorder.reserve(attempt)) throw DenApiException.conflict("duplicate_request", "请求已受理");
+        long start = System.nanoTime();
+        int status = 0, input = -1, output = -1;
+        String state = "released";
+        CompletableFuture<HttpResponse<byte[]>> future = null;
+        try {
+            call.recheck().run();
+            long remaining = Math.min(timeout, Duration.between(Instant.now(), call.deadline()).toMillis());
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (remaining <= 0) throw new TimeoutException();
+            state = "unknown";
+            future = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+            var response = future.get(remaining, TimeUnit.MILLISECONDS);
+            status = response.statusCode();
+            boolean retryable = status == 429 || status >= 500;
+            JsonNode body;
+            try {
+                body = objectMapper.readTree(response.body());
+            } catch (IOException invalid) {
+                if (retryable) return null;
+                throw unavailable();
+            }
+            if (body != null) {
+                var usage = body.path("usage");
+                input = GwUsageRecorder.tokens(usage.get("prompt_tokens"));
+                output = !"/chat/completions".equals(call.purpose().path()) && !usage.has("completion_tokens")
+                        ? 0 : GwUsageRecorder.tokens(usage.get("completion_tokens"));
+                if (input >= 0 && output >= 0) state = "settled";
+            }
+            if (retryable) return null;
+            if (status < 200 || status >= 300 || body == null || !body.isObject()) throw unavailable();
+            call.recheck().run();
+            return new Result(attempt.event().requestId(), attempt.event().upstreamModelName(), body);
+        } catch (InterruptedException stopped) {
+            if (future != null) future.cancel(true);
+            throw new DenApiException(409, "cancelled", "调用已停止");
+        } catch (TimeoutException timedOut) {
+            if (future != null) future.cancel(true);
+            throw new DenApiException(504, "timeout", "模型响应超时");
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof java.net.http.HttpTimeoutException) {
+                throw new DenApiException(504, "timeout", "模型响应超时");
+            }
+            return null;
+        } finally {
+            int elapsed = (int) TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            recorder.finish(attempt.response(status, input, output, 0, elapsed, null), state);
+        }
+    }
+
+    /** 不回显供应商错误和返回正文。 */
+    private DenApiException unavailable() {
+        return new DenApiException(503, "upstream_unavailable", "模型暂不可用");
     }
 
     /**
@@ -191,7 +313,7 @@ public class GwProxyService {
                     list.add(new CandidateTarget(fb, route.getUpstreamModelId(), timeout));
                 }
             } catch (Exception ex) {
-                log.warn("Skip unavailable fallback route id={} provider={}: {}", route.getId(), route.getProviderId(), ex.getMessage());
+                log.warn("跳过不可用备用路由，路由={} 提供商={}", route.getId(), route.getProviderId());
             }
         }
         return list;

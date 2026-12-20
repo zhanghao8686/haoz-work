@@ -61,7 +61,8 @@ public class KbRetrievalService {
             boolean mcpOnly) {
         List<Long> authorizedIds = kbBaseService.resolveAuthorizedKbIds(
                 organizationId, userId, memberRole, requestedKbIds, mcpOnly);
-        return executeRetrieval(organizationId, authorizedIds, query, topK, "hybrid");
+        return executeRetrieval(organizationId, authorizedIds, query, topK, "hybrid",
+                KbEmbeddingClient.Context.search(organizationId, userId, authorizedIds));
     }
 
     /**
@@ -73,6 +74,12 @@ public class KbRetrievalService {
             String query,
             int topK,
             String mode) {
+        return hitTestForAdmin(organizationId, kbIds, query, topK, mode, null);
+    }
+
+    /** 无后台操作员的内部检查仅运行本地检索。 */
+    public Map<String, Object> hitTestForAdmin(String organizationId, List<Long> kbIds, String query,
+                                               int topK, String mode, String operator) {
         List<Long> targetIds;
         if (kbIds != null && !kbIds.isEmpty()) {
             targetIds = kbIds.stream()
@@ -92,11 +99,14 @@ public class KbRetrievalService {
                     .toList();
         }
         String safeMode = StringUtils.hasText(mode) ? mode.trim().toLowerCase() : "hybrid";
-        return executeRetrieval(organizationId, targetIds, query, topK, safeMode);
+        return executeRetrieval(organizationId, targetIds, query, topK, safeMode,
+                operator != null && operator.matches("admin:[0-9]+")
+                        ? KbEmbeddingClient.Context.search(organizationId, operator, targetIds) : null);
     }
 
     private Map<String, Object> executeRetrieval(
-            String organizationId, List<Long> authorizedKbIds, String query, int topK, String mode) {
+            String organizationId, List<Long> authorizedKbIds, String query, int topK, String mode,
+            KbEmbeddingClient.Context context) {
         int safeTopK = Math.max(1, Math.min(20, topK <= 0 ? 5 : topK));
         String cleanedQuery = query == null ? "" : query.trim();
         Map<String, Object> response = new LinkedHashMap<>();
@@ -118,7 +128,7 @@ public class KbRetrievalService {
         // 1. 向量检索路（按不同 embeddingProvider + model 分组查询，天然支持不同维度知识库共存）
         List<Map<String, Object>> vectorRows = new ArrayList<>();
         boolean usedVector = false;
-        if (!"keyword".equals(mode)) {
+        if (!"keyword".equals(mode) && context != null) {
             Map<String, List<KbBaseEntity>> modelGroups = new LinkedHashMap<>();
             for (KbBaseEntity kb : targetKbs) {
                 if (StringUtils.hasText(kb.getEmbeddingProviderId()) && StringUtils.hasText(kb.getEmbeddingModel())) {
@@ -129,7 +139,7 @@ public class KbRetrievalService {
             for (List<KbBaseEntity> group : modelGroups.values()) {
                 KbBaseEntity sample = group.get(0);
                 Optional<float[]> qVec = embeddingClient.embed(
-                        organizationId, sample.getEmbeddingProviderId(), sample.getEmbeddingModel(), cleanedQuery);
+                        context, sample.getEmbeddingProviderId(), sample.getEmbeddingModel(), cleanedQuery);
                 if (qVec.isPresent()) {
                     usedVector = true;
                     List<Long> groupKbIds = group.stream().map(KbBaseEntity::getId).toList();
@@ -188,14 +198,14 @@ public class KbRetrievalService {
                 .findFirst()
                 .orElse(null);
         boolean usedRerank = false;
-        if (rerankKb != null && !topCandidates.isEmpty()) {
+        if (context != null && !"keyword".equals(mode) && targetKbs.size() == 1 && rerankKb != null && !topCandidates.isEmpty()) {
             List<String> docTexts = topCandidates.stream()
                     .map(h -> "qa".equals(h.chunkType) && StringUtils.hasText(h.question)
                             ? h.question + "\n" + h.content
                             : h.content)
                     .toList();
             Optional<Map<Integer, Double>> rerankScores = embeddingClient.rerank(
-                    organizationId, rerankKb.getRerankProviderId(), rerankKb.getRerankModel(), cleanedQuery, docTexts);
+                    context, rerankKb.getRerankProviderId(), rerankKb.getRerankModel(), cleanedQuery, docTexts);
             if (rerankScores.isPresent()) {
                 usedRerank = true;
                 for (Map.Entry<Integer, Double> entry : rerankScores.get().entrySet()) {

@@ -322,7 +322,7 @@ public class AdminOpenworkKbController {
         List<Long> kbIds = body.get("kbIds") instanceof List<?> rawList
                 ? rawList.stream().map(v -> Long.parseLong(String.valueOf(v))).toList()
                 : List.of();
-        return ResponseDTO.ok(retrievalService.hitTestForAdmin(orgId, kbIds, query, topK, mode));
+        return ResponseDTO.ok(retrievalService.hitTestForAdmin(orgId, kbIds, query, topK, mode, currentActorId()));
     }
 
     private String currentActorId() {

@@ -12,7 +12,6 @@ import com.haoz.openwork.den.module.bi.dao.BiQueryLogDao;
 import com.haoz.openwork.den.module.bi.domain.entity.BiDatasourceEntity;
 import com.haoz.openwork.den.module.bi.domain.entity.BiQueryLogEntity;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
-import com.haoz.openwork.den.module.kb.service.KbEmbeddingClient;
 import com.haoz.openwork.den.module.kb.service.KbGraphMetricService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -58,7 +57,6 @@ public class BiQueryService {
     private final BiSensitiveMasker sensitiveMasker;
     private final KbBaseService kbBaseService;
     private final KbGraphMetricService graphMetricService;
-    private final KbEmbeddingClient embeddingClient;
     private final AesGcmCryptoService cryptoService;
     private final DenAuditLogService auditLogService;
     private final ObjectMapper objectMapper;
@@ -593,23 +591,7 @@ public class BiQueryService {
             String historyPrompt,
             List<Map<String, Object>> matchedMetrics,
             List<String> allowedTables) {
-        String systemPrompt = "你是资深企业 BI SQL 专家。请严格基于下方允许查询的数据库表结构、字段枚举样本、已审核企业指标口径、参考黄金 SQL 示例及近期对话上下文，编写一条 "
-                + ds.getDbType().toUpperCase(Locale.ROOT)
-                + " 只读 SELECT SQL 回答用户问题。严禁查询未列出的表，严禁生成 DDL/DML，仅输出纯 SQL，不要任何解释文字。";
-        StringBuilder userPrompt = new StringBuilder();
-        userPrompt.append("【允许查询的表结构与枚举样本】\n").append(schemaSummary)
-                .append("\n【已生效企业指标口径】\n").append(metricSummary);
-        if (StringUtils.hasText(goldenPrompt)) {
-            userPrompt.append("\n【参考黄金 SQL 示例（Few-Shot，请优先复用相似写法与字段口径）】\n").append(goldenPrompt);
-        }
-        if (StringUtils.hasText(historyPrompt)) {
-            userPrompt.append("\n【近期多轮问数上下文（如当前为追问请基于上一轮 SQL 增量修改）】\n").append(historyPrompt);
-        }
-        userPrompt.append("\n【用户当前问题】\n").append(question);
-        Optional<String> llmSql = embeddingClient.completeChat(organizationId, null, systemPrompt, userPrompt.toString());
-        if (llmSql.isPresent() && StringUtils.hasText(llmSql.get())) {
-            return llmSql.get();
-        }
+        // 问数未开放独立外发策略，不借用知识问答的模型或身份。
         String targetTable = null;
         for (Map<String, Object> m : matchedMetrics) {
             if (m.get("tableName") != null && StringUtils.hasText(String.valueOf(m.get("tableName")))) {
@@ -666,10 +648,7 @@ public class BiQueryService {
 
     private Optional<String> repairSqlWithLlm(
             String organizationId, BiDatasourceEntity ds, String question, String failedSql, String dbError, String schemaSummary) {
-        String systemPrompt = "你是数据库 SQL 纠错专家。下方只读 SELECT SQL 在 " + ds.getDbType()
-                + " 执行报错，请根据表结构与报错信息修正为可执行的单条只读 SELECT SQL，仅输出纯 SQL，不要解释。";
-        String userPrompt = "【问题】" + question + "\n【原 SQL】\n" + failedSql + "\n【数据库报错】\n" + dbError + "\n【表结构】\n" + schemaSummary;
-        return embeddingClient.completeChat(organizationId, null, systemPrompt, userPrompt);
+        return Optional.empty();
     }
 
     /**

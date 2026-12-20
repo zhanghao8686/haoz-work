@@ -120,18 +120,14 @@ public class GwModelAccessService {
                 }
             }
         }
+        // 缺少可信角色时无法判断角色拒绝是否覆盖组织默认，不能假定拥有任一角色。
+        if (!StringUtils.hasText(role) && rules.stream().anyMatch(r -> "role".equals(r.getSubjectType()))) {
+            return false;
+        }
         // 3. 再次匹配全组织默认规则
         for (GwModelAccessEntity r : rules) {
             if ("org_all".equals(r.getSubjectType())) {
                 return Boolean.TRUE.equals(r.getAllowFlag());
-            }
-        }
-        // 4. 若在纯网关转发路径中未知 Den 角色，且存在允许类角色规则（无 user/org_all 拒绝），放行给角色目录层校验
-        if (!StringUtils.hasText(role)) {
-            boolean hasAllowRoleRule = rules.stream()
-                    .anyMatch(r -> "role".equals(r.getSubjectType()) && Boolean.TRUE.equals(r.getAllowFlag()));
-            if (hasAllowRoleRule) {
-                return true;
             }
         }
         return false;

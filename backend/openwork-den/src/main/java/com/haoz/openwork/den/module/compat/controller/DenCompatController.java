@@ -86,10 +86,10 @@ public class DenCompatController {
     @GetMapping("/v1/org/inventory-revision")
     public DenInventoryRevisionVO getInventoryRevision() {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        int count = resourceService.listEnabledByOrg(ctx.getOrganizationId(), null).size();
+        var snapshot = resourceService.getResourceSnapshot(ctx.getOrganizationId(), ctx.getUserId());
         return DenInventoryRevisionVO.builder()
                 .organizationId(ctx.getOrganizationId())
-                .revision("rev-" + count)
+                .revision(snapshot.getRevision())
                 .build();
     }
 

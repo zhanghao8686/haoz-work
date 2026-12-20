@@ -49,6 +49,7 @@ public class DenManagedResourceVO {
     /**
      * 资源配置与内容载荷（不含密钥）
      */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private Map<String, Object> payload;
 
     /**

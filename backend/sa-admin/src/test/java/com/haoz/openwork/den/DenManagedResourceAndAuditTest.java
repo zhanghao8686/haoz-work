@@ -122,6 +122,7 @@ class DenManagedResourceAndAuditTest {
                     .andExpect(jsonPath("$.resources.skills.length()").value(0))
                     .andReturn().getResponse().getContentAsString();
             assertFalse(snapA.contains(secretPlain), "资源快照绝不能包含明文密钥");
+            assertFalse(snapA.contains("\"payload\""), "旧组织的分组和兼容平铺清单也不能下发配置正文");
 
             // 3. /v1/plugins/{id}/resolved 与 /v1/me/prompts
             String resolved = mockMvc.perform(get("/v1/plugins/" + pluginId + "/resolved")

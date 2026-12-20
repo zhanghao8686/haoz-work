@@ -246,6 +246,29 @@ public class KbBaseService implements DenKnowledgeFacade {
                 .eq(KbAccessEntity::getOrganizationId, organizationId).eq(KbAccessEntity::getKbId, kbId));
     }
 
+    /** 批量投影同一快照，按库主键排序，不按成员重复查库或按更新时间排序。 */
+    @Override
+    public Map<String, List<Grant>> inventory(String organizationId, List<DenOrganizationFacade.MemberDetail> members) {
+        var bases = kbBaseDao.selectList(new LambdaQueryWrapper<KbBaseEntity>()
+                .eq(KbBaseEntity::getOrganizationId, organizationId).eq(KbBaseEntity::getStatus, "active")
+                .apply("deleted_flag = FALSE").orderByAsc(KbBaseEntity::getId));
+        var grants = kbAccessDao.selectList(new LambdaQueryWrapper<KbAccessEntity>()
+                        .eq(KbAccessEntity::getOrganizationId, organizationId))
+                .stream().collect(java.util.stream.Collectors.groupingBy(KbAccessEntity::getKbId));
+        Map<String, List<Grant>> result = new HashMap<>();
+        for (var kb : bases) {
+            var audience = KbAudience.from(kb.getVisibility(), grants.getOrDefault(kb.getId(), List.of()));
+            for (var member : members) {
+                var sources = audience.sources(member.status(), member.userId(), member.role());
+                if (!sources.isEmpty()) {
+                    result.computeIfAbsent(member.memberId(), ignored -> new ArrayList<>())
+                            .add(new Grant(kb.getId().toString(), kb.getName(), kb.getRevision().toString(), sources));
+                }
+            }
+        }
+        return result;
+    }
+
     /**
      * 更新知识库配置与访问权限。
      */

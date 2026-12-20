@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -42,9 +43,17 @@ public class DenManagedResourceController {
      * 拉取当前组织启用中的受管资源快照（对齐 MIT 客户端 /v1/resources 契约）。
      */
     @GetMapping("/v1/resources")
-    public DenResourceSnapshotVO getResourceSnapshot() {
+    public DenResourceSnapshotVO getResourceSnapshot(@RequestHeader(value = "X-Work-Contract", required = false) String contract) {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        return resourceService.getResourceSnapshot(ctx.getOrganizationId(), ctx.getUserId());
+        if (contract != null && !DenManagedResourceService.CONTRACT.equals(contract)) {
+            throw DenApiException.conflict("unsupported_contract", "请升级客户端后重新同步");
+        }
+        var snapshot = resourceService.getResourceSnapshot(ctx.getOrganizationId(), ctx.getUserId());
+        if (contract == null) {
+            snapshot.setContract(null);
+            snapshot.getResources().setKnowledgeBases(null);
+        }
+        return snapshot;
     }
 
     /**

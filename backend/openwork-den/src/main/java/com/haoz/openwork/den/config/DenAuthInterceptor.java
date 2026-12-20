@@ -45,6 +45,7 @@ public class DenAuthInterceptor implements HandlerInterceptor {
         if (HttpMethod.OPTIONS.matches(request.getMethod())) {
             return true;
         }
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (authHeader == null || !authHeader.startsWith(BEARER_PREFIX)) {
             writeError(response, 401, "unauthorized", "Missing or invalid bearer token");

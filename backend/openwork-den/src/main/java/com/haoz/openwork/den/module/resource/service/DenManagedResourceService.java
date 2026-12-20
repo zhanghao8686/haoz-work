@@ -3,10 +3,15 @@ package com.haoz.openwork.den.module.resource.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.haoz.openwork.common.crypto.AesGcmCryptoService;
+import com.haoz.openwork.common.crypto.TokenHashUtil;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
+import com.haoz.openwork.den.api.DenOrganizationFacade.MemberDetail;
+import com.haoz.openwork.den.api.DenKnowledgeFacade;
+import com.haoz.openwork.den.module.policy.service.DenDesktopPolicyService;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.resource.dao.DenManagedResourceDao;
@@ -16,6 +21,7 @@ import com.haoz.openwork.den.module.resource.domain.vo.DenResourceSnapshotVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
@@ -35,6 +41,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class DenManagedResourceService {
 
+    public static final String CONTRACT = "managed-v1";
     private static final Set<String> ALLOWED_TYPES = Set.of("skill", "plugin", "mcp", "prompt");
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
@@ -43,6 +50,8 @@ public class DenManagedResourceService {
     private final DenAuditLogService auditLogService;
     private final ObjectMapper objectMapper;
     private final DenOrganizationFacade organizations;
+    private final DenKnowledgeFacade knowledge;
+    private final DenDesktopPolicyService policies;
 
     /**
      * 新增或更新组织受管资源（按 organization_id + resource_type + resource_key 唯一），并记录审计日志。
@@ -109,27 +118,53 @@ public class DenManagedResourceService {
     /**
      * 按 MIT 客户端 normalizeDenResourceSnapshot 契约组装组织受管资源快照。
      */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public DenResourceSnapshotVO getResourceSnapshot(String organizationId, String userId) {
-        String orgMemberId = organizations.requireActiveMembership(organizationId, userId).getId();
+        var member = organizations.requireActiveMembership(organizationId, userId);
+        var subject = new MemberDetail(member.getId(), userId, null, null, member.getRole(), member.getStatus(),
+                member.getJoinedAt(), member.getRevokedAt());
+        return snapshots(organizationId, List.of(subject)).get(member.getId());
+    }
 
-        List<DenManagedResourceEntity> enabledList = organizations.managedWork(organizationId) == ManagedWork.LEGACY
-                ? listEnabledByOrg(organizationId, null) : List.of();
-        DenResourceSnapshotVO.ResourceGroupsVO groups = DenResourceSnapshotVO.ResourceGroupsVO.builder()
-                .llmProviders(Map.of())
-                .marketplaces(Map.of())
-                .skills(filterAndMap(enabledList, "skill"))
-                .plugins(filterAndMap(enabledList, "plugin"))
-                .mcps(filterAndMap(enabledList, "mcp"))
-                .prompts(filterAndMap(enabledList, "prompt"))
-                .build();
+    /** 一次读取同组织的共同输入，避免后台逐个成员重复查目录与策略。 */
+    Map<String, DenResourceSnapshotVO> snapshots(String org, List<MemberDetail> members) {
+        var mode = organizations.managedWork(org);
+        var policy = policies.getEffectiveDesktopConfig(org);
+        List<DenManagedResourceEntity> legacy = mode == ManagedWork.LEGACY ? listEnabledByOrg(org, null) : List.of();
+        var legacyItems = legacy.stream().map(this::metadata).toList();
+        Map<String, List<DenKnowledgeFacade.Grant>> catalogs = mode == ManagedWork.KNOWLEDGE
+                ? knowledge.inventory(org, members) : Map.of();
+        Map<String, DenResourceSnapshotVO> result = new LinkedHashMap<>();
+        for (var member : members) {
+            if (!"active".equals(member.status()) || member.revokedAt() != null) {
+                continue;
+            }
+            var grants = catalogs.getOrDefault(member.memberId(), List.of());
+            var groups = DenResourceSnapshotVO.ResourceGroupsVO.builder()
+                    .llmProviders(Map.of()).marketplaces(Map.of())
+                    .knowledgeBases(grants.stream().map(grant -> new DenResourceSnapshotVO.KnowledgeItem(
+                            grant.id(), "kb", grant.name(), grant.revision())).toList())
+                    .skills(ofType(legacyItems, "skill")).plugins(ofType(legacyItems, "plugin"))
+                    .mcps(ofType(legacyItems, "mcp")).prompts(ofType(legacyItems, "prompt")).build();
+            String revision = digest(List.of(CONTRACT, org, member.memberId(), member.userId(), member.role(),
+                    member.joinedAt().toString(), mode, policy, groups.getLlmProviders(), groups.getMarketplaces(),
+                    legacyItems, grants));
+            result.put(member.memberId(), DenResourceSnapshotVO.builder().contract(CONTRACT).revision(revision)
+                    .organizationId(org).orgMemberId(member.memberId()).teamIds(List.of())
+                    .resources(groups).items(legacyItems).build());
+        }
+        return result;
+    }
 
-        return DenResourceSnapshotVO.builder()
-                .organizationId(organizationId)
-                .orgMemberId(orgMemberId)
-                .teamIds(List.of())
-                .resources(groups)
-                .items(enabledList.stream().map(this::toSafeView).toList())
-                .build();
+    /** 对同一结构的有序数据做摘要，不将原始输入、ACL 或异常正文写入日志。 */
+    private String digest(List<?> values) {
+        try {
+            String canonical = objectMapper.writer().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                    .writeValueAsString(values);
+            return "inv_" + TokenHashUtil.sha256Hex(canonical);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new DenApiException(500, "inventory_failed", "无法生成清单，请稍后重试");
+        }
     }
 
     /**
@@ -178,6 +213,13 @@ public class DenManagedResourceService {
      * 将实体转换为安全视图（零明文、零密文字段）。
      */
     public DenManagedResourceVO toSafeView(DenManagedResourceEntity entity) {
+        var view = metadata(entity);
+        view.setPayload(parseJson(entity.getPayloadJson()));
+        return view;
+    }
+
+    /** 清单只下发索引字段，不解析或转发旧版资源的任意配置。 */
+    private DenManagedResourceVO metadata(DenManagedResourceEntity entity) {
         return DenManagedResourceVO.builder()
                 .id(entity.getId())
                 .organizationId(entity.getOrganizationId())
@@ -185,18 +227,15 @@ public class DenManagedResourceService {
                 .resourceKey(entity.getResourceKey())
                 .name(entity.getName())
                 .version(entity.getVersion())
-                .payload(parseJson(entity.getPayloadJson()))
                 .hasSecret(StringUtils.hasText(entity.getSecretEnc()))
                 .enabled(entity.getEnabledFlag())
                 .updatedAt(entity.getUpdateTime())
                 .build();
     }
 
-    private List<DenManagedResourceVO> filterAndMap(List<DenManagedResourceEntity> all, String type) {
-        return all.stream()
-                .filter(e -> type.equals(e.getResourceType()))
-                .map(this::toSafeView)
-                .toList();
+    /** 分组与平铺复用相同投影。 */
+    private List<DenManagedResourceVO> ofType(List<DenManagedResourceVO> all, String type) {
+        return all.stream().filter(e -> type.equals(e.getResourceType())).toList();
     }
 
     private String toJson(Map<String, Object> payload) {

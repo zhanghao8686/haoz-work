@@ -16,6 +16,16 @@ import java.util.Map;
 @Builder
 public class DenResourceSnapshotVO {
 
+    /** 已协商的受管协议，旧客户端不返回。 */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String contract;
+
+    /** 该成员本次完整快照的修订标识。 */
+    private String revision;
+
+    /** 员工可选库的最小元数据，不携带成员或正文。 */
+    public record KnowledgeItem(String id, String kind, String name, String revision) {}
+
     /**
      * 当前组织 ID
      */
@@ -47,6 +57,10 @@ public class DenResourceSnapshotVO {
     @Data
     @Builder
     public static class ResourceGroupsVO {
+
+        /** 已协商受管协议时返回可用知识库，空列表表示确实没有授权。 */
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        private List<KnowledgeItem> knowledgeBases;
 
         /**
          * 模型提供商时间戳索引（客户端增量同步兼容字段）

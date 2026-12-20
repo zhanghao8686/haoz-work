@@ -187,6 +187,8 @@ public class AdminOpenworkKbController {
     public ResponseDTO<Map<String, Object>> uploadDocumentAsync(
             @PathVariable("orgId") String orgId,
             @PathVariable("kbId") Long kbId,
+            @RequestParam(value = "replacesDocumentId", required = false) Long replacesDocumentId,
+            @RequestParam(value = "expectedRevision", required = false) Long expectedRevision,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "processMode", defaultValue = "direct") String processMode,
             @RequestParam(value = "chunkSize", required = false) Integer chunkSize,
@@ -196,7 +198,7 @@ public class AdminOpenworkKbController {
         return ResponseDTO.ok(ingestionService.submitDocumentAsync(
                 orgId, kbId, file.getOriginalFilename(), file.getBytes(),
                 processMode, chunkSize, chunkOverlap, separator, overwrite,
-                currentActorId(), currentActorName()));
+                currentActorId(), currentActorName(), replacesDocumentId, expectedRevision));
     }
 
     @Operation(summary = "多文件批量异步上传入库（单批最多 10 个文件）")
@@ -244,8 +246,9 @@ public class AdminOpenworkKbController {
     public ResponseDTO<Map<String, Object>> retryDocument(
             @PathVariable("orgId") String orgId,
             @PathVariable("kbId") Long kbId,
+            @RequestParam(value = "expectedRevision", required = false) Long expectedRevision,
             @PathVariable("docId") Long docId) {
-        return ResponseDTO.ok(ingestionService.retryDocument(orgId, kbId, docId, currentActorId(), currentActorName()));
+        return ResponseDTO.ok(ingestionService.retryDocument(orgId, kbId, docId, currentActorId(), currentActorName(), expectedRevision));
     }
 
     @Operation(summary = "删除文档")
@@ -298,7 +301,7 @@ public class AdminOpenworkKbController {
             @PathVariable("orgId") String orgId,
             @PathVariable("kbId") Long kbId,
             @PathVariable("chunkId") Long chunkId) {
-        ingestionService.deleteChunk(orgId, kbId, chunkId);
+        ingestionService.deleteChunk(orgId, kbId, chunkId, currentActorId());
         return ResponseDTO.ok();
     }
 

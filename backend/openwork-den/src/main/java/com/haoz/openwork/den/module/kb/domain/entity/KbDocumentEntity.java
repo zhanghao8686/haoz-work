@@ -30,6 +30,8 @@ public class KbDocumentEntity {
     private Long fileSize;
     private String fileSha256;
     private String storagePath;
+    /** 本件成功发布后替换的同库旧文档，普通上传为空。 */
+    private Long replacesDocumentId;
     private String processMode;
     private Integer chunkSize;
     private Integer chunkOverlap;

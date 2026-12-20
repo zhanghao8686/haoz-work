@@ -203,13 +203,19 @@ public class KbBaseService implements DenKnowledgeFacade {
 
     /** 锁定同组织当前版本，避免覆盖预览后其他人提交的修改。 */
     KbBaseEntity lockKb(String organizationId, Long kbId, Object expectedRevision) {
+        var kb = lockCurrent(organizationId, kbId);
+        verifyRevision(kb, expectedRevision);
+        return kb;
+    }
+
+    /** 文档发布与授权变更按相同顺序先锁库，再检查目标文档。 */
+    KbBaseEntity lockCurrent(String organizationId, Long kbId) {
         var kb = kbBaseDao.selectOne(new LambdaQueryWrapper<KbBaseEntity>()
                 .eq(KbBaseEntity::getOrganizationId, organizationId).eq(KbBaseEntity::getId, kbId)
                 .apply("deleted_flag = FALSE").last("FOR UPDATE"));
         if (kb == null) {
             throw DenApiException.notFound("知识库不存在或无权访问");
         }
-        verifyRevision(kb, expectedRevision);
         return kb;
     }
 

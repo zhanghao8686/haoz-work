@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.time.OffsetDateTime;
@@ -66,6 +67,7 @@ public class KbIngestionService {
     private final Executor kbIngestionExecutor;
 
     private final KbDocumentStorage storage;
+    private final TransactionTemplate transactions;
 
     /**
      * 服务启动时自动恢复上次异常中断遗留在 queued/parsing/indexing 状态的文档，标记为 failed 供管理员一键重试。
@@ -101,7 +103,6 @@ public class KbIngestionService {
     /**
      * 旧版同步入口保留入参，但不再允许覆盖同指纹的有效件。
      */
-    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> uploadAndProcessDocument(
             String organizationId,
             Long kbId,
@@ -115,13 +116,10 @@ public class KbIngestionService {
             String actorId,
             String actorName) {
         KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
-        var doc = prepare(kb, fileName, contentBytes, processModeParam, chunkSizeParam, chunkOverlapParam,
-                separatorParam, actorId, actorName);
-        processDocumentContent(kb, doc, actorId);
-        markGraphStale(kb, doc.getId());
-        auditLogService.record(organizationId, actorId, "kb.doc.upload", "kb_document", String.valueOf(doc.getId()),
-                Map.of("kbId", kbId, "docNo", doc.getDocNo(), "mode", doc.getProcessMode()));
-        return toDocumentVo(doc);
+        var doc = transactions.execute(status -> prepare(kb, fileName, contentBytes, processModeParam, chunkSizeParam,
+                chunkOverlapParam, separatorParam, actorId, actorName, null));
+        executeAsyncIngestion(organizationId, kbId, doc.getId(), actorId, null);
+        return toDocumentVo(requireDocInKb(organizationId, kbId, doc.getId()));
     }
 
     /**
@@ -140,18 +138,31 @@ public class KbIngestionService {
             boolean overwrite,
             String actorId,
             String actorName) {
-        KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
+        return submitDocumentAsync(organizationId, kbId, fileName, contentBytes, processModeParam, chunkSizeParam,
+                chunkOverlapParam, separatorParam, overwrite, actorId, actorName, null, null);
+    }
+
+    /** 替换必须显式指定同库有效件及管理员确认时的修订，后台发布时再次核实。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> submitDocumentAsync(String organizationId, Long kbId, String fileName,
+            byte[] contentBytes, String processModeParam, Integer chunkSizeParam, Integer chunkOverlapParam,
+            String separatorParam, boolean overwrite, String actorId, String actorName,
+            Long replacesDocumentId, Long expectedRevision) {
+        var kb = replacesDocumentId == null ? kbBaseService.requireKbInOrg(organizationId, kbId)
+                : kbBaseService.lockKb(organizationId, kbId, expectedRevision);
+        if (replacesDocumentId != null) requirePublished(kb, replacesDocumentId);
         var doc = prepare(kb, fileName, contentBytes, processModeParam, chunkSizeParam, chunkOverlapParam,
-                separatorParam, actorId, actorName);
+                separatorParam, actorId, actorName, replacesDocumentId);
         auditLogService.record(organizationId, actorId, "kb.doc.upload_async", "kb_document", String.valueOf(doc.getId()),
                 Map.of("kbId", kbId, "docNo", doc.getDocNo(), "mode", doc.getProcessMode()));
-        schedule(organizationId, kbId, doc.getId(), actorId);
+        schedule(organizationId, kbId, doc.getId(), actorId, expectedRevision);
         return toDocumentVo(doc);
     }
 
     /** 同步和异步共用既有去重约束，永不在重复提交时删除原分块。 */
     private KbDocumentEntity prepare(KbBaseEntity kb, String fileName, byte[] contentBytes, String processModeParam,
-            Integer chunkSizeParam, Integer chunkOverlapParam, String separatorParam, String actorId, String actorName) {
+            Integer chunkSizeParam, Integer chunkOverlapParam, String separatorParam, String actorId, String actorName,
+            Long replacesDocumentId) {
         Long kbId = kb.getId();
         if (!"active".equals(kb.getStatus())) throw DenApiException.conflict("kb_archived", "归档库不可上传");
         String ext = documentParser.extractExtension(fileName);
@@ -180,6 +191,7 @@ public class KbIngestionService {
         doc.setFileExt(ext);
         doc.setFileSize((long) contentBytes.length);
         doc.setFileSha256(sha256);
+        doc.setReplacesDocumentId(replacesDocumentId);
         storage.save(doc, contentBytes);
         doc.setDocNo(kbBaseService.nextBusinessNo(SerialNumberIdEnum.KB_DOC_NO, "DOC"));
         doc.setProcessMode(mode);
@@ -207,8 +219,8 @@ public class KbIngestionService {
     }
 
     /** 提交成功后才允许工作线程读取新记录。 */
-    private void schedule(String organizationId, Long kbId, Long targetDocId, String actorId) {
-        Runnable task = () -> executeAsyncIngestion(organizationId, kbId, targetDocId, actorId);
+    private void schedule(String organizationId, Long kbId, Long targetDocId, String actorId, Long expectedRevision) {
+        Runnable task = () -> executeAsyncIngestion(organizationId, kbId, targetDocId, actorId, expectedRevision);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -221,47 +233,112 @@ public class KbIngestionService {
         }
     }
 
-    private void executeAsyncIngestion(String organizationId, Long kbId, Long docId, String actorId) {
+    /** CAS 领取任务，失败只标记未生效的新件，不对旧件做补偿性回写。 */
+    private void executeAsyncIngestion(String organizationId, Long kbId, Long docId, String actorId, Long expectedRevision) {
+        if (documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
+                .eq(KbDocumentEntity::getOrganizationId, organizationId).eq(KbDocumentEntity::getKbId, kbId)
+                .eq(KbDocumentEntity::getId, docId).apply("deleted_flag = FALSE").eq(KbDocumentEntity::getStatus, "queued")
+                .set(KbDocumentEntity::getStatus, "parsing").set(KbDocumentEntity::getUpdateTime, OffsetDateTime.now())) != 1) return;
         try {
             KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
-            KbDocumentEntity doc = documentDao.selectById(docId);
-            if (doc == null || Boolean.TRUE.equals(doc.getDeletedFlag())) {
-                return;
-            }
-            doc.setStatus("parsing");
-            doc.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
-            documentDao.updateById(doc);
-
+            var doc = requireDocInKb(organizationId, kbId, docId);
+            if (!"active".equals(kb.getStatus())) throw DenApiException.conflict("kb_archived", "知识库已归档");
             processDocumentContent(kb, doc, actorId);
-            markGraphStale(kb, docId);
+            transactions.executeWithoutResult(status -> publish(kb, doc, expectedRevision, actorId));
         } catch (Exception ex) {
             log.warn("异步入库失败 docId={}", docId);
-            documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
-                    .eq(KbDocumentEntity::getId, docId)
-                    .set(KbDocumentEntity::getStatus, "failed")
-                    .set(KbDocumentEntity::getErrorMessage, "文档入库失败，请检查原件并重试")
-                    .set(KbDocumentEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
+            transactions.executeWithoutResult(status -> {
+                int changed = documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
+                        .eq(KbDocumentEntity::getId, docId).apply("deleted_flag = FALSE")
+                        .in(KbDocumentEntity::getStatus, List.of("parsing", "indexing"))
+                        .set(KbDocumentEntity::getStatus, "failed")
+                        .set(KbDocumentEntity::getErrorMessage, ex instanceof DenApiException
+                                ? ex.getMessage() : "文档入库失败，请检查原件并重试")
+                        .set(KbDocumentEntity::getUpdateTime, OffsetDateTime.now()));
+                if (changed == 1) {
+                    chunkDao.delete(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getDocumentId, docId));
+                    auditLogService.record(organizationId, actorId, "kb.doc.failed", "kb_document", docId.toString(),
+                            Map.of("kbId", kbId, "result", "failed", "reasonCode",
+                                    ex instanceof DenApiException api ? api.getCode() : "ingestion_failed"));
+                }
+            });
         }
+    }
+
+    /** 发布临界区不调用模型，旧件、新件、修订和审计由同一事务切换。 */
+    private void publish(KbBaseEntity prepared, KbDocumentEntity doc, Long expectedRevision, String actor) {
+        Long previous = doc.getReplacesDocumentId();
+        var kb = previous == null ? kbBaseService.lockCurrent(doc.getOrganizationId(), doc.getKbId())
+                : kbBaseService.lockKb(doc.getOrganizationId(), doc.getKbId(), expectedRevision);
+        if (!"active".equals(kb.getStatus())) throw DenApiException.conflict("kb_archived", "知识库已归档");
+        if (!java.util.Objects.equals(kb.getEmbeddingProviderId(), prepared.getEmbeddingProviderId())
+                || !java.util.Objects.equals(kb.getEmbeddingModel(), prepared.getEmbeddingModel())) {
+            throw DenApiException.conflict("model_changed", "向量模型已变更，请重新入库");
+        }
+        if (doc.getVectorCount() > 0) confirmDimension(kb, prepared.getEmbeddingDim());
+        if (previous != null) {
+            requirePublished(kb, previous);
+            retire(previous, actor, doc.getUpdateUserName());
+        }
+        var written = chunkDao.selectCount(new LambdaQueryWrapper<KbChunkEntity>()
+                .eq(KbChunkEntity::getDocumentId, doc.getId()).eq(KbChunkEntity::getKbId, kb.getId())
+                .eq(KbChunkEntity::getOrganizationId, kb.getOrganizationId()).apply("enabled = TRUE"));
+        if (written == 0 || written.intValue() != doc.getChunkCount() || !storage.available(doc)
+                || documentDao.update(doc, new LambdaUpdateWrapper<KbDocumentEntity>()
+                .eq(KbDocumentEntity::getId, doc.getId()).eq(KbDocumentEntity::getStatus, "indexing")
+                .apply("deleted_flag = FALSE").set(KbDocumentEntity::getErrorMessage, null)) != 1) {
+            throw DenApiException.conflict("incomplete_document", "文档校验未通过，请检查后重试");
+        }
+        changed(kb, previous == null ? doc.getId() : previous, actor);
+        auditLogService.record(kb.getOrganizationId(), actor, previous == null ? "kb.doc.upload" : "kb.doc.replace",
+                "kb_document", doc.getId().toString(), Map.of("kbId", kb.getId(), "docNo", doc.getDocNo(),
+                        "previousId", previous == null ? "" : previous.toString(), "revision", kb.getRevision() + 1));
+    }
+
+    /** 文档生效或内容修改只推进一次库修订，处理进度不触发同步。 */
+    private void changed(KbBaseEntity kb, Long documentId, String actor) {
+        int count = kbBaseDao.update(null, new LambdaUpdateWrapper<KbBaseEntity>()
+                .eq(KbBaseEntity::getId, kb.getId()).eq(KbBaseEntity::getRevision, kb.getRevision())
+                .eq(KbBaseEntity::getOrganizationId, kb.getOrganizationId()).apply("deleted_flag = FALSE")
+                .eq(KbBaseEntity::getStatus, "active").setSql("revision = revision + 1")
+                .set(KbBaseEntity::getUpdateTime, OffsetDateTime.now()).set(KbBaseEntity::getUpdateUserId, actor));
+        if (count != 1) throw DenApiException.conflict("revision_conflict", "知识库已更新，请刷新后重新确认");
+        if (documentId != null) markGraphStale(kb, documentId);
+    }
+
+    /** 替换和手动分块只允许当前有效原件。 */
+    private KbDocumentEntity requirePublished(KbBaseEntity kb, Long id) {
+        var doc = requireDocInKb(kb.getOrganizationId(), kb.getId(), id);
+        if (!"active".equals(kb.getStatus()) || !storage.available(doc)) {
+            throw DenApiException.conflict("invalid_source", "原版本不可用，请刷新后重新确认");
+        }
+        return doc;
     }
 
     /**
      * 对异常或待处理文档一键重试解析与向量化。
      */
     @Transactional(rollbackFor = Exception.class)
-    public Map<String, Object> retryDocument(String organizationId, Long kbId, Long docId, String actorId, String actorName) {
-        KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
+    public Map<String, Object> retryDocument(String organizationId, Long kbId, Long docId, String actorId, String actorName,
+                                             Long expectedRevision) {
+        var kb = kbBaseService.lockCurrent(organizationId, kbId);
         KbDocumentEntity doc = requireDocInKb(organizationId, kbId, docId);
+        if (doc.getReplacesDocumentId() != null) {
+            kbBaseService.lockKb(organizationId, kbId, expectedRevision);
+            requirePublished(kb, doc.getReplacesDocumentId());
+        }
         if (!"failed".equals(doc.getStatus())) throw DenApiException.conflict("not_failed", "仅失败文档可重试");
         chunkDao.delete(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getDocumentId, docId));
-        doc.setStatus("parsing");
+        doc.setStatus("queued");
+        doc.setProcessedChunks(0);
+        doc.setTotalChunks(0);
         doc.setErrorMessage(null);
         doc.setUpdateUserId(actorId);
         doc.setUpdateUserName(actorName);
         doc.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
-        documentDao.updateById(doc);
-
-        processDocumentContent(kb, doc, actorId);
-        markGraphStale(kb, docId);
+        documentDao.update(doc, new LambdaUpdateWrapper<KbDocumentEntity>().eq(KbDocumentEntity::getId, docId)
+                .set(KbDocumentEntity::getErrorMessage, null));
+        schedule(organizationId, kbId, docId, actorId, expectedRevision);
         return toDocumentVo(doc);
     }
 
@@ -270,8 +347,17 @@ public class KbIngestionService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void deleteDocument(String organizationId, Long kbId, Long docId, String actorId, String actorName) {
-        KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
+        KbBaseEntity kb = kbBaseService.lockCurrent(organizationId, kbId);
         KbDocumentEntity doc = requireDocInKb(organizationId, kbId, docId);
+        if (!List.of("ready", "failed").contains(doc.getStatus())) throw DenApiException.conflict("processing", "请等待处理完成");
+        retire(docId, actorId, actorName);
+        if ("ready".equals(doc.getStatus())) changed(kb, docId, actorId);
+        auditLogService.record(organizationId, actorId, "kb.doc.delete", "kb_document", String.valueOf(docId),
+                Map.of("kbId", kbId, "docNo", doc.getDocNo()));
+    }
+
+    /** 旧件只软删元数据，已撤回分块不得继续被命中。 */
+    private void retire(Long docId, String actorId, String actorName) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
                 .eq(KbDocumentEntity::getId, docId)
@@ -280,9 +366,6 @@ public class KbIngestionService {
                 .set(KbDocumentEntity::getUpdateUserName, actorName)
                 .set(KbDocumentEntity::getUpdateTime, now));
         chunkDao.delete(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getDocumentId, docId));
-        markGraphStale(kb, docId);
-        auditLogService.record(organizationId, actorId, "kb.doc.delete", "kb_document", String.valueOf(docId),
-                Map.of("kbId", kbId, "docNo", doc.getDocNo(), "fileName", doc.getFileName()));
     }
 
     /**
@@ -331,8 +414,8 @@ public class KbIngestionService {
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> addManualChunk(
             String organizationId, Long kbId, Long docId, Map<String, Object> body, String actorId) {
-        KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
-        KbDocumentEntity doc = requireDocInKb(organizationId, kbId, docId);
+        KbBaseEntity kb = kbBaseService.lockCurrent(organizationId, kbId);
+        KbDocumentEntity doc = requirePublished(kb, docId);
 
         String chunkType = "qa".equalsIgnoreCase(asString(body.get("chunkType"))) ? "qa" : "text";
         String question = trimToNull(asString(body.get("question")));
@@ -344,14 +427,15 @@ public class KbIngestionService {
             throw DenApiException.badRequest("empty_qa_question", "QA 模式必须填写标准问题");
         }
 
-        Long existingCount = chunkDao.selectCount(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getDocumentId, docId));
+        var last = chunkDao.selectOne(new LambdaQueryWrapper<KbChunkEntity>().eq(KbChunkEntity::getDocumentId, docId)
+                .orderByDesc(KbChunkEntity::getChunkIndex).last("LIMIT 1"));
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
 
         KbChunkEntity chunk = new KbChunkEntity();
         chunk.setOrganizationId(organizationId);
         chunk.setKbId(kbId);
         chunk.setDocumentId(docId);
-        chunk.setChunkIndex(existingCount.intValue());
+        chunk.setChunkIndex(Math.max(doc.getTotalChunks(), last == null ? 0 : last.getChunkIndex() + 1));
         chunk.setChunkType(chunkType);
         chunk.setSectionTitle(trimToNull(asString(body.get("sectionTitle"))));
         chunk.setPageNumber(body.get("pageNumber") instanceof Number n ? n.intValue() : null);
@@ -368,6 +452,7 @@ public class KbIngestionService {
 
         boolean vectorized = tryVectorizeChunk(kb, chunk);
         refreshDocumentStats(doc);
+        changed(kb, docId, actorId);
         if (vectorized) {
             chunk = chunkDao.selectById(chunk.getId());
         }
@@ -380,15 +465,18 @@ public class KbIngestionService {
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> updateChunk(
             String organizationId, Long kbId, Long chunkId, Map<String, Object> body, String actorId) {
-        KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
+        KbBaseEntity kb = kbBaseService.lockCurrent(organizationId, kbId);
         KbChunkEntity chunk = chunkDao.selectById(chunkId);
         if (chunk == null || !kbId.equals(chunk.getKbId()) || !organizationId.equals(chunk.getOrganizationId())) {
             throw DenApiException.notFound("分块不存在");
         }
-        boolean textChanged = false;
+        requirePublished(kb, chunk.getDocumentId());
+        String previousQuestion = chunk.getQuestion();
+        String previousTitle = chunk.getSectionTitle();
+        String previousContent = chunk.getContent();
+        Boolean previousEnabled = chunk.getEnabled();
         if (body.containsKey("question")) {
             chunk.setQuestion(trimToNull(asString(body.get("question"))));
-            textChanged = true;
         }
         if (body.containsKey("content")) {
             String content = trimToNull(asString(body.get("content")));
@@ -397,26 +485,35 @@ public class KbIngestionService {
             }
             chunk.setContent(content);
             chunk.setCharCount(content.length());
-            textChanged = true;
         }
         if (body.containsKey("sectionTitle")) {
             chunk.setSectionTitle(trimToNull(asString(body.get("sectionTitle"))));
-            textChanged = true;
         }
         if (body.containsKey("enabled") && body.get("enabled") instanceof Boolean b) {
             chunk.setEnabled(b);
         }
+        boolean textChanged = !java.util.Objects.equals(previousTitle, chunk.getSectionTitle())
+                || !java.util.Objects.equals(previousQuestion, chunk.getQuestion()) || !previousContent.equals(chunk.getContent());
+        if (!textChanged && previousEnabled.equals(chunk.getEnabled())) return toChunkVo(chunk);
         if (textChanged) {
             chunk.setSearchText(buildSearchText(chunk.getChunkType(), chunk.getSectionTitle(), chunk.getQuestion(), chunk.getContent()));
         }
         chunk.setUpdateUserId(actorId);
         chunk.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
-        chunkDao.updateById(chunk);
+        var update = new LambdaUpdateWrapper<KbChunkEntity>().eq(KbChunkEntity::getId, chunkId);
+        if (chunk.getQuestion() == null) update.set(KbChunkEntity::getQuestion, null);
+        if (chunk.getSectionTitle() == null) update.set(KbChunkEntity::getSectionTitle, null);
+        if (textChanged) {
+            chunk.setEmbeddingDim(null);
+            update.setSql("embedding = NULL, embedding_dim = NULL");
+        }
+        chunkDao.update(chunk, update);
 
         if (textChanged) {
             tryVectorizeChunk(kb, chunk);
             chunk = chunkDao.selectById(chunkId);
         }
+        changed(kb, chunk.getDocumentId(), actorId);
         return toChunkVo(chunk);
     }
 
@@ -424,104 +521,100 @@ public class KbIngestionService {
      * 删除单条分块并刷新文档统计。
      */
     @Transactional(rollbackFor = Exception.class)
-    public void deleteChunk(String organizationId, Long kbId, Long chunkId) {
-        kbBaseService.requireKbInOrg(organizationId, kbId);
+    public void deleteChunk(String organizationId, Long kbId, Long chunkId, String actor) {
+        var kb = kbBaseService.lockCurrent(organizationId, kbId);
         KbChunkEntity chunk = chunkDao.selectById(chunkId);
         if (chunk == null || !kbId.equals(chunk.getKbId()) || !organizationId.equals(chunk.getOrganizationId())) {
             return;
         }
         Long docId = chunk.getDocumentId();
+        var doc = requirePublished(kb, docId);
         chunkDao.deleteById(chunkId);
-        KbDocumentEntity doc = documentDao.selectById(docId);
-        if (doc != null) {
-            refreshDocumentStats(doc);
-        }
+        refreshDocumentStats(doc);
+        changed(kb, docId, actor);
     }
 
     /**
      * 更换 Embedding 模型后一键重建指定知识库全部活跃分块的向量。
      */
-    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> reindexKb(String organizationId, Long kbId, String actorId) {
         KbBaseEntity kb = kbBaseService.requireKbInOrg(organizationId, kbId);
-        vectorStore.clearKbEmbeddings(kbId);
-        kbBaseDao.update(null, new LambdaUpdateWrapper<KbBaseEntity>()
-                .eq(KbBaseEntity::getId, kbId)
-                .set(KbBaseEntity::getEmbeddingDim, null)
-                .set(KbBaseEntity::getUpdateUserId, actorId)
-                .set(KbBaseEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
-        kb.setEmbeddingDim(null);
-
+        if (!"active".equals(kb.getStatus())) throw DenApiException.conflict("kb_archived", "知识库已归档");
+        var docs = documentDao.selectList(new LambdaQueryWrapper<KbDocumentEntity>()
+                .eq(KbDocumentEntity::getOrganizationId, organizationId).eq(KbDocumentEntity::getKbId, kbId)
+                .apply("deleted_flag = FALSE").ne(KbDocumentEntity::getStatus, "failed"));
+        if (docs.stream().anyMatch(doc -> !storage.available(doc))) {
+            throw DenApiException.conflict("source_unavailable", "请等待入库完成并核对原件后再重建");
+        }
+        if (docs.isEmpty()) return Map.of("kbId", kbId.toString(), "totalChunks", 0, "vectorizedChunks", 0);
         List<KbChunkEntity> chunks = chunkDao.selectList(new LambdaQueryWrapper<KbChunkEntity>()
                 .eq(KbChunkEntity::getKbId, kbId)
+                .eq(KbChunkEntity::getOrganizationId, organizationId)
+                .in(KbChunkEntity::getDocumentId, docs.stream().map(KbDocumentEntity::getId).toList())
                 .apply("enabled = TRUE"));
-        int vectorized = 0;
-        for (KbChunkEntity chunk : chunks) {
-            if (tryVectorizeChunk(kb, chunk)) {
-                vectorized++;
+        Map<Long, float[]> vectors = new LinkedHashMap<>();
+        if (StringUtils.hasText(kb.getEmbeddingProviderId()) && StringUtils.hasText(kb.getEmbeddingModel())) {
+            long values = 0;
+            for (KbChunkEntity chunk : chunks) {
+                float[] vector = embedding(kb, chunk).orElseThrow(() ->
+                        DenApiException.conflict("index_incomplete", "向量重建未完成，原索引未变更"));
+                values += vector.length;
+                if (values > 16L * 1024 * 1024) throw DenApiException.conflict("index_too_large", "超出单次重建容量");
+                vectors.put(chunk.getId(), vector);
             }
         }
-        for (KbDocumentEntity doc : documentDao.selectList(new LambdaQueryWrapper<KbDocumentEntity>()
-                .eq(KbDocumentEntity::getKbId, kbId)
-                .apply("deleted_flag = FALSE"))) {
-            refreshDocumentStats(doc);
-        }
-        return Map.of("kbId", String.valueOf(kbId), "totalChunks", chunks.size(), "vectorizedChunks", vectorized);
+        transactions.executeWithoutResult(status -> {
+            var locked = kbBaseService.lockKb(organizationId, kbId, kb.getRevision());
+            Integer dimension = vectors.isEmpty() ? null : vectors.values().iterator().next().length;
+            if (vectors.values().stream().anyMatch(v -> v.length != dimension)) {
+                throw DenApiException.conflict("dimension_changed", "向量维度不一致，原索引未变更");
+            }
+            vectorStore.clearKbEmbeddings(kbId);
+            kbBaseDao.update(null, new LambdaUpdateWrapper<KbBaseEntity>().eq(KbBaseEntity::getId, kbId)
+                    .set(KbBaseEntity::getEmbeddingDim, dimension));
+            vectors.forEach(vectorStore::upsertEmbedding);
+            docs.forEach(this::refreshDocumentStats);
+            changed(locked, null, actorId);
+            auditLogService.record(organizationId, actorId, "kb.reindex", "knowledge_base", kbId.toString(),
+                    Map.of("revision", locked.getRevision() + 1, "vectorizedChunks", vectors.size()));
+        });
+        return Map.of("kbId", String.valueOf(kbId), "totalChunks", chunks.size(), "vectorizedChunks", vectors.size());
     }
 
+    /** 暂存分块不对员工开放，全部写完后由发布事务切换状态。 */
     private void processDocumentContent(KbBaseEntity kb, KbDocumentEntity doc, String actorId) {
-        try {
-            List<KbParsedChunk> parsed = storage.index(doc);
-            doc.setStatus("indexing");
-            doc.setTotalChunks(parsed.size());
-            doc.setProcessedChunks(0);
-            documentDao.updateById(doc);
+        List<KbParsedChunk> parsed = storage.index(doc);
+        doc.setStatus("indexing");
+        doc.setTotalChunks(parsed.size());
+        doc.setProcessedChunks(0);
+        if (documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>().eq(KbDocumentEntity::getId, doc.getId())
+                .apply("deleted_flag = FALSE").eq(KbDocumentEntity::getStatus, "parsing")
+                .set(KbDocumentEntity::getStatus, "indexing").set(KbDocumentEntity::getTotalChunks, parsed.size())) != 1) {
+            throw DenApiException.conflict("stale_ingestion", "处理已终止");
+        }
 
-            OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-            int totalInserted = 0;
-            int totalVectorized = 0;
-            int seq = 0;
-            int processedUnits = 0;
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        int totalInserted = 0;
+        int totalVectorized = 0;
+        int seq = 0;
+        int processedUnits = 0;
 
-            for (KbParsedChunk item : parsed) {
-                if ("qa".equals(doc.getProcessMode())) {
-                    List<QaPair> pairs = extractQaPairs(kb, item);
-                    for (QaPair pair : pairs) {
-                        KbChunkEntity chunk = new KbChunkEntity();
-                        chunk.setOrganizationId(kb.getOrganizationId());
-                        chunk.setKbId(kb.getId());
-                        chunk.setDocumentId(doc.getId());
-                        chunk.setChunkIndex(seq++);
-                        chunk.setChunkType("qa");
-                        chunk.setSectionTitle(item.getSectionTitle());
-                        chunk.setPageNumber(item.getPageNumber());
-                        chunk.setQuestion(pair.question());
-                        chunk.setContent(pair.answer());
-                        chunk.setSearchText(pair.question());
-                        chunk.setCharCount(pair.answer().length());
-                        chunk.setEnabled(true);
-                        chunk.setCreateUserId(actorId);
-                        chunk.setCreateTime(now);
-                        chunk.setUpdateUserId(actorId);
-                        chunk.setUpdateTime(now);
-                        chunkDao.insert(chunk);
-                        totalInserted++;
-                        if (tryVectorizeChunk(kb, chunk)) {
-                            totalVectorized++;
-                        }
-                    }
-                } else {
+        for (KbParsedChunk item : parsed) {
+            if ("qa".equals(doc.getProcessMode())) {
+                List<QaPair> pairs = extractQaPairs(kb, item);
+                for (QaPair pair : pairs) {
                     KbChunkEntity chunk = new KbChunkEntity();
                     chunk.setOrganizationId(kb.getOrganizationId());
                     chunk.setKbId(kb.getId());
                     chunk.setDocumentId(doc.getId());
                     chunk.setChunkIndex(seq++);
-                    chunk.setChunkType("text");
+                    chunk.setChunkType("qa");
                     chunk.setSectionTitle(item.getSectionTitle());
                     chunk.setPageNumber(item.getPageNumber());
-                    chunk.setContent(item.getContent());
-                    chunk.setSearchText(buildSearchText("text", item.getSectionTitle(), null, item.getContent()));
-                    chunk.setCharCount(item.getCharCount());
+                    chunk.setQuestion(pair.question());
+                    chunk.setContent(pair.answer());
+                    chunk.setSearchText(pair.question());
+                    chunk.setCharCount(pair.answer().length());
                     chunk.setEnabled(true);
                     chunk.setCreateUserId(actorId);
                     chunk.setCreateTime(now);
@@ -529,35 +622,49 @@ public class KbIngestionService {
                     chunk.setUpdateTime(now);
                     chunkDao.insert(chunk);
                     totalInserted++;
-                    if (tryVectorizeChunk(kb, chunk)) {
+                    if (stageEmbedding(kb, chunk)) {
                         totalVectorized++;
                     }
                 }
-                processedUnits++;
-                if (processedUnits % 5 == 0 || processedUnits == parsed.size()) {
-                    documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
-                            .eq(KbDocumentEntity::getId, doc.getId())
-                            .set(KbDocumentEntity::getProcessedChunks, processedUnits)
-                            .set(KbDocumentEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
+            } else {
+                KbChunkEntity chunk = new KbChunkEntity();
+                chunk.setOrganizationId(kb.getOrganizationId());
+                chunk.setKbId(kb.getId());
+                chunk.setDocumentId(doc.getId());
+                chunk.setChunkIndex(seq++);
+                chunk.setChunkType("text");
+                chunk.setSectionTitle(item.getSectionTitle());
+                chunk.setPageNumber(item.getPageNumber());
+                chunk.setContent(item.getContent());
+                chunk.setSearchText(buildSearchText("text", item.getSectionTitle(), null, item.getContent()));
+                chunk.setCharCount(item.getCharCount());
+                chunk.setEnabled(true);
+                chunk.setCreateUserId(actorId);
+                chunk.setCreateTime(now);
+                chunk.setUpdateUserId(actorId);
+                chunk.setUpdateTime(now);
+                chunkDao.insert(chunk);
+                totalInserted++;
+                if (stageEmbedding(kb, chunk)) {
+                    totalVectorized++;
                 }
             }
-
-            doc.setStatus("ready");
-            if (!storage.available(doc)) throw DenApiException.conflict("source_unavailable", "原件校验未通过");
-            doc.setChunkCount(totalInserted);
-            doc.setVectorCount(totalVectorized);
-            doc.setTotalChunks(parsed.size());
-            doc.setProcessedChunks(parsed.size());
-            doc.setErrorMessage(null);
-            doc.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
-            documentDao.updateById(doc);
-        } catch (Exception ex) {
-            log.warn("文档处理失败 docId={}", doc.getId());
-            doc.setStatus("failed");
-            doc.setErrorMessage(ex instanceof DenApiException ? ex.getMessage() : "文档入库失败，请检查原件并重试");
-            doc.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
-            documentDao.updateById(doc);
+            processedUnits++;
+            if (processedUnits % 5 == 0 || processedUnits == parsed.size()) {
+                documentDao.update(null, new LambdaUpdateWrapper<KbDocumentEntity>()
+                        .eq(KbDocumentEntity::getId, doc.getId())
+                        .set(KbDocumentEntity::getProcessedChunks, processedUnits)
+                        .set(KbDocumentEntity::getUpdateTime, OffsetDateTime.now(ZoneOffset.UTC)));
+            }
         }
+
+        doc.setStatus("ready");
+        doc.setChunkCount(totalInserted);
+        doc.setVectorCount(totalVectorized);
+        doc.setTotalChunks(parsed.size());
+        doc.setProcessedChunks(parsed.size());
+        doc.setErrorMessage(null);
+        doc.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
     }
 
     /**
@@ -596,25 +703,48 @@ public class KbIngestionService {
         return List.of(new QaPair(fallbackQ, chunk.getContent()));
     }
 
-    private boolean tryVectorizeChunk(KbBaseEntity kb, KbChunkEntity chunk) {
+    /** 按当前库配置请求向量，不在此处变更共享状态。 */
+    private Optional<float[]> embedding(KbBaseEntity kb, KbChunkEntity chunk) {
         if (!StringUtils.hasText(kb.getEmbeddingProviderId()) || !StringUtils.hasText(kb.getEmbeddingModel())) {
-            return false;
+            return Optional.empty();
         }
-        Optional<float[]> vecOpt = embeddingClient.embed(
+        return embeddingClient.embed(
                 KbEmbeddingClient.Context.ingest(kb.getOrganizationId(), kb.getId()),
                 kb.getEmbeddingProviderId(), kb.getEmbeddingModel(), chunk.getSearchText());
-        if (vecOpt.isEmpty()) {
-            return false;
+    }
+
+    /** 暂存件只记录本次索引的维度，不提前修改已发布库。 */
+    private boolean stageEmbedding(KbBaseEntity kb, KbChunkEntity chunk) {
+        var vector = embedding(kb, chunk);
+        if (vector.isEmpty()) return false;
+        int dimension = vector.get().length;
+        if (kb.getEmbeddingDim() != null && kb.getEmbeddingDim() != dimension) {
+            throw DenApiException.conflict("dimension_changed", "向量维度已变化，请先重建索引");
         }
-        float[] vec = vecOpt.get();
+        kb.setEmbeddingDim(dimension);
+        vectorStore.upsertEmbedding(chunk.getId(), vector.get());
+        return true;
+    }
+
+    /** 已生效分块单件更新时与库维度一并提交。 */
+    private boolean tryVectorizeChunk(KbBaseEntity kb, KbChunkEntity chunk) {
+        var vector = embedding(kb, chunk);
+        if (vector.isEmpty()) return false;
+        confirmDimension(kb, vector.get().length);
+        vectorStore.upsertEmbedding(chunk.getId(), vector.get());
+        return true;
+    }
+
+    /** 在持有库锁时校验首次发布和并发入库的维度。 */
+    private void confirmDimension(KbBaseEntity kb, int dimension) {
         if (kb.getEmbeddingDim() == null) {
-            kb.setEmbeddingDim(vec.length);
+            kb.setEmbeddingDim(dimension);
             kbBaseDao.update(null, new LambdaUpdateWrapper<KbBaseEntity>()
                     .eq(KbBaseEntity::getId, kb.getId())
-                    .set(KbBaseEntity::getEmbeddingDim, vec.length));
+                    .set(KbBaseEntity::getEmbeddingDim, dimension));
+        } else if (kb.getEmbeddingDim() != dimension) {
+            throw DenApiException.conflict("dimension_changed", "向量维度已变化，请先重建索引");
         }
-        vectorStore.upsertEmbedding(chunk.getId(), vec);
-        return true;
     }
 
     private void refreshDocumentStats(KbDocumentEntity doc) {
@@ -681,6 +811,8 @@ public class KbIngestionService {
         Map<String, Object> vo = new LinkedHashMap<>();
         vo.put("id", String.valueOf(doc.getId()));
         vo.put("docNo", doc.getDocNo());
+        vo.put("sourceVersion", doc.getDocNo());
+        vo.put("replacesDocumentId", doc.getReplacesDocumentId() == null ? null : doc.getReplacesDocumentId().toString());
         vo.put("kbId", String.valueOf(doc.getKbId()));
         vo.put("fileName", doc.getFileName());
         vo.put("fileExt", doc.getFileExt());

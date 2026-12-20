@@ -73,6 +73,28 @@ class ManagedInventoryTest {
                 .andReturn().getResponse().getContentAsByteArray()).path("revision").asText();
     }
 
+    /** 分块启停只在真正变化时推进一次，重新索引与删除也必须通知客户端。 */
+    @Test
+    void tracksPublishedDocumentChanges() throws Exception {
+        String org = sample.org();
+        long kb = sample.library();
+        long chunk = Long.parseLong(documents.listDocumentChunks(org, kb, sample.document()).get(0).get("id").toString());
+        String first = revision();
+        documents.updateChunk(org, kb, chunk, Map.of("enabled", false), "admin:1");
+        String disabled = revision();
+        assertThat(disabled).isNotEqualTo(first);
+        documents.updateChunk(org, kb, chunk, Map.of("enabled", false), "admin:1");
+        assertThat(revision()).isEqualTo(disabled);
+        documents.updateChunk(org, kb, chunk, Map.of("enabled", true), "admin:1");
+        String restored = revision();
+        assertThat(restored).isNotEqualTo(disabled);
+        documents.reindexKb(org, kb, "admin:1");
+        String rebuilt = revision();
+        assertThat(rebuilt).isNotEqualTo(restored);
+        documents.deleteDocument(org, kb, sample.document(), "admin:1", "负责人");
+        assertThat(revision()).isNotEqualTo(rebuilt);
+    }
+
     /** 改顺序不触发同步；数量不变但修订、来源、角色或策略变化必须触发。 */
     @Test
     void detectsChangesWithoutCounting() throws Exception {

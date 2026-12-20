@@ -118,14 +118,19 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/gateway/org/${orgId}/reset-requests/${requestId}/review`, form),
 
   // ========== 权限感知企业知识库（Phase 1） ==========
+  kbContext: () => getRequest('/admin/openwork/den/kbs/context'),
+  previewKbAccess: (orgId: string, id: string, form: Record<string, unknown>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/resources/preview`, { ...form, kind: 'kb', mode: 'access', id }),
+  effectiveKbAccess: (orgId: string, id: string, pageNum: number, pageSize: number) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/resources/effective-access`, { kind: 'kb', id, pageNum, pageSize }),
   listKbs: (orgId: string, params?: { keyword?: string; visibility?: string }) =>
     getRequest(`/admin/openwork/den/org/${orgId}/kbs`, params),
   createKb: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kbs`, form),
   updateKb: (orgId: string, kbId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/update`, form),
-  deleteKb: (orgId: string, kbId: string) =>
-    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/delete`, {}),
+  deleteKb: (orgId: string, kbId: string, expectedRevision: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/delete`, { expectedRevision }),
   listKbDocuments: (orgId: string, kbId: string, params?: { keyword?: string; status?: string }) =>
     getRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/documents`, params),
   previewKbChunks: (orgId: string, kbId: string, formData: FormData) =>

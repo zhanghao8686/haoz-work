@@ -102,6 +102,22 @@ public class AdminOpenworkDenController {
         return ResponseDTO.userErrorParam(ex.getMessage());
     }
 
+    /** 知识库页面不依赖组织管理菜单，单独返回可选组织及实际角色权限。 */
+    @GetMapping("/kbs/context")
+    @SaCheckPermission("openwork:kb:query")
+    public ResponseDTO<Map<String, Object>> knowledgeContext(
+            @RequestAttribute(AdminOrgScopeInterceptor.KNOWLEDGE_MANAGE) boolean manage,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory,
+            @RequestAttribute(AdminOrgScopeInterceptor.PROVIDER_ACCESS) boolean providers) {
+        String bound = AdminOrgScopeInterceptor.resolveCurrentBoundOrgId();
+        var available = organizationFacade.listOrganizations(null).stream()
+                .filter(org -> (bound == null || bound.equals(org.getId())) && "active".equals(org.getStatus()))
+                .map(org -> Map.of("id", org.getId(), "name", org.getName(), "slug", org.getSlug()))
+                .toList();
+        return ResponseDTO.ok(Map.of("organizations", available, "manage", manage,
+                "directory", directory, "providers", providers));
+    }
+
     /** 第一批仅支持知识库授权影响预览，目录权限单独判断。 */
     @Operation(summary = "预览知识库授权变更影响")
     @PostMapping("/org/{orgId}/resources/preview")

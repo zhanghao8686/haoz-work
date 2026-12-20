@@ -10,16 +10,15 @@
       <div class="page-head">
         <div>
           <h1 class="page-title">企业知识库</h1>
-          <p class="page-desc">按部门和角色隔离管理制度、产品手册与技术文档，员工在桌面端提问时自动按权限检索并附带原文出处</p>
         </div>
-        <a-space>
-          <a-select v-model:value="selectedOrgId" style="width: 240px" placeholder="选择组织" @change="onOrgChange">
-            <a-select-option v-for="org in orgList" :key="org.id" :value="org.id">
+        <a-space wrap>
+          <a-select v-model:value="selectedOrgId" show-search option-filter-prop="label" style="width: min(240px, 80vw)" placeholder="选择组织" @change="onOrgChange">
+            <a-select-option v-for="org in orgList" :key="org.id" :value="org.id" :label="`${org.name} (${org.slug})`">
               {{ org.name }} ({{ org.slug }})
             </a-select-option>
           </a-select>
           <a-button :loading="loadingKbs" @click="loadKbs">刷新</a-button>
-          <a-button type="primary" :disabled="!selectedOrgId" @click="openCreateModal">新建知识库</a-button>
+          <a-button v-if="rights.manage" type="primary" :disabled="!selectedOrgId" @click="openCreateModal">新建知识库</a-button>
         </a-space>
       </div>
 
@@ -48,14 +47,15 @@
       <a-spin :spinning="loadingKbs">
         <div class="kb-grid">
           <!-- 创建引导卡片 -->
-          <div class="kb-card kb-create-card" @click="openCreateModal">
+          <div v-if="rights.manage" class="kb-card kb-create-card" @click="openCreateModal">
             <div class="create-plus">+</div>
             <div class="create-title">创建企业知识库</div>
             <div class="create-sub">支持 PDF / Word / Markdown / TXT，上传前可实时预览分段效果</div>
           </div>
 
           <!-- 知识库卡片 -->
-          <div v-for="kb in kbList" :key="kb.id" class="kb-card" @click="enterKb(kb)">
+          <div v-for="kb in kbList" :key="kb.id" class="kb-card" :class="{ readonly: !rights.manage }"
+            :tabindex="rights.manage ? 0 : undefined" @keydown.enter.self="enterKb(kb)" @click="enterKb(kb)">
             <div class="kb-card-top">
               <div class="kb-icon-box" :class="kb.visibility === 'restricted' ? 'restricted' : 'public'">
                 {{ (kb.name || '知').slice(0, 1) }}
@@ -72,7 +72,7 @@
             </div>
 
             <div class="kb-desc-text">
-              {{ kb.description || '暂无说明，点击进入上传文档或配置权限' }}
+              {{ kb.description || '暂无说明' }}
             </div>
 
             <div class="kb-meta-row">
@@ -85,10 +85,12 @@
 
             <div class="kb-card-foot">
               <div class="foot-tags">
-                <a-tag v-if="kb.mcpEnabled" color="success" size="small">客户端 MCP 已开启</a-tag>
-                <a-tag v-else color="default" size="small">MCP 已关闭</a-tag>
+                <a-tag :color="kb.status === 'active' ? 'success' : 'default'">{{ kb.status === 'active' ? '已启用' : '已归档' }}</a-tag>
+                <a-button v-if="rights.manage" type="link" size="small" @click.stop="enterKb(kb, 'settings')">访问范围</a-button>
+                <span v-else>仅查询</span>
               </div>
               <a-popconfirm
+                v-if="rights.manage && kb.status === 'archived'"
                 title="确认删除该知识库及全部文档分块吗？"
                 ok-text="删除"
                 cancel-text="取消"
@@ -117,19 +119,19 @@
               </a-tag>
               <a-tag v-if="activeKb.embeddingModel" color="geekblue">混合检索（{{ activeKb.embeddingModel }}）</a-tag>
               <a-tag v-else color="default">关键词检索</a-tag>
-              <a-tag v-if="activeKb.mcpEnabled" color="success">内置 MCP 已开启</a-tag>
+              <a-tag v-if="activeKb.status === 'archived'">已归档</a-tag>
             </div>
             <div class="ws-sub">{{ activeKb.description || '统一维护该知识库的文档、分段质量、召回效果与访问范围' }}</div>
           </div>
         </div>
         <a-space>
           <a-button @click="refreshActiveKb">刷新</a-button>
-          <a-button v-if="activeTab === 'docs'" type="primary" @click="openUploadWizard">上传文档</a-button>
+          <a-button v-if="activeTab === 'docs'" :disabled="activeKb.status !== 'active'" type="primary" @click="openUploadWizard">上传文档</a-button>
         </a-space>
       </div>
 
       <a-card :bordered="false" class="workspace-card">
-        <a-tabs v-model:activeKey="activeTab">
+        <a-tabs v-model:activeKey="activeTab" @change="(key) => key === 'docs' && loadDocuments()">
           <!-- ==================== Tab 1：文档管理 ==================== -->
           <a-tab-pane key="docs" tab="文档管理">
             <a-alert
@@ -233,7 +235,7 @@
           </a-tab-pane>
 
           <!-- ==================== Tab 2：召回测试 ==================== -->
-          <a-tab-pane key="hit-test" tab="召回测试">
+          <a-tab-pane key="hit-test" tab="检索测试">
             <div class="hit-test-layout">
               <div class="hit-left">
                 <div class="panel-label">输入测试问题</div>
@@ -291,8 +293,12 @@
             </div>
           </a-tab-pane>
 
-          <!-- ==================== Tab 3：权限与设置 ==================== -->
-          <a-tab-pane key="settings" tab="权限与设置">
+          <a-tab-pane key="settings" tab="访问范围">
+            <KbAccessPanel v-if="activeTab === 'settings'" :key="`${selectedOrgId}:${activeKb.id}:${activeKb.revision}:${refreshKey}`"
+              :org-id="selectedOrgId" :kb="activeKb" :directory="rights.directory"
+              @changed="applySavedKb" @reload="refreshActiveKb" />
+            <a-collapse ghost>
+            <a-collapse-panel key="configuration" header="知识库设置">
             <a-form :model="settingsForm" layout="vertical" class="settings-form">
               <div class="setting-section">
                 <div class="section-title">基础信息与默认分段</div>
@@ -325,40 +331,7 @@
                 </a-row>
               </div>
 
-              <div class="setting-section">
-                <div class="section-title">访问权限控制</div>
-                <a-form-item label="可见范围">
-                  <a-radio-group v-model:value="settingsForm.visibility">
-                    <a-radio value="all_members">全员可见（组织内所有成员均可检索）</a-radio>
-                    <a-radio value="restricted">仅指定角色或成员可见（组织管理员始终可管理）</a-radio>
-                  </a-radio-group>
-                </a-form-item>
-                <a-row v-if="settingsForm.visibility === 'restricted'" :gutter="16">
-                  <a-col :xs="24" :md="12">
-                    <a-form-item label="授权角色">
-                      <a-select v-model:value="settingsForm.roles" mode="multiple" placeholder="选择可访问的角色">
-                        <a-select-option value="owner">组织所有者 (owner)</a-select-option>
-                        <a-select-option value="admin">管理员 (admin)</a-select-option>
-                        <a-select-option value="member">普通成员 (member)</a-select-option>
-                      </a-select>
-                    </a-form-item>
-                  </a-col>
-                  <a-col :xs="24" :md="12">
-                    <a-form-item label="授权指定成员">
-                      <a-select
-                        v-model:value="settingsForm.memberIds"
-                        mode="multiple"
-                        show-search
-                        option-filter-prop="label"
-                        placeholder="选择可访问的组织成员"
-                        :options="memberSelectOptions"
-                      />
-                    </a-form-item>
-                  </a-col>
-                </a-row>
-              </div>
-
-              <div class="setting-section">
+              <div v-if="rights.providers" class="setting-section">
                 <div class="section-title">向量与精排模型（可选）</div>
                 <a-row :gutter="16">
                   <a-col :xs="24" :md="8">
@@ -414,7 +387,7 @@
                 <div class="mcp-switch-row">
                   <div>
                     <div class="mcp-title">允许桌面客户端通过内置 MCP 自动检索本知识库</div>
-                    <div class="mcp-sub">开启后员工在 OpenWork 客户端无需填写地址或 Token，对话时自动按权限召回（端点：<code>POST /v1/kb/mcp</code>）</div>
+                    <div class="mcp-sub">受组织策略和当前成员权限限制。</div>
                   </div>
                   <a-switch v-model:checked="settingsForm.mcpEnabled" />
                 </div>
@@ -424,6 +397,8 @@
                 <a-button type="primary" :loading="savingSettings" @click="saveKbSettings">保存设置</a-button>
               </div>
             </a-form>
+            </a-collapse-panel>
+            </a-collapse>
           </a-tab-pane>
         </a-tabs>
       </a-card>
@@ -444,35 +419,7 @@
         <a-form-item label="简介说明">
           <a-textarea v-model:value="createForm.description" :rows="2" placeholder="简单说明适用部门与文档范围" />
         </a-form-item>
-        <a-form-item label="可见范围">
-          <a-radio-group v-model:value="createForm.visibility">
-            <a-radio value="all_members">全员可见</a-radio>
-            <a-radio value="restricted">指定角色 / 成员可见</a-radio>
-          </a-radio-group>
-        </a-form-item>
-        <a-row v-if="createForm.visibility === 'restricted'" :gutter="12">
-          <a-col :span="12">
-            <a-form-item label="授权角色">
-              <a-select v-model:value="createForm.roles" mode="multiple" placeholder="选择角色">
-                <a-select-option value="owner">owner</a-select-option>
-                <a-select-option value="admin">admin</a-select-option>
-                <a-select-option value="member">member</a-select-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="授权成员">
-              <a-select
-                v-model:value="createForm.memberIds"
-                mode="multiple"
-                show-search
-                option-filter-prop="label"
-                placeholder="选择成员"
-                :options="memberSelectOptions"
-              />
-            </a-form-item>
-          </a-col>
-        </a-row>
+        <a-alert type="info" show-icon class="mb-12" message="新库默认无人可读，创建后可在访问范围中授权。" />
         <a-row :gutter="12">
           <a-col :span="12">
             <a-form-item label="默认分段长度（字）">
@@ -694,13 +641,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import KbAccessPanel from './kb-access-panel.vue';
 import { message } from 'ant-design-vue';
 import { openworkAdminApi } from '/@/api/business/openwork/openwork-admin-api';
 
 const orgList = ref<any[]>([]);
 const selectedOrgId = ref<string>('');
-const memberList = ref<any[]>([]);
+const rights = reactive({ manage: false, directory: false, providers: false });
+const refreshKey = ref(0);
 const providerList = ref<any[]>([]);
 
 // 第一层：卡片广场状态
@@ -734,9 +683,7 @@ const creatingKb = ref(false);
 const createForm = reactive({
   name: '',
   description: '',
-  visibility: 'all_members',
-  roles: [] as string[],
-  memberIds: [] as string[],
+  visibility: 'restricted',
   chunkSize: 500,
   chunkOverlap: 80,
 });
@@ -799,9 +746,6 @@ const reindexing = ref(false);
 const settingsForm = reactive({
   name: '',
   description: '',
-  visibility: 'all_members',
-  roles: [] as string[],
-  memberIds: [] as string[],
   chunkSize: 500,
   chunkOverlap: 80,
   chunkSeparator: '',
@@ -813,17 +757,14 @@ const settingsForm = reactive({
   mcpEnabled: true,
 });
 
-const memberSelectOptions = computed(() =>
-  memberList.value.map((m) => ({
-    label: `${m.name || m.email} (${m.email})`,
-    value: m.userId || m.id,
-  }))
-);
-
+/** 只加载实际角色允许的组织和操作。 */
 async function initPage() {
   try {
-    const res = await openworkAdminApi.listOrgs();
-    orgList.value = res.data || [];
+    const { data } = await openworkAdminApi.kbContext();
+    rights.manage = data.manage === true;
+    rights.directory = data.directory === true;
+    rights.providers = data.providers === true;
+    orgList.value = data.organizations || [];
     if (orgList.value.length > 0 && !selectedOrgId.value) {
       selectedOrgId.value = orgList.value[0].id;
     }
@@ -836,37 +777,40 @@ async function initPage() {
 }
 
 async function onOrgChange() {
+  stopDocPolling();
   activeKb.value = null;
+  kbList.value = [];
+  providerList.value = [];
+  docList.value = [];
   await Promise.all([loadKbs(), loadOrgMeta()]);
 }
 
 async function loadOrgMeta() {
-  if (!selectedOrgId.value) return;
+  const orgId = selectedOrgId.value;
+  if (!orgId || !rights.providers) return;
   try {
-    const [mRes, pRes] = await Promise.all([
-      openworkAdminApi.listMembers(selectedOrgId.value),
-      openworkAdminApi.listProviders(selectedOrgId.value),
-    ]);
-    memberList.value = mRes.data || [];
-    providerList.value = pRes.data || [];
+    const res = await openworkAdminApi.listProviders(orgId);
+    if (orgId === selectedOrgId.value) providerList.value = res.data || [];
   } catch {
     // 非核心元信息加载失败不阻断页面
   }
 }
 
+let listRequest = 0;
 async function loadKbs() {
   if (!selectedOrgId.value) return;
+  const request = ++listRequest;
   loadingKbs.value = true;
   try {
     const res = await openworkAdminApi.listKbs(selectedOrgId.value, {
       keyword: kbKeyword.value || undefined,
       visibility: visibilityFilter.value,
     });
-    kbList.value = res.data || [];
+    if (request === listRequest) kbList.value = res.data || [];
   } catch (e: any) {
     message.error(e?.message || '加载知识库列表失败');
   } finally {
-    loadingKbs.value = false;
+    if (request === listRequest) loadingKbs.value = false;
   }
 }
 
@@ -878,9 +822,7 @@ function openCreateModal() {
   Object.assign(createForm, {
     name: '',
     description: '',
-    visibility: 'all_members',
-    roles: [],
-    memberIds: [],
+    visibility: 'restricted',
     chunkSize: 500,
     chunkOverlap: 80,
   });
@@ -910,7 +852,7 @@ async function submitCreateKb() {
 
 async function handleDeleteKb(kb: any) {
   try {
-    await openworkAdminApi.deleteKb(selectedOrgId.value, kb.id);
+    await openworkAdminApi.deleteKb(selectedOrgId.value, kb.id, kb.revision);
     message.success('已删除知识库');
     await loadKbs();
   } catch (e: any) {
@@ -918,16 +860,19 @@ async function handleDeleteKb(kb: any) {
   }
 }
 
-function enterKb(kb: any) {
+function enterKb(kb: any, tab = 'docs') {
+  if (!rights.manage) return;
   activeKb.value = kb;
-  activeTab.value = 'docs';
+  activeTab.value = tab;
+  docList.value = [];
   hitResults.value = [];
   hitActualMode.value = '';
   syncSettingsForm(kb);
-  loadDocuments();
+  if (tab === 'docs') loadDocuments();
 }
 
 function leaveKb() {
+  stopDocPolling();
   activeKb.value = null;
   loadKbs();
 }
@@ -936,9 +881,6 @@ function syncSettingsForm(kb: any) {
   Object.assign(settingsForm, {
     name: kb.name || '',
     description: kb.description || '',
-    visibility: kb.visibility || 'all_members',
-    roles: Array.isArray(kb.roles) ? [...kb.roles] : [],
-    memberIds: Array.isArray(kb.memberIds) ? [...kb.memberIds] : [],
     chunkSize: kb.chunkSize || 500,
     chunkOverlap: kb.chunkOverlap ?? 80,
     chunkSeparator: kb.chunkSeparator || '',
@@ -951,32 +893,44 @@ function syncSettingsForm(kb: any) {
   });
 }
 
+/** 仅接受当前打开的库的保存结果。 */
+function applySavedKb(kb: any) {
+  if (!kb || activeKb.value?.id !== kb.id) return;
+  activeKb.value = kb;
+  syncSettingsForm(kb);
+  refreshKey.value++;
+}
+
 async function refreshActiveKb() {
   await loadKbs();
   if (activeKb.value) {
     const latest = kbList.value.find((k) => k.id === activeKb.value.id);
     if (latest) {
-      activeKb.value = latest;
-      syncSettingsForm(latest);
+      applySavedKb(latest);
+    } else {
+      activeKb.value = null;
+      return;
     }
-    await loadDocuments();
+    if (activeTab.value === 'docs') await loadDocuments();
   }
 }
 
 async function loadDocuments(silent = false) {
   if (!selectedOrgId.value || !activeKb.value) return;
+  const kb = activeKb.value;
   if (!silent) loadingDocs.value = true;
   try {
     const res = await openworkAdminApi.listKbDocuments(selectedOrgId.value, activeKb.value.id, {
       keyword: docKeyword.value || undefined,
       status: docStatusFilter.value,
     });
+    if (activeKb.value !== kb) return;
     docList.value = res.data || [];
     syncDocPolling();
   } catch (e: any) {
     if (!silent) message.error(e?.message || '加载文档列表失败');
   } finally {
-    if (!silent) loadingDocs.value = false;
+    if (!silent && activeKb.value === kb) loadingDocs.value = false;
   }
 }
 
@@ -1238,9 +1192,10 @@ async function saveKbSettings() {
   }
   savingSettings.value = true;
   try {
-    const res = await openworkAdminApi.updateKb(selectedOrgId.value, activeKb.value.id, { ...settingsForm });
-    activeKb.value = res.data;
-    syncSettingsForm(res.data);
+    const res = await openworkAdminApi.updateKb(selectedOrgId.value, activeKb.value.id, {
+      ...settingsForm, expectedRevision: activeKb.value.revision,
+    });
+    applySavedKb(res.data);
     message.success('设置已保存');
   } catch (e: any) {
     message.error(e?.message || '保存失败');
@@ -1304,6 +1259,7 @@ onBeforeUnmount(stopDocPolling);
 <style scoped lang="less">
 .kb-page {
   padding: 4px 0 24px;
+  .kb-card.readonly { cursor: default; }
 }
 
 .page-head {
@@ -1344,14 +1300,14 @@ onBeforeUnmount(stopDocPolling);
 
 .kb-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr));
   gap: 16px;
 }
 
 .kb-card {
   background: var(--hw-surface, #ffffff);
   border: 1px solid var(--hw-border, #e5e7eb);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 18px;
   cursor: pointer;
   transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
@@ -1499,6 +1455,9 @@ onBeforeUnmount(stopDocPolling);
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .back-btn {
@@ -1532,7 +1491,7 @@ onBeforeUnmount(stopDocPolling);
 }
 
 .workspace-card {
-  border-radius: 12px;
+  border-radius: 8px;
 }
 
 .toolbar-row {

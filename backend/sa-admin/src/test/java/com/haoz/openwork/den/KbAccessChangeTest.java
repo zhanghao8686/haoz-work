@@ -30,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -69,6 +70,27 @@ class KbAccessChangeTest {
     /** 从独立查询读取实际修订号。 */
     private long currentRevision() {
         return jdbc.queryForObject("SELECT revision FROM knowledge.kb_base WHERE id=?", Long.class, sample.library());
+    }
+
+    /** 页面依据实际角色权限裁剪操作，不用超级管理员标志猜测目录和内容资格。 */
+    @Test
+    @Transactional
+    void knowledgeContextDistinguishesActualGrants() throws Exception {
+        String path = "/admin/openwork/den/kbs/context";
+        jdbc.update("DELETE FROM smart_admin.t_role_menu WHERE role_id=1 AND menu_id IN "
+                + "(SELECT menu_id FROM smart_admin.t_menu WHERE api_perms='openwork:org:query')");
+        mvc.perform(get(path).header("Authorization", token))
+                .andExpect(jsonPath("$.data.organizations[*].id").isNotEmpty())
+                .andExpect(jsonPath("$.data.manage").value(true))
+                .andExpect(jsonPath("$.data.directory").value(false));
+        jdbc.update("INSERT INTO smart_admin.t_role_menu(role_id,menu_id) "
+                + "SELECT 1,menu_id FROM smart_admin.t_menu WHERE api_perms='openwork:org:query'");
+        mvc.perform(get(path).header("Authorization", token)).andExpect(jsonPath("$.data.directory").value(true));
+        jdbc.update("DELETE FROM smart_admin.t_role_menu WHERE role_id=1 AND menu_id=9931");
+        mvc.perform(get(path).header("Authorization", token)).andExpect(jsonPath("$.data.manage").value(false))
+                .andExpect(jsonPath("$.data.directory").value(false));
+        mvc.perform(get(root + "/kbs").header("Authorization", token))
+                .andExpect(jsonPath("$.data[*].userIds").isEmpty());
     }
 
     /** 预览不写，删除个人授权后仍有角色来源，再撤至无人，归档恢复不得扩权。 */

@@ -23,7 +23,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** 受管轮次的主体、幂等、密文与保留期边界。 */
 @Slf4j
@@ -35,6 +40,7 @@ public class KbTurnService {
     private final DenInventoryFacade inventories;
     private final DenAuditFacade audit;
     private final KbRetrievalService retrieval;
+    private final KbEvidenceVerifier evidence;
     private final KbTurnRetention retention;
     private final AesGcmCryptoService crypto;
     private final ObjectMapper json;
@@ -145,28 +151,139 @@ public class KbTurnService {
         return row;
     }
 
-    /** 先验重新入职与授权，再解密。库修订发生变化时，在没有精确证据锚点前拒绝旧结果。 */
+    /** 父链上的每个依赖也必须属于当前成员和会话。限制追问深度以防损坏数据产生无限循环。 */
     void check(Owner owner, KbTurnEntity row, DenInventoryFacade.Authorization auth) {
+        checkOne(owner, row, auth);
+        String parent = row.getParentTurnId();
+        for (int depth = 0; parent != null; depth++) {
+            if (depth >= 20) throw changed();
+            var previous = turns.selectOne(owned(owner, auth.memberId()).eq(KbTurnEntity::getId, parent));
+            if (previous == null || !"completed".equals(previous.getState())) throw changed();
+            checkOne(owner, previous, auth);
+            parent = previous.getParentTurnId();
+        }
+    }
+
+    /** 先验证入职时间和实际授权，再比对锚点。权限来源变化不能把仍有效的原件误判为改版。 */
+    private void checkOne(Owner owner, KbTurnEntity row, DenInventoryFacade.Authorization auth) {
+        var meta = object(row.getBindingsJson());
+        if (meta.has("revokedAt")) throw DenApiException.notFound("消息不可用");
         if (row.getContentEnc() == null || !row.getExpiresAt().isAfter(OffsetDateTime.now(ZoneOffset.UTC))) {
             throw new DenApiException(410, "expired", "消息已过期或删除");
         }
-        var meta = object(row.getBindingsJson());
-        if (!auth.joinedAt().equals(meta.path("joinedAt").asText()) || meta.has("revokedAt")) {
+        if (!auth.joinedAt().equals(meta.path("joinedAt").asText())) {
             throw DenApiException.notFound("消息不可用");
         }
         var scope = scope(row);
-        retrieval.resolveScope(owner.org(), owner.user(), scope, false);
         if (meta.path("grants").size() != scope.kbIds().size()) throw changed();
+        boolean anchored = !meta.path("anchors").isEmpty();
         for (var source : meta.path("grants")) {
             var grant = auth.grants().stream().filter(g -> g.id().equals(source.path("id").asText())).findFirst()
                     .orElseThrow(() -> DenApiException.notFound("消息不可用"));
-            if (!grant.revision().equals(source.path("revision").asText())) throw changed();
+            if (!anchored && !grant.revision().equals(source.path("revision").asText())) throw changed();
         }
+        for (var anchor : meta.path("anchors")) {
+            if (!scope.kbIds().contains(anchor.path("kbId").asLong())
+                    || !scope.documentIds().isEmpty() && !scope.documentIds().contains(anchor.path("documentId").asLong())) throw changed();
+            evidence.source(owner.org(), anchor);
+        }
+        retrieval.resolveScope(owner.org(), owner.user(), scope, false);
     }
 
     /** 仅限服务端使用，响应端点必须明确投影字段。 */
     public ObjectNode content(Owner owner, String id) {
         return decrypt(require(owner, id, authorization(owner)));
+    }
+
+    /** 按创建时间和编号倒序分页；游标必须是同一主体、同会话中的真实轮次。 */
+    public Map<String, Object> history(Owner owner, String cursor, int pageSize, String clientMessageId) {
+        if (pageSize < 1 || pageSize > 30) throw DenApiException.badRequest("invalid_cursor", "分页大小无效");
+        var auth = authorization(owner);
+        var query = owned(owner, auth.memberId());
+        if (clientMessageId != null) {
+            identifier(clientMessageId, 64);
+            query.eq(KbTurnEntity::getClientMessageId, clientMessageId);
+        }
+        if (cursor != null) {
+            identifier(cursor, 40);
+            var last = turns.selectOne(owned(owner, auth.memberId()).eq(KbTurnEntity::getId, cursor));
+            if (last == null) throw DenApiException.badRequest("invalid_cursor", "请重新加载历史");
+            query.and(w -> w.lt(KbTurnEntity::getCreateTime, last.getCreateTime()).or()
+                    .eq(KbTurnEntity::getCreateTime, last.getCreateTime()).lt(KbTurnEntity::getId, cursor));
+        }
+        var rows = turns.selectList(query.orderByDesc(KbTurnEntity::getCreateTime).orderByDesc(KbTurnEntity::getId)
+                .last("LIMIT " + (pageSize + 1)));
+        var items = new ArrayList<Map<String, String>>();
+        for (var row : rows.stream().limit(pageSize).toList()) {
+            String state = row.getState();
+            try { check(owner, row, auth); }
+            catch (DenApiException denied) {
+                state = switch (denied.getHttpStatus()) {
+                    case 410 -> "expired";
+                    case 409 -> "source_changed";
+                    default -> "revoked";
+                };
+            }
+            items.add(Map.of("turnId", row.getId(), "clientMessageId", row.getClientMessageId(),
+                    "createdAt", row.getCreateTime().toInstant().toString(), "state", state));
+        }
+        var response = new LinkedHashMap<String, Object>();
+        response.put("items", items);
+        if (rows.size() > pageSize) response.put("nextCursor", rows.get(pageSize - 1).getId());
+        return response;
+    }
+
+    /** 只展开服务端核准并加密的可见字段，不返回授权来源、原件指纹或密钥。 */
+    public ObjectNode detail(Owner owner, String id) {
+        var row = current(owner, id);
+        var data = decrypt(row);
+        data.put("turnId", id).put("state", row.getState()).put("clientMessageId", row.getClientMessageId())
+                .put("createdAt", row.getCreateTime().toInstant().toString());
+        if (row.getReasonCode() != null) data.put("reasonCode", row.getReasonCode());
+        var meta = object(row.getBindingsJson());
+        data.put("inventoryRevision", meta.path("inventoryRevision").asText());
+        var scope = scope(row);
+        var selection = data.putObject("scope").put("mode", scope.mode());
+        var ids = selection.putArray("kbIds");
+        scope.kbIds().forEach(kb -> ids.add(kb.toString()));
+        if (!scope.documentIds().isEmpty()) {
+            var files = selection.putArray("documentIds");
+            scope.documentIds().forEach(doc -> files.add(doc.toString()));
+        }
+        return data;
+    }
+
+    /** 引用仅在指定轮次内解析；未知引用不能打开任意分块。 */
+    public Map<String, Object> citation(Owner owner, String id, String citationId) {
+        var row = current(owner, id);
+        for (var anchor : object(row.getBindingsJson()).path("anchors")) {
+            if (citationId.equals(anchor.path("citationId").asText())) return evidence.source(owner.org(), anchor);
+        }
+        throw DenApiException.notFound("引用不可用");
+    }
+
+    /** 停止与完成竞争同一行；重复取消返回原终态。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, String> cancel(Owner owner, String id) {
+        var auth = authorization(owner);
+        var row = turns.selectOne(owned(owner, auth.memberId()).eq(KbTurnEntity::getId, id).last("FOR UPDATE"));
+        if (row == null) throw DenApiException.notFound("消息不可用");
+        check(owner, row, auth);
+        String state = row.getState();
+        if (Set.of("accepted", "running").contains(state)) {
+            fail(owner, id, "cancelled");
+            state = "cancelled";
+        }
+        return Map.of("turnId", id, "state", state);
+    }
+
+    /** 执行端批量读取共享停止信号，不依赖请求路由到同一实例。 */
+    Set<String> stoppedIds(List<String> active) {
+        if (active.isEmpty()) return Set.of();
+        return turns.selectList(new LambdaQueryWrapper<KbTurnEntity>().select(KbTurnEntity::getId)
+                .in(KbTurnEntity::getId, active).and(w -> w.in(KbTurnEntity::getState, "cancelled", "purged")
+                        .or().apply("expires_at <= now() OR bindings_json->>'revokedAt' IS NOT NULL")))
+                .stream().map(KbTurnEntity::getId).collect(Collectors.toSet());
     }
 
     /** 只有获得数据库执行权的请求可发起本轮推理。 */

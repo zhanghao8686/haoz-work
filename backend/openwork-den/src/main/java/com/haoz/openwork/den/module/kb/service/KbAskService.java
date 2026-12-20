@@ -51,6 +51,14 @@ public class KbAskService {
         streams.forEach(Stream::ping);
     }
 
+    /** 轮询共享终态并中止等待中的 HTTP 调用，空闲时不访问数据库。 */
+    @Scheduled(fixedDelay = 200)
+    public void stopCancelled() {
+        if (streams.isEmpty()) return;
+        var stopped = turns.stoppedIds(streams.stream().map(stream -> stream.id).distinct().toList());
+        streams.forEach(stream -> { if (stopped.contains(stream.id)) stream.interrupt(); });
+    }
+
     /** SSE 前确定协议、身份、范围、版本和幂等结果；新老参数不得混淆。 */
     public SseEmitter ask(DenRequestContext identity, String contract, Map<String, Object> body) {
         if (!"managed-v1".equals(contract)) throw new DenApiException(426, "client_upgrade_required", "请升级客户端");
@@ -90,6 +98,8 @@ public class KbAskService {
         private int sequence;
         private boolean terminal;
         private volatile boolean detached;
+        private Thread worker;
+        private boolean interrupted;
 
         /** 异步线程只使用请求时确定的身份，不依赖线程本地登录状态。 */
         Stream(DenRequestContext login, Owner owner, Receipt receipt, Submission input) {
@@ -106,6 +116,7 @@ public class KbAskService {
         /** 失败只回传白名单原因码；写入失败不假报完成。 */
         @Override
         public void run() {
+            synchronized (this) { worker = Thread.currentThread(); }
             try {
                 var row = current();
                 requestId = turns.object(row.getBindingsJson()).path("requestId").asText();
@@ -124,12 +135,21 @@ public class KbAskService {
                     default -> ex.getHttpStatus() == 429 ? "quota_exceeded" : "request_failed";
                 });
             } catch (IOException | InterruptedException disconnected) {
-                error("disconnected");
+                error(disconnected instanceof InterruptedException ? "cancelled" : "disconnected");
             } catch (RuntimeException failure) {
                 error("save_failed");
             } finally {
+                synchronized (this) { worker = null; }
                 streams.remove(this);
                 emitter.complete();
+            }
+        }
+
+        /** 与退出线程池互斥，避免迟到的停止信号误伤下一项工作。 */
+        private synchronized void interrupt() {
+            if (worker != null && !terminal && !interrupted) {
+                interrupted = true;
+                worker.interrupt();
             }
         }
 

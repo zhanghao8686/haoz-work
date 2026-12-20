@@ -152,4 +152,38 @@ class KbEvidenceVerifier {
         }
         return new Proof(citations, anchors, answer.toString());
     }
+
+    /** 只允许轮次记录的原始文档、原始分块和原始偏移。高亮以该段 UTF-16 码元为准。 */
+    Map<String, Object> source(String org, JsonNode anchor) {
+        long kb = anchor.path("kbId").asLong(), doc = anchor.path("documentId").asLong();
+        String version = anchor.path("sourceVersion").asText();
+        var file = documents.selectById(doc);
+        if (file == null || !org.equals(file.getOrganizationId()) || !file.getKbId().equals(kb)
+                || !version.equals(file.getDocNo()) || !anchor.path("sha256").asText().equals(file.getFileSha256())) {
+            throw changed();
+        }
+        Map<String, Object> source;
+        try {
+            source = ingestion.verifiedSource(org, kb, doc, anchor.path("chunkId").asLong(), version);
+        } catch (DenApiException unavailable) {
+            throw changed();
+        }
+        int start = anchor.path("start").asInt(-1), end = anchor.path("end").asInt(-1);
+        String text = source.get("content").toString();
+        if (start < 0 || end <= start || end > text.length() || Character.isLowSurrogate(text.charAt(start))
+                || Character.isHighSurrogate(text.charAt(end - 1))
+                || !anchor.path("locator").asText().equals(source.get("locator"))
+                || !anchor.path("quoteHash").asText().equals(TokenHashUtil.sha256Hex(text.substring(start, end)))) {
+            throw changed();
+        }
+        return Map.of("citationId", anchor.path("citationId").asText(), "docNo", version,
+                "fileName", file.getFileName(), "sourceVersion", version, "locator", source.get("locator"),
+                "paragraphs", List.of(Map.of("locator", source.get("locator"), "text", text)),
+                "highlightRanges", List.of(Map.of("paragraph", 0, "start", start, "end", end)));
+    }
+
+    /** 原件缺失等错误不包含存储明细。 */
+    private DenApiException changed() {
+        return DenApiException.conflict("source_changed", "原文已变更或不可用，请重新选择");
+    }
 }

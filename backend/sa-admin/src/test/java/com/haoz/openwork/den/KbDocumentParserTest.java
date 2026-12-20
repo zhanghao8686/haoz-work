@@ -104,6 +104,16 @@ class KbDocumentParserTest {
 
     @Test
     void shouldParsePdfWithPageNumbers() throws Exception {
+        List<KbParsedChunk> chunks = parser.parseAndChunk("policy.pdf", twoPagePdf("Page Two Refund Deduction Rule"), 300, 30, null);
+        assertEquals(2, chunks.size());
+        assertEquals(1, chunks.get(0).getPageNumber());
+        assertEquals(2, chunks.get(1).getPageNumber());
+        assertTrue(chunks.get(1).getContent().contains("Refund Deduction"));
+        assertTrue(chunks.get(1).getLocator().startsWith("第 2 页"));
+    }
+
+    /** 两页内容不同，供解析与引用回看共用。 */
+    static byte[] twoPagePdf(String secondPage) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (PDDocument pdf = new PDDocument()) {
             PDPage page1 = new PDPage();
@@ -121,17 +131,12 @@ class KbDocumentParserTest {
                 cs.beginText();
                 cs.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
                 cs.newLineAtOffset(50, 700);
-                cs.showText("Page Two Refund Deduction Rule");
+                cs.showText(secondPage);
                 cs.endText();
             }
             pdf.save(out);
         }
-        List<KbParsedChunk> chunks = parser.parseAndChunk("policy.pdf", out.toByteArray(), 300, 30, null);
-        assertEquals(2, chunks.size());
-        assertEquals(1, chunks.get(0).getPageNumber());
-        assertEquals(2, chunks.get(1).getPageNumber());
-        assertTrue(chunks.get(1).getContent().contains("Refund Deduction"));
-        assertTrue(chunks.get(1).getLocator().startsWith("第 2 页"));
+        return out.toByteArray();
     }
 
     @Test

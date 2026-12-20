@@ -215,6 +215,120 @@ class KbInferenceTest {
         return json.writeValueAsString(Map.of("claims", List.of(Map.of("candidate", number, "quote", quote, "conclusion", conclusion))));
     }
 
+    /** 以真实登录和相同的工作区会话请求本人历史。 */
+    private HttpResponse<String> history(String path, String token, String params) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/kb/turns" + path
+                + "?workspaceId=ws&sessionId=chat" + params)).header("Authorization", "Bearer " + token)
+                .header("X-Work-Contract", "managed-v1").timeout(Duration.ofSeconds(5));
+        if (path.endsWith("/cancel")) req.POST(HttpRequest.BodyPublishers.noBody());
+        return http.send(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    /** 提取首个受理事件。 */
+    private String accepted(String stream) throws Exception {
+        return json.readTree(stream.lines().filter(line -> line.startsWith("data:")).findFirst().orElseThrow()
+                .substring(5)).path("turnId").asText();
+    }
+
+    /** 多页本人历史、跨轮次猜测、重复原句和 UTF-16 偏移。 */
+    @Test
+    void ownerHistoryAndSource() throws Exception {
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null)));
+        String quote = "随行材料按原件核验。";
+        String prefix = "前言\uD840\uDC00。";
+        var doc = documents.uploadAndProcessDocument(f.org(), f.library(), "同名.txt",
+                (prefix + quote + quote).getBytes(StandardCharsets.UTF_8), "direct", 500, 0, null, false, "admin:1", "测试");
+        responseText = claim(2, quote, "按原件核验");
+        String id = accepted(ask(question("随行材料")).body());
+        var detail = history("/" + id, login, "");
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.headers().firstValue("Cache-Control")).contains("no-store");
+        var message = json.readTree(detail.body());
+        assertThat(message.path("answer").asText()).contains(quote);
+        String citation = message.at("/citations/0/citationId").asText();
+        String link = "/" + id + "/citations/" + citation;
+        var source = history(link, login, "");
+        assertThat(source.statusCode()).isEqualTo(200);
+        var selected = json.readTree(source.body());
+        assertThat(selected.at("/highlightRanges/0/start").asInt()).isEqualTo(prefix.length() + quote.length());
+        assertThat(selected.at("/highlightRanges/0/end").asInt()).isEqualTo(prefix.length() + 2 * quote.length());
+        assertThat(source.body()).doesNotContain("storagePath", "sha256");
+        String other = auth.issueSession(f.other(), f.org(), "desktop");
+        assertThat(history(link, other, "").statusCode()).isEqualTo(404);
+        var second = accepted(ask(question("随行材料")).body());
+        assertThat(history("/" + second + "/citations/" + citation, login, "").statusCode()).isEqualTo(404);
+        var firstPage = history("", login, "&pageSize=1").body();
+        assertThat(firstPage).contains(second).doesNotContain("随行材料", "同名.txt");
+        String cursor = json.readTree(firstPage).path("nextCursor").asText();
+        assertThat(history("", login, "&pageSize=1&cursor=" + cursor).body()).contains(id).doesNotContain(second);
+        long file = Long.parseLong(doc.get("id").toString());
+        var digest = db.queryForObject("select file_sha256 from knowledge.kb_document where id=?", String.class, file);
+        try {
+            db.update("update knowledge.kb_document set file_sha256=repeat('0',64) where id=?", file);
+            var stale = history(link, login, "");
+            assertThat(stale.statusCode()).isEqualTo(409);
+            assertThat(stale.body()).doesNotContain("随行材料", "同名.txt");
+        } finally {
+            db.update("update knowledge.kb_document set file_sha256=? where id=?", digest, file);
+        }
+        db.update("update den.den_managed_turn set expires_at=now()-interval '1 day' where id=?", id);
+        assertThat(history("/" + id, login, "").statusCode()).isEqualTo(410);
+    }
+
+    /** 指向第二页的旧链接不能在原件丢失或同名替换后打开。 */
+    @Test
+    void citationKeepsPdfPageAndVersion() throws Exception {
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null)));
+        var doc = documents.uploadAndProcessDocument(f.org(), f.library(), "policy.pdf",
+                KbDocumentParserTest.twoPagePdf("Page Two Refund Deduction Rule"),
+                "direct", 500, 0, null, false, "admin:1", "测试");
+        long file = Long.parseLong(doc.get("id").toString());
+        responseText = claim(1, "Page Two Refund Deduction Rule", "Refund");
+        String id = accepted(ask(question("Refund")).body());
+        String citation = json.readTree(history("/" + id, login, "").body()).at("/citations/0/citationId").asText();
+        String link = "/" + id + "/citations/" + citation;
+        assertThat(history(link, login, "").body()).contains("第 2 页", "Refund Deduction").doesNotContain("Net Sales");
+        var key = db.queryForObject("select storage_path from knowledge.kb_document where id=?", String.class, file);
+        try {
+            db.update("update knowledge.kb_document set storage_path=storage_path||'.missing' where id=?", file);
+            assertThat(history(link, login, "").statusCode()).isEqualTo(409);
+        } finally {
+            db.update("update knowledge.kb_document set storage_path=? where id=?", key, file);
+        }
+        var replacement = documents.submitDocumentAsync(f.org(), f.library(), "policy.pdf",
+                KbDocumentParserTest.twoPagePdf("Updated Refund Rule"),
+                "direct", 300, 0, null, false, "admin:1", "测试", file, Long.valueOf(libraries.revision(f.org(), f.library())));
+        long newId = Long.parseLong(replacement.get("id").toString());
+        org.awaitility.Awaitility.await().atMost(5, TimeUnit.SECONDS).until(() -> "ready".equals(
+                db.queryForObject("select status from knowledge.kb_document where id=?", String.class, newId)));
+        assertThat(history(link, login, "").statusCode()).isEqualTo(409);
+        assertThat(history("", login, "&clientMessageId=unused").body()).doesNotContain(id);
+        assertThat(history("", login, "&pageSize=bad").statusCode()).isEqualTo(400);
+    }
+
+    /** 调用中从另一连接取消两次；在上游返回前执行端就必须停止。 */
+    @Test
+    void cancellationInterruptsAndWinsOnce() throws Exception {
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null)));
+        responseText = claim(1, QUOTE, "400 元");
+        status = 202;
+        var input = question("住宿");
+        var pending = http.sendAsync(askRequest(input), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(received.await(3, TimeUnit.SECONDS)).isTrue();
+        String id = db.queryForObject("select id from den.den_managed_turn where organization_id=?", String.class, f.org());
+        for (int i = 0; i < 2; i++) {
+            var stop = history("/" + id + "/cancel", login, "");
+            assertThat(stop.statusCode()).isEqualTo(200);
+            assertThat(stop.body()).contains("cancelled");
+        }
+        var stream = pending.get(2, TimeUnit.SECONDS).body();
+        assertThat(stream).contains("event:error", "cancelled").doesNotContain("event:done", "400 元");
+        release.countDown();
+        assertThat(history("/" + id, login, "").body()).contains("cancelled").doesNotContain("400 元");
+        assertThat(db.queryForObject("select count(*) from gateway.gw_usage_log where turn_id=? and attempt_state='unknown'",
+                Integer.class, id)).isOne();
+    }
+
     /** 受理、检索、生成和验证后才可输出有依据的原文回答，幂等恢复不重复收费。 */
     @Test
     void answersWithVerifiedEvidenceOnly() throws Exception {

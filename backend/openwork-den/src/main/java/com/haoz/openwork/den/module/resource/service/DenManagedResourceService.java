@@ -11,6 +11,7 @@ import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
 import com.haoz.openwork.den.api.DenOrganizationFacade.MemberDetail;
 import com.haoz.openwork.den.api.DenKnowledgeFacade;
+import com.haoz.openwork.den.api.DenInventoryFacade;
 import com.haoz.openwork.den.module.policy.service.DenDesktopPolicyService;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
@@ -39,7 +40,7 @@ import java.util.Set;
  */
 @Service
 @RequiredArgsConstructor
-public class DenManagedResourceService {
+public class DenManagedResourceService implements DenInventoryFacade {
 
     public static final String CONTRACT = "managed-v1";
     private static final Set<String> ALLOWED_TYPES = Set.of("skill", "plugin", "mcp", "prompt");
@@ -120,10 +121,24 @@ public class DenManagedResourceService {
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public DenResourceSnapshotVO getResourceSnapshot(String organizationId, String userId) {
-        var member = organizations.requireActiveMembership(organizationId, userId);
-        var subject = new MemberDetail(member.getId(), userId, null, null, member.getRole(), member.getStatus(),
+        return current(organizationId, organizations.requireActiveMembership(organizationId, userId)).snapshot();
+    }
+
+    /** 仅在服务端投影本次受管调用需要的身份和授权摘要。 */
+    @Override
+    @Transactional(readOnly = true)
+    public Authorization authorize(String org, String user) {
+        var member = organizations.requireActiveMembership(org, user);
+        var inventory = current(org, member);
+        return new Authorization(member.getId(), member.getJoinedAt().toString(),
+                inventory.snapshot().getRevision(), inventory.grants());
+    }
+
+    /** 服务端及员工端使用同一修订算法。 */
+    private Inventory current(String organizationId, com.haoz.openwork.den.module.org.domain.entity.DenOrganizationMemberEntity member) {
+        var subject = new MemberDetail(member.getId(), member.getUserId(), null, null, member.getRole(), member.getStatus(),
                 member.getJoinedAt(), member.getRevokedAt());
-        return snapshots(organizationId, List.of(subject)).get(member.getId()).snapshot();
+        return snapshots(organizationId, List.of(subject)).get(member.getId());
     }
 
     /** 授权来源供后台解释，和员工可见的清单分离。 */

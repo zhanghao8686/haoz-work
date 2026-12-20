@@ -1,6 +1,7 @@
 package com.haoz.openwork.common.crypto;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
 
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -20,6 +21,25 @@ class AesGcmCryptoTest {
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    /** 轮次与凭据独立密钥，密文不能在不同主体间移植，轮换后仍可防重。 */
+    @Test
+    void bindsTurnContentAndSupportsRotation() {
+        var env = new MockEnvironment().withProperty("OPENWORK_CRYPTO_MASTER_KEY_V1", randomKeyB64())
+                .withProperty("OPENWORK_CRYPTO_TURN_KEY_V1", randomKeyB64())
+                .withProperty("OPENWORK_CRYPTO_DIGEST_KEY_V1", randomKeyB64());
+        var old = new AesGcmCryptoService(env);
+        String encrypted = old.encryptTurn("org:member:turn", "q");
+        String digest = old.turnDigest("q", null);
+        var next = new AesGcmCryptoService(env.withProperty("OPENWORK_CRYPTO_TURN_KEY_V2", randomKeyB64())
+                .withProperty("OPENWORK_CRYPTO_DIGEST_KEY_V2", randomKeyB64()));
+        assertEquals("q", next.decryptTurn("org:member:turn", encrypted));
+        assertThrows(IllegalStateException.class, () -> next.decryptTurn("org:other:turn", encrypted));
+        assertThrows(IllegalStateException.class, () -> next.decrypt(encrypted));
+        assertEquals(digest, next.turnDigest("q", digest));
+        assertNotEquals(digest, next.turnDigest("q", null));
+        assertTrue(next.encryptTurn("org:member:turn", "q").startsWith("v2:"));
     }
 
     @Test

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   boundRemoteSessionsResponseSchema,
   memberSessionListResponseSchema,
@@ -221,10 +222,7 @@ import type {
   DenPluginConfigObjectType,
   DenPluginConfigObjectVersion,
   DenPluginMembership,
-  DenResourceSnapshot,
-  DenResourceSnapshotConfigItem,
-  DenResourceSnapshotMarketplace,
-  DenResourceSnapshotPlugin,
+  DenManagedResourceSnapshot,
   DenSettings,
   DenUser,
 } from "./den-types";
@@ -629,82 +627,39 @@ export function normalizeDenDesktopConfig(payload: unknown): DenDesktopConfig {
   return normalizeDesktopConfig(payload);
 }
 
-function readTimestampRecord(value: unknown): Record<string, string> {
-  if (!isRecord(value) || Array.isArray(value)) return {};
+const inventoryText = z.string().trim().min(1);
+const inventoryNumber = z.string().regex(/^[1-9]\d{0,18}$/);
+const inventoryRevision = z.string().regex(/^inv_[0-9a-f]{64}$/);
+const inventoryMember = z.object({
+  organization: z.object({ id: inventoryText }),
+  currentMember: z.object({ id: inventoryText, userId: inventoryText }),
+});
+const inventorySnapshot = z.object({
+  contract: z.literal("managed-v1"),
+  organizationId: inventoryText,
+  orgMemberId: inventoryText,
+  revision: inventoryRevision,
+  teamIds: z.array(inventoryText).refine(ids => new Set(ids).size === ids.length),
+  resources: z.object({
+    llmProviders: z.record(inventoryText, inventoryText),
+    marketplaces: z.record(inventoryText, z.object({
+      lastUpdatedAt: inventoryText,
+      plugins: z.array(z.object({
+        pluginId: inventoryText,
+        lastUpdatedAt: inventoryText,
+        configItems: z.array(z.object({ configItemId: inventoryText, lastUpdatedAt: inventoryText }))
+          .refine(items => new Set(items.map(item => item.configItemId)).size === items.length),
+      })).refine(items => new Set(items.map(item => item.pluginId)).size === items.length),
+    })),
+    knowledgeBases: z.array(z.object({
+      id: inventoryNumber, kind: z.literal("kb"), name: inventoryText, revision: inventoryNumber,
+    })).refine(items => new Set(items.map(item => item.id)).size === items.length),
+  }),
+});
 
-  const record: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    const id = key.trim();
-    const timestampValue = typeof entry === "string" ? entry.trim() : "";
-    if (id && timestampValue) {
-      record[id] = timestampValue;
-    }
-  }
-  return record;
-}
-
-function readDenResourceSnapshotConfigItems(value: unknown): DenResourceSnapshotConfigItem[] {
-  if (!Array.isArray(value)) return [];
-
-  return value.flatMap((entry) => {
-    if (!isRecord(entry)) return [];
-    const configItemId = typeof entry.configItemId === "string" ? entry.configItemId.trim() : "";
-    const lastUpdatedAt = typeof entry.lastUpdatedAt === "string" ? entry.lastUpdatedAt.trim() : "";
-    return configItemId && lastUpdatedAt ? [{ configItemId, lastUpdatedAt }] : [];
-  });
-}
-
-function readDenResourceSnapshotPlugins(value: unknown): DenResourceSnapshotPlugin[] {
-  if (!Array.isArray(value)) return [];
-
-  return value.flatMap((entry) => {
-    if (!isRecord(entry)) return [];
-    const pluginId = typeof entry.pluginId === "string" ? entry.pluginId.trim() : "";
-    const lastUpdatedAt = typeof entry.lastUpdatedAt === "string" ? entry.lastUpdatedAt.trim() : "";
-    if (!pluginId || !lastUpdatedAt) return [];
-
-    return [{
-      pluginId,
-      lastUpdatedAt,
-      configItems: readDenResourceSnapshotConfigItems(entry.configItems),
-    }];
-  });
-}
-
-function readDenResourceSnapshotMarketplaces(value: unknown): Record<string, DenResourceSnapshotMarketplace> {
-  if (!isRecord(value) || Array.isArray(value)) return {};
-
-  const marketplaces: Record<string, DenResourceSnapshotMarketplace> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (!isRecord(entry)) continue;
-    const marketplaceId = key.trim();
-    const lastUpdatedAt = typeof entry.lastUpdatedAt === "string" ? entry.lastUpdatedAt.trim() : "";
-    if (!marketplaceId || !lastUpdatedAt) continue;
-    marketplaces[marketplaceId] = {
-      lastUpdatedAt,
-      plugins: readDenResourceSnapshotPlugins(entry.plugins),
-    };
-  }
-  return marketplaces;
-}
-
-export function normalizeDenResourceSnapshot(payload: unknown): DenResourceSnapshot | null {
-  if (!isRecord(payload)) return null;
-
-  const organizationId = typeof payload.organizationId === "string" ? payload.organizationId.trim() : "";
-  const orgMemberId = typeof payload.orgMemberId === "string" ? payload.orgMemberId.trim() : "";
-  const resources = isRecord(payload.resources) ? payload.resources : null;
-  if (!organizationId || !orgMemberId || !resources) return null;
-
-  return {
-    organizationId,
-    orgMemberId,
-    teamIds: readStringArray(payload.teamIds),
-    resources: {
-      llmProviders: readTimestampRecord(resources.llmProviders),
-      marketplaces: readDenResourceSnapshotMarketplaces(resources.marketplaces),
-    },
-  };
+/** 一项不合法就拒绝整个快照，避免静默丢项后仍确认成功。 */
+export function normalizeDenResourceSnapshot(payload: unknown): DenManagedResourceSnapshot | null {
+  return inventorySnapshot.safeParse(payload).data ?? null;
 }
 
 export function normalizeDenBaseUrl(input: string | null | undefined): string | null {
@@ -2756,6 +2711,7 @@ const resolveFetch = (url: string): FetchLike => {
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 type DenRequestOptions = {
+  managedContract?: boolean;
   method?: string;
   cache?: RequestCache;
   token?: string | null;
@@ -2836,6 +2792,7 @@ async function requestJsonRaw<T>(
   const baseUrls = typeof input === "string" ? resolveDenBaseUrls(input) : input;
   const url = `${resolveRequestBaseUrl(baseUrls, path)}${path}`;
   const headers: Record<string, string> = { Accept: "application/json" };
+  if (options.managedContract) headers["X-Work-Contract"] = "managed-v1";
   const token = options.token?.trim() ?? "";
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -3104,17 +3061,45 @@ export function createDenClient(options: {
       return normalizeDenDesktopConfig(payload);
     },
 
-    async getResourceSnapshot(orgId?: string | null): Promise<DenResourceSnapshot> {
+    /** 当前登录会话是成员身份的唯一来源。 */
+    async getInventoryMember(organizationId: string) {
+      const payload = await requestJson<unknown>(baseUrls, "/v1/org", {
+        token, organizationId, managedContract: true, cache: "no-store",
+      });
+      const member = inventoryMember.safeParse(payload);
+      if (!member.success) throw new DenApiError(409, "unsupported_contract", "请升级企业服务或客户端");
+      return member.data;
+    },
+
+    /** 下载完整清单，不从浏览器缓存恢复权限。 */
+    async getResourceSnapshot(orgId: string): Promise<DenManagedResourceSnapshot> {
       const payload = await requestJson<unknown>(baseUrls, "/v1/resources", {
         method: "GET",
+        managedContract: true,
+        cache: "no-store",
         token,
         organizationId: orgId,
       });
+      if (!isRecord(payload) || payload.contract !== "managed-v1") {
+        throw new DenApiError(409, "unsupported_contract", "请升级企业服务或客户端");
+      }
       const snapshot = normalizeDenResourceSnapshot(payload);
       if (!snapshot) {
-        throw new DenApiError(500, "invalid_resource_snapshot_payload", "Resource snapshot response was invalid.");
+        throw new DenApiError(422, "invalid_snapshot", "企业资料清单不完整");
       }
       return snapshot;
+    },
+
+    /** 只确认当前登录终端，不允许调用方指定成员或会话。 */
+    async acknowledgeInventory(organizationId: string, revision: string, state: "applied" | "failed" | "incompatible",
+      reasonCode?: "apply_failed" | "invalid_snapshot" | "unsupported_contract") {
+      const payload = await requestJson<unknown>(baseUrls, "/v1/resources/ack", {
+        method: "POST", token, organizationId, managedContract: true, cache: "no-store",
+        body: { revision, state, reasonCode, clientVersion: import.meta.env.VITE_OPENWORK_APP_VERSION || "0.0.0-dev" },
+      });
+      if (!isRecord(payload) || payload.revision !== revision || typeof payload.confirmedAt !== "string") {
+        throw new DenApiError(409, "stale_receipt", "企业资料已更新，请刷新");
+      }
     },
 
     async exchangeDesktopHandoff(grant: string): Promise<DenDesktopHandoffExchange> {
@@ -4276,7 +4261,7 @@ export function createDenClient(options: {
         const payload = await requestJson<unknown>(
           baseUrls,
           "/v1/org/inventory-revision",
-          { method: "GET", token, organizationId: orgId },
+          { method: "GET", token, organizationId: orgId, cache: "no-store" },
         );
         return isRecord(payload) && typeof payload.revision === "string" ? payload.revision : null;
       } catch (error) {

@@ -104,6 +104,20 @@ class ManagedInventoryTest {
         assertThat(after).isEqualTo(before);
     }
 
+    /** 生成跨端契约测试所需的合成快照，不包含登录令牌或原件内容。 */
+    @Test
+    void verifiesInventoryIdentityAgainstCurrentOrganization() throws Exception {
+        var actual = snapshot(bearer);
+        var organization = json.readTree(mvc.perform(get("/v1/org").header("Authorization", bearer))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(organization.at("/currentMember/id").asText()).isEqualTo(actual.path("orgMemberId").asText());
+        assertThat(organization.at("/currentMember/userId").asText()).isEqualTo(sample.employee());
+        String output = System.getenv("OPENWORK_TEST_SNAPSHOT");
+        if (output != null && !output.isBlank()) {
+            json.writeValue(new java.io.File(output), Map.of("snapshot", actual, "organization", organization));
+        }
+    }
+
     /** 探测与下载之间撤权，后一次只返回新摘要和合法空集。 */
     @Test
     void revocationBetweenRequestsIsAuthoritative() throws Exception {

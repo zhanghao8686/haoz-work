@@ -148,3 +148,12 @@ export type DenResourceSnapshot = {
     marketplaces: Record<string, DenResourceSnapshotMarketplace>;
   };
 };
+
+/** 企业资料只供当前会话使用，不能传给本地插件同步接口。 */
+export type DenManagedResourceSnapshot = DenResourceSnapshot & {
+  contract: "managed-v1";
+  revision: string;
+  resources: DenResourceSnapshot["resources"] & {
+    knowledgeBases: Array<{ id: string; kind: "kb"; name: string; revision: string }>;
+  };
+};

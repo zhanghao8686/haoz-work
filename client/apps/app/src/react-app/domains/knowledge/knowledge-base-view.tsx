@@ -1,6 +1,8 @@
 /** @jsxImportSource react */
 import * as React from "react";
-import { ArrowUpRight, BookOpen, FileText, RefreshCw, Search, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, FileText, RefreshCw, Search, WifiOff, X } from "lucide-react";
+import type { useManagedInventory } from "../cloud/use-managed-inventory";
+import { readManagedInventory } from "@/app/cloud/desktop-cloud-sync";
 import { readDenSettings } from "@/app/lib/den";
 
 type ClientKbItem = {
@@ -36,7 +38,36 @@ type SearchHit = {
   finalScore?: number;
 };
 
-export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) => void }) {
+type KnowledgeViewProps = ReturnType<typeof useManagedInventory> & { onAskInMainChat?: (prompt: string) => void };
+
+/** 清单失效时卸载目录及所有旧查询，恢复后按新修订重新取数。 */
+export function KnowledgeBaseView(props: KnowledgeViewProps) {
+  const { status, snapshot } = props.inventory;
+  if (!snapshot) {
+    const messages = {
+      offline: "离线中，企业资料暂不可用。联网后将重新核验资料范围。",
+      signed_out: "请登录企业账号并连接工作区。",
+      checking: "正在核验资料范围…",
+      denied: "当前账号无法访问企业资料，请重新登录。",
+      incompatible: "企业服务与客户端版本不兼容，请联系管理员升级。",
+      error: "企业资料核验失败，请重新同步。",
+    };
+    return (
+      <div role="status" className="flex w-full flex-wrap items-center gap-2 self-start bg-amber-50 px-5 py-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+        {status === "offline" && <WifiOff className="size-4" />}
+        <span className="min-w-0 flex-1">{messages[status]}</span>
+        {status !== "checking" && <button className="font-medium hover:underline" onClick={props.refresh} type="button">
+          {status === "offline" ? "重新连接" : "重新核验"}
+        </button>}
+      </div>
+    );
+  }
+  return <AuthorizedKnowledgeView key={snapshot.revision} {...props} />;
+}
+
+/** 仅在本次同步确认的范围内展示资料。 */
+function AuthorizedKnowledgeView(props: KnowledgeViewProps) {
+  const snapshot = props.inventory.snapshot;
   const [loadingKbs, setLoadingKbs] = React.useState(true);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [kbs, setKbs] = React.useState<ClientKbItem[]>([]);
@@ -53,7 +84,7 @@ export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) =>
 
   const getApiContext = React.useCallback(() => {
     const settings = readDenSettings();
-    const baseUrl = (settings.baseUrl || "").replace(/\/+$/, "");
+    const baseUrl = (settings.apiBaseUrl || settings.baseUrl || "").replace(/\/+$/, "");
     const token = settings.authToken?.trim() || "";
     return { baseUrl, token };
   }, []);
@@ -77,13 +108,14 @@ export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) =>
       }
       const data = (await resp.json()) as { items?: ClientKbItem[] };
       const list = Array.isArray(data.items) ? data.items : [];
-      setKbs(list);
+      const allowed = new Set(snapshot?.resources.knowledgeBases.map(item => item.id));
+      setKbs(list.filter(item => allowed.has(String(item.id))));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "加载知识库列表失败");
     } finally {
       setLoadingKbs(false);
     }
-  }, [getApiContext]);
+  }, [getApiContext, snapshot]);
 
   React.useEffect(() => {
     void loadAuthorizedKbs();
@@ -183,14 +215,15 @@ export function KnowledgeBaseView(props: { onAskInMainChat?: (prompt: string) =>
       <div className="flex items-center justify-between border-b border-border/60 px-6 py-4">
         <div>
           <h1 className="text-base font-semibold tracking-tight">企业知识库</h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            查看您有权限访问的企业文档并毫秒级速查原文（零模型额度消耗）；需要多轮问答或处理任务时，一键带入主对话即可
-          </p>
+          {props.inventory.status === "unconfirmed" && <p role="status" className="mt-1 text-xs text-muted-foreground">已应用，等待服务端确认</p>}
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void loadAuthorizedKbs()}
+            onClick={async () => {
+              await props.refresh();
+              if (snapshot && snapshot === readManagedInventory().snapshot) await loadAuthorizedKbs();
+            }}
             disabled={loadingKbs}
             className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs hover:bg-muted/60"
           >

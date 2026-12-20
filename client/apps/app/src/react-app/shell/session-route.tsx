@@ -7,6 +7,7 @@ import { getSessionDraft, clearSessionDraft } from "@/react-app/domains/session/
 import { acknowledgePendingSession, beginPendingConversation, bindPendingConversationWorkspace, createPendingConversation, ensurePendingConversationGroup, pendingConversationAutoSendPayload, pendingConversationForRoute, publishPendingSideChat, usePendingConversationStore, withPendingSessionPublication, type PendingConversation } from "@/react-app/domains/session/chat/pending-conversation-store";
 import { PendingConversationView } from "@/react-app/domains/session/chat/pending-conversation";
 import { KnowledgeBaseView } from "@/react-app/domains/knowledge/knowledge-base-view";
+import { useManagedInventory } from "@/react-app/domains/cloud/use-managed-inventory";
 import { assignNewSessionGroup } from "@/react-app/domains/session/sidebar/session-management-store";
 import {
   useCallback,
@@ -1663,6 +1664,11 @@ export function SessionRoute() {
 
   const extensionsMainOpen = /^\/(?:workspace\/[^/]+\/)?extensions(?:\/|$)/.test(location.pathname);
   const [knowledgeMainOpen, setKnowledgeMainOpen] = useState(false);
+  const managedInventory = useManagedInventory({
+    client: selectedWorkspaceEndpoint?.client, workspaceId: selectedWorkspaceEndpoint?.workspaceId,
+    organizationId: denAuth.isSignedIn ? denAuth.verifiedIdentity?.organizationId : null,
+    userId: denAuth.verifiedIdentity?.principalId, open: knowledgeMainOpen,
+  });
   useEffect(() => {
     setKnowledgeMainOpen(false);
   }, [location.pathname, location.search]);
@@ -4294,6 +4300,7 @@ export function SessionRoute() {
       mainContentTakeover={
         knowledgeMainOpen ? (
           <KnowledgeBaseView
+            {...managedInventory}
             onAskInMainChat={(prompt) => {
               setKnowledgeMainOpen(false);
               if (prompt && navigator.clipboard?.writeText) {

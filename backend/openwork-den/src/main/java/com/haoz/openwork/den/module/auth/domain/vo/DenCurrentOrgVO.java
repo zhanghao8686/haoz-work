@@ -20,6 +20,11 @@ public class DenCurrentOrgVO {
      */
     private DenOrgSummaryVO organization;
 
+    /** 仅当前登录人的成员关系，用于核对资源清单的归属。 */
+    private CurrentMember currentMember;
+
+    public record CurrentMember(String id, String userId) {}
+
     /**
      * 当前员工在该组织内的角色：owner / admin / member
      */

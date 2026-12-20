@@ -317,6 +317,7 @@ public class DenAuthService implements DenSessionResolver, DenSessionFacade {
 
         return DenCurrentOrgVO.builder()
                 .organization(buildOrgVO(org, membership.getRole()))
+                .currentMember(new DenCurrentOrgVO.CurrentMember(membership.getId(), ctx.getUserId()))
                 .role(membership.getRole())
                 .featureFlags(parseFeatureFlags(org.getFeatureFlagsJson()))
                 .build();

@@ -28,6 +28,7 @@ import { useDenAuth } from "../domains/cloud/den-auth-provider";
 import { useMemberActivitySync } from "../domains/cloud/use-member-activity-sync";
 import { useOrgFeature } from "../domains/cloud/use-org-feature";
 import { useDesktopConfig } from "../domains/cloud/desktop-config-provider";
+import { InventoryEgress } from "../domains/cloud/use-managed-inventory";
 import {
   clearCloudInventoryCache,
   prefetchCloudInventory,
@@ -501,6 +502,7 @@ export function AppRoot() {
                 <CloudWorkspaceStatusProvider>
                   {isElectronRuntime() ? <ComputerBridge /> : null}
                   {isElectronRuntime() ? <DesktopDeviceReporting /> : null}
+                  <InventoryEgress.Provider value={egressAllowed}>
                   <Routes>
               <Route
                 path="/signin"
@@ -614,6 +616,7 @@ export function AppRoot() {
               <Route path="/" element={<Navigate to="/session" replace />} />
               <Route path="*" element={<Navigate to="/session" replace />} />
                   </Routes>
+                  </InventoryEgress.Provider>
                   <LoadingOverlay />
                   <CloudWorkspaceOverlay />
                   <EngineSwitchOverlay />

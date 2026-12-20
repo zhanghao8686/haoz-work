@@ -7,6 +7,11 @@ import com.haoz.openwork.gateway.module.proxy.service.GwQuotaGuard;
 import com.haoz.openwork.gateway.module.quota.dao.GwUsageLimitPolicyDao;
 import com.haoz.openwork.gateway.module.quota.domain.entity.GwUsageLimitPolicyEntity;
 import com.haoz.openwork.gateway.module.quota.domain.form.GwQuotaPolicyForm;
+import com.haoz.openwork.gateway.module.usage.dao.GwUsageLogDao;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -14,14 +19,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
- * AI 网关实时限流（RPM）与日/月额度拦截服务（基于 Redis 原子计数，成员专属策略优先于组织默认策略）。
+ * Redis 控制频率，PostgreSQL 明细控制硬额度。成员专属策略优先于组织默认策略。
  *
  * @author haoz
  * @date 2026-12-10
@@ -31,12 +34,10 @@ import java.time.format.DateTimeFormatter;
 public class GwQuotaGuardService implements GwQuotaGuard {
 
     private static final int DEFAULT_RPM_LIMIT = 60;
-    private static final BigDecimal MICRO_SCALE = BigDecimal.valueOf(1_000_000L);
     private static final DateTimeFormatter MINUTE_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmm");
-    private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
-    private static final DateTimeFormatter MONTH_FMT = DateTimeFormatter.ofPattern("yyyyMM");
-
     private final GwUsageLimitPolicyDao limitPolicyDao;
+    private final GwUsageLogDao usageLogDao;
+    private final org.mybatis.spring.SqlSessionTemplate session;
     private final StringRedisTemplate redisTemplate;
 
     /**
@@ -50,6 +51,8 @@ public class GwQuotaGuardService implements GwQuotaGuard {
         if ("member".equals(scopeType) && !StringUtils.hasText(userId)) {
             throw DenApiException.badRequest("user_id_required", "成员专属额度必须指定 userId");
         }
+        if ("org_default".equals(scopeType)) limitPolicyDao.lockPolicy(organizationId);
+        else lockBudget(organizationId, userId);
 
         LambdaQueryWrapper<GwUsageLimitPolicyEntity> query = new LambdaQueryWrapper<GwUsageLimitPolicyEntity>()
                 .eq(GwUsageLimitPolicyEntity::getOrganizationId, organizationId)
@@ -102,9 +105,16 @@ public class GwQuotaGuardService implements GwQuotaGuard {
                         .eq(GwUsageLimitPolicyEntity::getScopeType, "org_default"));
     }
 
-    /**
-     * 转发上游前实时拦截：校验每分钟请求数（RPM）以及日/月 Token 与费用上限，超限抛出 429。
-     */
+    /** 固定先策略后成员，事务结束由数据库释放。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockBudget(String organizationId, String userId) {
+        limitPolicyDao.readPolicy(organizationId);
+        limitPolicyDao.lockMember(organizationId.length() + ":" + organizationId + userId);
+        // 限频检查可能读过旧策略，获得事务锁后重新读取硬额度。
+        session.clearCache();
+    }
+
+    /** Redis 不可用时不放开限频，不影响已有预占的结算。 */
     @Override
     public void checkBeforeForward(String organizationId, String userId) {
         GwUsageLimitPolicyEntity policy = findEffectivePolicy(organizationId, userId);
@@ -112,115 +122,80 @@ public class GwQuotaGuardService implements GwQuotaGuard {
 
         // 1. 校验每分钟请求数（RPM）
         String rpmKey = rpmKey(organizationId, userId);
-        Long currentRpm = redisTemplate.opsForValue().increment(rpmKey);
-        if (currentRpm != null && currentRpm == 1L) {
-            redisTemplate.expire(rpmKey, Duration.ofSeconds(70));
+        Long currentRpm;
+        try {
+            currentRpm = redisTemplate.opsForValue().increment(rpmKey);
+            if (currentRpm == null) throw unavailable();
+            if (currentRpm == 1L) redisTemplate.expire(rpmKey, Duration.ofSeconds(70));
+        } catch (DataAccessException failure) {
+            throw unavailable();
         }
-        if (currentRpm != null && currentRpm > rpmLimit) {
+        if (currentRpm > rpmLimit) {
             throw new DenApiException(429, "rate_limit_exceeded", "请求过于频繁，已触发每分钟请求数上限（RPM=" + rpmLimit + "）");
         }
 
-        if (policy == null) {
-            return;
-        }
+    }
 
-        // 2. 校验日/月 Token 与费用上限
-        UsageCounters counters = getCurrentCounters(organizationId, userId);
-        if (policy.getDailyTokenLimit() != null && counters.dailyTokens() >= policy.getDailyTokenLimit()) {
+    /** 对外只暴露恢复提示。 */
+    private DenApiException unavailable() {
+        return new DenApiException(503, "rate_limit_unavailable", "限频服务暂不可用，请稍后重试");
+    }
+
+    /** 在持有成员事务锁时检查已结用量和本次在内的全部未决占用。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void checkBudget(String org, String user, long tokens, BigDecimal cost) {
+        var policy = findEffectivePolicy(org, user);
+        if (policy == null) return;
+        boolean monetary = policy.getDailyCostLimit() != null || policy.getMonthlyCostLimit() != null;
+        if (!monetary && policy.getDailyTokenLimit() == null && policy.getMonthlyTokenLimit() == null) return;
+        var current = usageLogDao.budget(org, user);
+        if (tokens <= 0 || current.pendingWithoutLimit() || (monetary && cost.signum() <= 0)
+                || (policy.getDailyCostLimit() != null && current.dayPriceMissing())
+                || (policy.getMonthlyCostLimit() != null && current.monthPriceMissing())) {
+            throw DenApiException.conflict("budget_unknown", "缺少可信的用量上限或费用依据，请联系管理员核对");
+        }
+        if (policy.getDailyTokenLimit() != null && tokens > policy.getDailyTokenLimit() - current.dayTokens()) {
             throw new DenApiException(429, "daily_token_limit_exceeded", "今日 Token 额度已用完，可在客户端申请提额");
         }
-        if (policy.getMonthlyTokenLimit() != null && counters.monthlyTokens() >= policy.getMonthlyTokenLimit()) {
+        if (policy.getMonthlyTokenLimit() != null && tokens > policy.getMonthlyTokenLimit() - current.monthTokens()) {
             throw new DenApiException(429, "monthly_token_limit_exceeded", "本月 Token 额度已用完，可在客户端申请提额");
         }
-        if (policy.getDailyCostLimit() != null && counters.dailyCost().compareTo(policy.getDailyCostLimit()) >= 0) {
+        if (policy.getDailyCostLimit() != null && current.dayCost().add(cost).compareTo(policy.getDailyCostLimit()) > 0) {
             throw new DenApiException(429, "daily_cost_limit_exceeded", "今日费用额度已用完，可在客户端申请提额");
         }
-        if (policy.getMonthlyCostLimit() != null && counters.monthlyCost().compareTo(policy.getMonthlyCostLimit()) >= 0) {
+        if (policy.getMonthlyCostLimit() != null && current.monthCost().add(cost).compareTo(policy.getMonthlyCostLimit()) > 0) {
             throw new DenApiException(429, "monthly_cost_limit_exceeded", "本月费用额度已用完，可在客户端申请提额");
         }
     }
 
-    /**
-     * 累加成员当日/当月的 Token 与费用计数（原子整数递增，避免并发丢数）。
-     */
-    public void addUsageCounters(String organizationId, String userId, long totalTokens, BigDecimal cost) {
-        if (totalTokens > 0) {
-            String dayTokenKey = dayTokenKey(organizationId, userId);
-            redisTemplate.opsForValue().increment(dayTokenKey, totalTokens);
-            redisTemplate.expire(dayTokenKey, Duration.ofHours(48));
-
-            String monthTokenKey = monthTokenKey(organizationId, userId);
-            redisTemplate.opsForValue().increment(monthTokenKey, totalTokens);
-            redisTemplate.expire(monthTokenKey, Duration.ofDays(35));
-        }
-        if (cost != null && cost.compareTo(BigDecimal.ZERO) > 0) {
-            long microCost = cost.multiply(MICRO_SCALE).setScale(0, RoundingMode.HALF_UP).longValue();
-            if (microCost > 0) {
-                String dayCostKey = dayCostKey(organizationId, userId);
-                redisTemplate.opsForValue().increment(dayCostKey, microCost);
-                redisTemplate.expire(dayCostKey, Duration.ofHours(48));
-
-                String monthCostKey = monthCostKey(organizationId, userId);
-                redisTemplate.opsForValue().increment(monthCostKey, microCost);
-                redisTemplate.expire(monthCostKey, Duration.ofDays(35));
-            }
-        }
-    }
-
-    /**
-     * 读取成员当前周期已消耗的 Token 与费用计数。
-     */
+    /** 读取额度占用，实际消费报表另外只统计已结算记录。 */
     public UsageCounters getCurrentCounters(String organizationId, String userId) {
-        long dailyTokens = readLong(dayTokenKey(organizationId, userId));
-        long monthlyTokens = readLong(monthTokenKey(organizationId, userId));
-        BigDecimal dailyCost = BigDecimal.valueOf(readLong(dayCostKey(organizationId, userId)))
-                .divide(MICRO_SCALE, 6, RoundingMode.HALF_UP);
-        BigDecimal monthlyCost = BigDecimal.valueOf(readLong(monthCostKey(organizationId, userId)))
-                .divide(MICRO_SCALE, 6, RoundingMode.HALF_UP);
-        return new UsageCounters(dailyTokens, monthlyTokens, dailyCost, monthlyCost);
+        var budget = usageLogDao.budget(organizationId, userId);
+        return new UsageCounters(budget.dayTokens(), budget.monthTokens(), budget.dayCost(), budget.monthCost());
     }
 
-    /**
-     * 清零成员当日/当月已用计数与当前分钟 RPM 计数（管理员审批提额/重置通过后立即恢复放行）。
-     */
+    /** 重置审批以已提交的审批时间为界，只在提交后清理频率缓存。 */
     public void resetMemberCounters(String organizationId, String userId) {
-        redisTemplate.delete(dayTokenKey(organizationId, userId));
-        redisTemplate.delete(monthTokenKey(organizationId, userId));
-        redisTemplate.delete(dayCostKey(organizationId, userId));
-        redisTemplate.delete(monthCostKey(organizationId, userId));
-        redisTemplate.delete(rpmKey(organizationId, userId));
+        String key = rpmKey(organizationId, userId);
+        Runnable clear = () -> {
+            try {
+                redisTemplate.delete(key);
+            } catch (DataAccessException ignored) {
+                // 短期限频缓存自然过期，硬额度不依赖缓存。
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            clear.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { clear.run(); }
+        });
     }
 
-    private long readLong(String key) {
-        String raw = redisTemplate.opsForValue().get(key);
-        if (!StringUtils.hasText(raw)) {
-            return 0L;
-        }
-        try {
-            return Long.parseLong(raw.trim());
-        } catch (NumberFormatException ex) {
-            return 0L;
-        }
-    }
-
+    /** 保留现有分钟限频键。 */
     private String rpmKey(String orgId, String userId) {
         return "gw:rpm:" + orgId + ":" + userId + ":" + LocalDateTime.now().format(MINUTE_FMT);
-    }
-
-    private String dayTokenKey(String orgId, String userId) {
-        return "gw:usage:day:" + orgId + ":" + userId + ":" + LocalDate.now().format(DAY_FMT);
-    }
-
-    private String monthTokenKey(String orgId, String userId) {
-        return "gw:usage:month:" + orgId + ":" + userId + ":" + LocalDate.now().format(MONTH_FMT);
-    }
-
-    private String dayCostKey(String orgId, String userId) {
-        return "gw:cost:day:" + orgId + ":" + userId + ":" + LocalDate.now().format(DAY_FMT);
-    }
-
-    private String monthCostKey(String orgId, String userId) {
-        return "gw:cost:month:" + orgId + ":" + userId + ":" + LocalDate.now().format(MONTH_FMT);
     }
 
     public record UsageCounters(long dailyTokens, long monthlyTokens, BigDecimal dailyCost, BigDecimal monthlyCost) {}

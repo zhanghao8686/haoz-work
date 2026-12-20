@@ -52,7 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * @author haoz
  * @date 2026-12-10
  */
-@SpringBootTest(classes = AdminApplication.class)
+@SpringBootTest(classes = AdminApplication.class, properties = "openwork.gateway.max-billable-tokens=100")
 @AutoConfigureMockMvc
 class CommercialClosedLoopAcceptanceTest {
 

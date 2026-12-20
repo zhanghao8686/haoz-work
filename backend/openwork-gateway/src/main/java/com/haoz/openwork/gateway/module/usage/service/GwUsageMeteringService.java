@@ -21,11 +21,11 @@ import com.haoz.openwork.gateway.module.usage.domain.vo.GwMyUsageLimitsVO;
 import com.haoz.openwork.gateway.module.usage.domain.vo.GwMyUsageSummaryVO;
 import com.haoz.openwork.gateway.module.usage.domain.vo.GwResetRequestVO;
 import com.haoz.openwork.gateway.module.usage.domain.vo.GwUsageRecordVO;
-import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -39,11 +39,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
- * AI 网关异步幂等 Token 计量落库、成员用量查询与提额审批核心服务。
+ * AI 网关预占、幂等结算、成员用量查询与提额审批。
  *
  * @author haoz
  * @date 2026-12-10
@@ -61,40 +59,76 @@ public class GwUsageMeteringService implements GwUsageRecorder {
     private final GwQuotaGuardService quotaGuardService;
     private final GwCatalogFacade catalogFacade;
 
-    private final ExecutorService meteringExecutor = Executors.newFixedThreadPool(2);
-
-    @PreDestroy
-    public void shutdown() {
-        meteringExecutor.shutdown();
+    /** 只信任明确配置的正单价。旧目录的零值可能是缺省值。 */
+    private boolean priced(UsageEvent event) {
+        return event.inputPricePerMillion() != null && event.inputPricePerMillion().signum() > 0
+                && event.outputPricePerMillion() != null && event.outputPricePerMillion().signum() > 0;
     }
 
-    /**
-     * 异步写入一条推理计量记录（不阻塞流式响应收尾）。
-     */
+    /** 预占行独立提交，调用者只在插入成功时发出请求。 */
     @Override
-    public void recordAsync(UsageEvent event) {
-        meteringExecutor.submit(() -> {
-            try {
-                recordSync(event);
-            } catch (Exception ex) {
-                log.error("Async metering failed for requestId={}", event.requestId(), ex);
-            }
-        });
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public boolean reserve(Attempt attempt) {
+        var event = attempt.event();
+        var entity = row(attempt.response(0, 0, 0, 0, 0, null), "reserved");
+        quotaGuardService.checkBeforeForward(event.organizationId(), event.userId());
+        quotaGuardService.lockBudget(event.organizationId(), event.userId());
+        if (usageLogDao.exists(new LambdaQueryWrapper<GwUsageLogEntity>()
+                .eq(GwUsageLogEntity::getRequestId, event.requestId()))) return false;
+        BigDecimal cost = priced(event) ? event.inputPricePerMillion().max(event.outputPricePerMillion())
+                .multiply(BigDecimal.valueOf(attempt.maxTokens())).divide(ONE_MILLION, 6, RoundingMode.CEILING)
+                : BigDecimal.ZERO;
+        quotaGuardService.checkBudget(event.organizationId(), event.userId(), attempt.maxTokens(), cost);
+        entity.setReservedTokens(attempt.maxTokens());
+        entity.setReservedCost(cost);
+        return usageLogDao.insertIdempotent(entity) == 1;
     }
 
-    /**
-     * 幂等落库并同步累加 Redis 周期计数（同 request_id 重复投递返回 false 且不重复累加）。
-     */
+    /** 未收到完整用量时不得当作零消费结算。 */
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public boolean finish(Attempt attempt, String state) {
+        if (!List.of("settled", "released", "unknown").contains(state)) throw new IllegalArgumentException("无效计量状态");
+        var e = attempt.event();
+        if ("settled".equals(state) && (e.promptTokens() < 0 || e.completionTokens() < 0)) state = "unknown";
+        var entity = row(attempt, state);
+        quotaGuardService.lockBudget(e.organizationId(), e.userId());
+        boolean changed = usageLogDao.finish(entity) == 1;
+        if (changed && "unknown".equals(state)) log.warn("上游用量待核实，提供商={}", e.providerId());
+        if (changed && "settled".equals(state) && attempt.maxTokens() > 0
+                && (long) e.promptTokens() + e.completionTokens() > attempt.maxTokens()) {
+            log.error("实际用量超过约定上限，已按实记录，请核查路由。提供商={}", e.providerId());
+        }
+        return changed;
+    }
+
+    /** 只兼容导入已有的外部调用回执；实时转发必须先预占。 */
     @Transactional(rollbackFor = Exception.class)
     public boolean recordSync(UsageEvent event) {
-        if (!StringUtils.hasText(event.apiKeyId())) {
-            throw new IllegalArgumentException("外部网关调用必须关联已认证的密钥 ID");
-        }
-        BigDecimal estimatedCost = calculateCost(
-                event.promptTokens(), event.completionTokens(),
-                event.inputPricePerMillion(), event.outputPricePerMillion());
+        var entity = row(new Attempt(event, "external", null, 0), "settled");
+        quotaGuardService.lockBudget(event.organizationId(), event.userId());
+        return usageLogDao.insertIdempotent(entity) == 1;
+    }
 
+    /** 不记录问题、模型正文和外部密钥。 */
+    private GwUsageLogEntity row(Attempt attempt, String state) {
+        UsageEvent event = attempt.event();
+        if (!StringUtils.hasText(event.organizationId()) || !StringUtils.hasText(event.userId())
+                || !StringUtils.hasText(attempt.purpose()) || attempt.maxTokens() < 0
+                || "external".equals(attempt.purpose()) != StringUtils.hasText(event.apiKeyId())) {
+            throw new IllegalArgumentException("调用身份、密钥或用途不匹配");
+        }
+        if (event.requestId() == null || !event.requestId().matches("[A-Za-z0-9._:-]{1,64}")) {
+            throw DenApiException.badRequest("invalid_request_id", "请求号格式不正确");
+        }
+        boolean settled = state.equals("settled");
         GwUsageLogEntity entity = new GwUsageLogEntity();
+        entity.setTurnId(attempt.turnId());
+        entity.setUsagePurpose(attempt.purpose());
+        entity.setAttemptState(state);
+        entity.setReservedCost(BigDecimal.ZERO);
+        entity.setReservedTokens(0L);
+        entity.setCostState(settled ? (priced(event) ? "estimated" : "unpriced") : "unmetered");
         entity.setRequestId(event.requestId());
         entity.setOrganizationId(event.organizationId());
         entity.setUserId(event.userId());
@@ -103,21 +137,14 @@ public class GwUsageMeteringService implements GwUsageRecorder {
         entity.setGatewayModelId(event.gatewayModelId());
         entity.setUpstreamModelName(event.upstreamModelName());
         entity.setHttpStatus((short) event.httpStatus());
-        entity.setPromptTokens(Math.max(0, event.promptTokens()));
-        entity.setCompletionTokens(Math.max(0, event.completionTokens()));
-        entity.setCacheReadTokens(Math.max(0, event.cacheReadTokens()));
-        entity.setEstimatedCost(estimatedCost);
+        entity.setPromptTokens(settled ? Math.max(0, event.promptTokens()) : 0);
+        entity.setCompletionTokens(settled ? Math.max(0, event.completionTokens()) : 0);
+        entity.setCacheReadTokens(settled ? Math.max(0, event.cacheReadTokens()) : 0);
+        entity.setEstimatedCost(settled && priced(event) ? calculateCost(event.promptTokens(), event.completionTokens(),
+                event.inputPricePerMillion(), event.outputPricePerMillion()) : BigDecimal.ZERO);
         entity.setLatencyMs(Math.max(0, event.latencyMs()));
         entity.setTtftMs(event.ttftMs());
-        entity.setCreateTime(LocalDateTime.now());
-
-        int inserted = usageLogDao.insertIdempotent(entity);
-        if (inserted == 1) {
-            long totalTokens = (long) entity.getPromptTokens() + entity.getCompletionTokens();
-            quotaGuardService.addUsageCounters(event.organizationId(), event.userId(), totalTokens, estimatedCost);
-            return true;
-        }
-        return false;
+        return entity;
     }
 
     /**
@@ -178,6 +205,7 @@ public class GwUsageMeteringService implements GwUsageRecorder {
      */
     public UsageCoverageStats getUsageCoverageStats(String organizationId, String userId) {
         LambdaQueryWrapper<GwUsageLogEntity> wrapper = new LambdaQueryWrapper<GwUsageLogEntity>()
+                .eq(GwUsageLogEntity::getAttemptState, "settled")
                 .eq(GwUsageLogEntity::getOrganizationId, organizationId)
                 .orderByAsc(GwUsageLogEntity::getCreateTime);
         if (StringUtils.hasText(userId)) {
@@ -198,7 +226,7 @@ public class GwUsageMeteringService implements GwUsageRecorder {
                 lastSettlementAt = last.atZone(GMT8).toInstant().toString();
             }
             for (GwUsageLogEntity item : logs) {
-                if (item.getEstimatedCost() == null || item.getEstimatedCost().compareTo(BigDecimal.ZERO) <= 0) {
+                if (List.of("unpriced", "unmetered", "unverified").contains(item.getCostState())) {
                     unpricedRequests++;
                 }
             }
@@ -244,6 +272,7 @@ public class GwUsageMeteringService implements GwUsageRecorder {
         LocalDateTime since = startDate.atStartOfDay();
 
         LambdaQueryWrapper<GwUsageLogEntity> wrapper = new LambdaQueryWrapper<GwUsageLogEntity>()
+                .eq(GwUsageLogEntity::getAttemptState, "settled")
                 .eq(GwUsageLogEntity::getOrganizationId, organizationId)
                 .ge(GwUsageLogEntity::getCreateTime, since)
                 .orderByDesc(GwUsageLogEntity::getCreateTime);
@@ -285,7 +314,7 @@ public class GwUsageMeteringService implements GwUsageRecorder {
                 }
             }
         } catch (Exception ex) {
-            log.warn("Failed to resolve catalog names for org={}: {}", organizationId, ex.getMessage());
+            log.warn("无法解析组织模型目录，组织={}", organizationId);
         }
 
         // 初始化连续日期桶（GMT+8），保证空天也有 0 值节点
@@ -314,7 +343,7 @@ public class GwUsageMeteringService implements GwUsageRecorder {
             int cacheRead = logItem.getCacheReadTokens() != null ? logItem.getCacheReadTokens() : 0;
             int latency = logItem.getLatencyMs() != null ? logItem.getLatencyMs() : 0;
             int status = logItem.getHttpStatus() != null ? logItem.getHttpStatus().intValue() : 200;
-            BigDecimal cost = logItem.getEstimatedCost() != null ? logItem.getEstimatedCost() : BigDecimal.ZERO;
+            BigDecimal cost = logItem.getSettledCost() != null ? logItem.getSettledCost() : logItem.getEstimatedCost();
 
             totalPrompt += prompt;
             totalCompletion += completion;
@@ -529,7 +558,9 @@ public class GwUsageMeteringService implements GwUsageRecorder {
      */
     @Transactional(rollbackFor = Exception.class)
     public GwResetRequestVO reviewResetRequest(String organizationId, String requestId, String reviewerId, GwResetReviewForm form) {
-        GwUsageResetRequestEntity entity = resetRequestDao.selectById(requestId);
+        GwUsageResetRequestEntity entity = resetRequestDao.selectOne(new LambdaQueryWrapper<GwUsageResetRequestEntity>()
+                .eq(GwUsageResetRequestEntity::getId, requestId)
+                .eq(GwUsageResetRequestEntity::getOrganizationId, organizationId).last("FOR UPDATE"));
         if (entity == null || !organizationId.equals(entity.getOrganizationId())) {
             throw DenApiException.notFound("提额申请记录不存在");
         }
@@ -538,6 +569,7 @@ public class GwUsageMeteringService implements GwUsageRecorder {
         }
 
         boolean approved = form == null || Boolean.TRUE.equals(form.getApproved());
+        quotaGuardService.lockBudget(organizationId, entity.getUserId());
         entity.setStatus(approved ? "approved" : "rejected");
         entity.setReviewerId(reviewerId);
         entity.setReviewNote(form != null ? form.getReviewNote() : null);
@@ -564,14 +596,11 @@ public class GwUsageMeteringService implements GwUsageRecorder {
         return toResetVO(entity);
     }
 
+    /** 合并两类用量后统一保留六位小数，避免拆分舍入超过预占上限。 */
     private BigDecimal calculateCost(int promptTokens, int completionTokens, BigDecimal inputPrice, BigDecimal outputPrice) {
-        BigDecimal inCost = inputPrice != null
-                ? inputPrice.multiply(BigDecimal.valueOf(Math.max(0, promptTokens))).divide(ONE_MILLION, 6, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
-        BigDecimal outCost = outputPrice != null
-                ? outputPrice.multiply(BigDecimal.valueOf(Math.max(0, completionTokens))).divide(ONE_MILLION, 6, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
-        return inCost.add(outCost).setScale(6, RoundingMode.HALF_UP);
+        return inputPrice.multiply(BigDecimal.valueOf(promptTokens))
+                .add(outputPrice.multiply(BigDecimal.valueOf(completionTokens)))
+                .divide(ONE_MILLION, 6, RoundingMode.HALF_UP);
     }
 
     private GwResetRequestVO toResetVO(GwUsageResetRequestEntity entity) {

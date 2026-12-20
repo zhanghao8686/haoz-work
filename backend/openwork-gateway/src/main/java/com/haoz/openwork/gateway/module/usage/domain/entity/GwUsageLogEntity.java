@@ -29,6 +29,15 @@ public class GwUsageLogEntity {
      */
     private String requestId;
 
+    private String turnId;
+    private String usagePurpose;
+    private String attemptState;
+    private String costState;
+    private Long reservedTokens;
+    private BigDecimal reservedCost;
+    private BigDecimal settledCost;
+    private String settlementRef;
+
     /**
      * 所属组织 ID
      */

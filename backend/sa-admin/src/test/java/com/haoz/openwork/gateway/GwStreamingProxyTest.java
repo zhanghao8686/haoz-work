@@ -87,6 +87,11 @@ class GwStreamingProxyTest {
             try (OutputStream os = exchange.getResponseBody()) {
                 os.write("data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n".getBytes(StandardCharsets.UTF_8));
                 os.flush();
+                if (reqJson.path("messages").isEmpty()) return;
+                if (reqJson.path("messages").size() == 2) {
+                    os.write("data: {\"usage\":{\"prompt_tokens\":\"?\",\"completion_tokens\":1}}\n\n".getBytes(StandardCharsets.UTF_8));
+                    return;
+                }
                 os.write("data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"delta\":{\"content\":\" World\"}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":8}}\n\n".getBytes(StandardCharsets.UTF_8));
                 os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
                 os.flush();
@@ -182,8 +187,33 @@ class GwStreamingProxyTest {
             assertEquals("claude-3-7-sonnet", capturedAntModel.get());
 
             assertEquals(2, upstreamCalls.get());
+            // 首帧后断流，缺少用量时必须保留占用。重复同号不得重发。
+            String id = "drop_" + suffix;
+            var partial = mockMvc.perform(post("/api/v1/providers/" + openAiProvider.getId() + "/chat/completions")
+                            .header("Authorization", "Bearer " + issuedKey.getApiKey()).header("X-Request-Id", id)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"model\":\"gwm_gpt4o\",\"stream\":true,\"messages\":[]}"))
+                    .andExpect(request().asyncStarted()).andReturn();
+            mockMvc.perform(asyncDispatch(partial)).andExpect(status().isOk());
+            assertEquals("unknown", jdbcTemplate.queryForObject(
+                    "SELECT attempt_state FROM gateway.gw_usage_log WHERE request_id=?", String.class, id));
+            mockMvc.perform(post("/api/v1/providers/" + openAiProvider.getId() + "/chat/completions")
+                            .header("Authorization", "Bearer " + issuedKey.getApiKey()).header("X-Request-Id", id)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"model\":\"gwm_gpt4o\",\"stream\":true,\"messages\":[]}"))
+                    .andExpect(status().isConflict());
+            assertEquals(3, upstreamCalls.get());
+            String malformedId = "bad_" + suffix;
+            var malformed = mockMvc.perform(post("/api/v1/providers/" + openAiProvider.getId() + "/chat/completions")
+                            .header("Authorization", "Bearer " + issuedKey.getApiKey()).header("X-Request-Id", malformedId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"model\":\"gwm_gpt4o\",\"stream\":true,\"messages\":[{},{}]}"))
+                    .andExpect(request().asyncStarted()).andReturn();
+            mockMvc.perform(asyncDispatch(malformed)).andExpect(status().isOk());
+            assertEquals("unknown", jdbcTemplate.queryForObject(
+                    "SELECT attempt_state FROM gateway.gw_usage_log WHERE request_id=?", String.class, malformedId));
 
-            // 3. 非白名单模型 -> 403 且上游收到请求数仍为 2（未转发）
+            // 非白名单模型不转发。
             mockMvc.perform(post("/api/v1/providers/" + openAiProvider.getId() + "/chat/completions")
                             .header("Authorization", "Bearer " + issuedKey.getApiKey())
                             .contentType(MediaType.APPLICATION_JSON)
@@ -191,9 +221,10 @@ class GwStreamingProxyTest {
                                     "model", "gwm_unauthorized",
                                     "messages", List.of(Map.of("role", "user", "content", "hi"))))))
                     .andExpect(status().isForbidden());
-            assertEquals(2, upstreamCalls.get());
+            assertEquals(4, upstreamCalls.get());
         } finally {
             mockUpstream.stop(0);
+            jdbcTemplate.update("DELETE FROM gateway.gw_usage_log WHERE organization_id = ?", orgId);
             jdbcTemplate.update("DELETE FROM gateway.gw_api_key WHERE organization_id = ?", orgId);
             jdbcTemplate.update("DELETE FROM gateway.gw_upstream_provider WHERE organization_id = ?", orgId);
         }

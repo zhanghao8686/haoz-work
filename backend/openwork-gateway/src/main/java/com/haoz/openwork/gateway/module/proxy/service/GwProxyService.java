@@ -10,7 +10,7 @@ import com.haoz.openwork.gateway.module.key.service.GwApiKeyService;
 import com.haoz.openwork.gateway.module.route.domain.entity.GwModelRouteEntity;
 import com.haoz.openwork.gateway.module.route.service.GwModelRouteService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -49,8 +49,8 @@ public class GwProxyService {
     private final GwApiKeyService apiKeyService;
     private final GwCatalogService catalogService;
     private final GwModelRouteService modelRouteService;
-    private final ObjectProvider<GwQuotaGuard> quotaGuardProvider;
-    private final ObjectProvider<GwUsageRecorder> usageRecorderProvider;
+    private final GwUsageRecorder recorder;
+    private final long maxBillableTokens;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
@@ -58,14 +58,14 @@ public class GwProxyService {
             GwApiKeyService apiKeyService,
             GwCatalogService catalogService,
             GwModelRouteService modelRouteService,
-            ObjectProvider<GwQuotaGuard> quotaGuardProvider,
-            ObjectProvider<GwUsageRecorder> usageRecorderProvider,
+            GwUsageRecorder recorder,
+            @Value("${openwork.gateway.max-billable-tokens:0}") long maxBillableTokens,
             ObjectMapper objectMapper) {
         this.apiKeyService = apiKeyService;
         this.catalogService = catalogService;
         this.modelRouteService = modelRouteService;
-        this.quotaGuardProvider = quotaGuardProvider;
-        this.usageRecorderProvider = usageRecorderProvider;
+        this.recorder = recorder;
+        this.maxBillableTokens = maxBillableTokens;
         this.objectMapper = objectMapper;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(15))
@@ -105,13 +105,7 @@ public class GwProxyService {
         GwCatalogService.ResolvedUpstreamTarget target = catalogService.resolveUpstreamTarget(
                 key.organizationId(), providerId, gatewayModelId, key.userId());
 
-        // 4. 执行 RPM 与额度拦截（超限时直接抛 429，绝不请求上游）
-        GwQuotaGuard guard = quotaGuardProvider.getIfAvailable();
-        if (guard != null) {
-            guard.checkBeforeForward(key.organizationId(), key.userId());
-        }
-
-        // 5. OpenAI 流式默认开启 usage 回传，并构建主上游 + 备用 Fallback 候选链
+        // 流式默认要求用量回执，限频与预占在每次实际发出前执行。
         if ("openai".equals(protocol) && isStream && !reqNode.has("stream_options")) {
             ObjectNode streamOpts = objectMapper.createObjectNode();
             streamOpts.put("include_usage", true);
@@ -119,7 +113,7 @@ public class GwProxyService {
         }
 
         List<CandidateTarget> candidates = buildCandidates(key.organizationId(), key.userId(), gatewayModelId, target);
-        return executeForwardWithFallback(key, protocol, gatewayModelId, target, candidates, isStream,
+        return executeForwardWithFallback(key, protocol, gatewayModelId, candidates, isStream,
                 candidate -> candidate.target().provider().getBaseUrl() + upstreamPath,
                 candidate -> {
                     ObjectNode copy = reqNode.deepCopy();
@@ -159,14 +153,9 @@ public class GwProxyService {
         GwCatalogService.ResolvedUpstreamTarget target = catalogService.resolveUpstreamTarget(
                 key.organizationId(), providerId, gatewayModelId, key.userId());
 
-        GwQuotaGuard guard = quotaGuardProvider.getIfAvailable();
-        if (guard != null) {
-            guard.checkBeforeForward(key.organizationId(), key.userId());
-        }
-
         byte[] rawBytes = rawRequestBody.getBytes(StandardCharsets.UTF_8);
         List<CandidateTarget> candidates = buildCandidates(key.organizationId(), key.userId(), gatewayModelId, target);
-        return executeForwardWithFallback(key, "gemini", gatewayModelId, target, candidates, isStream,
+        return executeForwardWithFallback(key, "gemini", gatewayModelId, candidates, isStream,
                 candidate -> candidate.target().provider().getBaseUrl()
                         + "/v1beta/models/" + candidate.upstreamModelName() + ":" + action + (isStream ? "?alt=sse" : ""),
                 candidate -> rawBytes,
@@ -215,7 +204,6 @@ public class GwProxyService {
             GwApiKeyService.AuthenticatedKey key,
             String protocol,
             String gatewayModelId,
-            GwCatalogService.ResolvedUpstreamTarget primaryTarget,
             List<CandidateTarget> candidates,
             boolean isStream,
             java.util.function.Function<CandidateTarget, String> urlBuilder,
@@ -226,6 +214,7 @@ public class GwProxyService {
         CompletableFuture<HttpResponse<InputStream>> winningFuture = null;
         HttpResponse<InputStream> winningResp = null;
         CandidateTarget winningCandidate = null;
+        GwUsageRecorder.Attempt winningAttempt = null;
 
         for (int i = 0; i < candidates.size(); i++) {
             CandidateTarget candidate = candidates.get(i);
@@ -253,14 +242,25 @@ public class GwProxyService {
                 }
             }
 
-            CompletableFuture<HttpResponse<InputStream>> future = httpClient.sendAsync(
-                    reqBuilder.build(), HttpResponse.BodyHandlers.ofInputStream());
+            HttpRequest request = reqBuilder.build();
+            String attemptId = i == 0 ? requestId : UlidGenerator.nextId("req_");
+            var model = candidate.target().model();
+            // 备用路由只提供了目标名，不能把主模型单价当成备用价格。
+            var attempt = new GwUsageRecorder.Attempt(new GwUsageRecorder.UsageEvent(attemptId,
+                    key.organizationId(), key.userId(), key.apiKeyId(), candidate.target().provider().getId(),
+                    gatewayModelId, candidate.upstreamModelName(), 0, 0, 0, 0,
+                    i == 0 ? model.getInputPricePerMillion() : null,
+                    i == 0 ? model.getOutputPricePerMillion() : null, 0, null), "external", null, maxBillableTokens);
+            if (!recorder.reserve(attempt)) {
+                throw DenApiException.conflict("duplicate_request", "请求已受理，请核对原请求状态");
+            }
+            CompletableFuture<HttpResponse<InputStream>> future;
             HttpResponse<InputStream> upstreamResp;
             try {
+                future = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
                 upstreamResp = future.join();
             } catch (Exception ex) {
-                log.warn("Upstream request failed for provider={} model={} (hasFallback={}): {}",
-                        candidate.target().provider().getId(), candidate.upstreamModelName(), hasNext, ex.getMessage());
+                recorder.finish(attempt, ex instanceof IllegalArgumentException ? "released" : "unknown");
                 if (hasNext) {
                     continue;
                 }
@@ -275,12 +275,14 @@ public class GwProxyService {
                     upstreamResp.body().close();
                 } catch (IOException ignored) {
                 }
+                recorder.finish(attempt.response(statusCode, 0, 0, 0, (int) (System.currentTimeMillis() - startMs), null), "unknown");
                 continue;
             }
 
             winningFuture = future;
             winningResp = upstreamResp;
             winningCandidate = candidate;
+            winningAttempt = attempt;
             break;
         }
 
@@ -291,6 +293,7 @@ public class GwProxyService {
         final CompletableFuture<HttpResponse<InputStream>> finalFuture = winningFuture;
         final HttpResponse<InputStream> finalResp = winningResp;
         final CandidateTarget finalCandidate = winningCandidate;
+        final GwUsageRecorder.Attempt finalAttempt = winningAttempt;
         final int statusCode = finalResp.statusCode();
         String upstreamContentType = finalResp.headers()
                 .firstValue(HttpHeaders.CONTENT_TYPE)
@@ -302,7 +305,7 @@ public class GwProxyService {
 
         HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.set(HttpHeaders.CONTENT_TYPE, upstreamContentType);
-        responseHeaders.set("X-Request-Id", requestId);
+        responseHeaders.set("X-Request-Id", finalAttempt.event().requestId());
         responseHeaders.set("X-Gateway-Provider-Id", finalCandidate.target().provider().getId());
         if (isStream) {
             responseHeaders.set(HttpHeaders.CACHE_CONTROL, "no-cache");
@@ -311,8 +314,8 @@ public class GwProxyService {
 
         // 7. 逐帧无缓冲透传给客户端；客户端断连时立刻关闭上游流释放连接
         StreamingResponseBody body = outputStream -> {
-            AtomicInteger promptTokens = new AtomicInteger(0);
-            AtomicInteger completionTokens = new AtomicInteger(0);
+            AtomicInteger promptTokens = new AtomicInteger(-1);
+            AtomicInteger completionTokens = new AtomicInteger(-1);
             AtomicInteger cacheReadTokens = new AtomicInteger(0);
             Integer ttftMs = null;
 
@@ -325,10 +328,10 @@ public class GwProxyService {
                         if (ttftMs == null) {
                             ttftMs = (int) (System.currentTimeMillis() - startMs);
                         }
-                        outputStream.write(buf, 0, read);
-                        outputStream.flush();
                         collectSseUsage(sseLineBuffer, new String(buf, 0, read, StandardCharsets.UTF_8),
                                 promptTokens, completionTokens, cacheReadTokens);
+                        outputStream.write(buf, 0, read);
+                        outputStream.flush();
                     }
                 } else {
                     ByteArrayOutputStream fullCopy = new ByteArrayOutputStream();
@@ -347,27 +350,9 @@ public class GwProxyService {
                 finalFuture.cancel(true);
                 log.debug("Client disconnected during streaming proxy requestId={}", requestId);
             } finally {
-                GwUsageRecorder recorder = usageRecorderProvider.getIfAvailable();
-                if (recorder != null) {
-                    int latencyMs = (int) (System.currentTimeMillis() - startMs);
-                    recorder.recordAsync(new GwUsageRecorder.UsageEvent(
-                            requestId,
-                            key.organizationId(),
-                            key.userId(),
-                            key.apiKeyId(),
-                            finalCandidate.target().provider().getId(),
-                            gatewayModelId,
-                            finalCandidate.upstreamModelName(),
-                            statusCode,
-                            promptTokens.get(),
-                            completionTokens.get(),
-                            cacheReadTokens.get(),
-                            primaryTarget.model().getInputPricePerMillion(),
-                            primaryTarget.model().getOutputPricePerMillion(),
-                            latencyMs,
-                            ttftMs
-                    ));
-                }
+                int latencyMs = (int) (System.currentTimeMillis() - startMs);
+                recorder.finish(finalAttempt.response(statusCode, promptTokens.get(), completionTokens.get(),
+                        cacheReadTokens.get(), latencyMs, ttftMs), "settled");
             }
         };
 
@@ -410,20 +395,20 @@ public class GwProxyService {
             JsonNode usage = root.get("usage");
             if (usage != null && usage.isObject()) {
                 if (usage.has("prompt_tokens")) {
-                    promptTokens.set(usage.get("prompt_tokens").asInt(0));
+                    promptTokens.set(GwUsageRecorder.tokens(usage.get("prompt_tokens")));
                 }
                 if (usage.has("completion_tokens")) {
-                    completionTokens.set(usage.get("completion_tokens").asInt(0));
+                    completionTokens.set(GwUsageRecorder.tokens(usage.get("completion_tokens")));
                 }
                 if (usage.has("prompt_tokens_details") && usage.get("prompt_tokens_details").has("cached_tokens")) {
                     cacheReadTokens.set(usage.get("prompt_tokens_details").get("cached_tokens").asInt(0));
                 }
                 // Anthropic 非流式 & message_delta 格式：{"usage": {"input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 5}}
                 if (usage.has("input_tokens")) {
-                    promptTokens.set(usage.get("input_tokens").asInt(0));
+                    promptTokens.set(GwUsageRecorder.tokens(usage.get("input_tokens")));
                 }
                 if (usage.has("output_tokens")) {
-                    completionTokens.set(usage.get("output_tokens").asInt(0));
+                    completionTokens.set(GwUsageRecorder.tokens(usage.get("output_tokens")));
                 }
                 if (usage.has("cache_read_input_tokens")) {
                     cacheReadTokens.set(usage.get("cache_read_input_tokens").asInt(0));
@@ -433,7 +418,7 @@ public class GwProxyService {
             JsonNode messageUsage = root.path("message").path("usage");
             if (messageUsage.isObject()) {
                 if (messageUsage.has("input_tokens")) {
-                    promptTokens.set(messageUsage.get("input_tokens").asInt(0));
+                    promptTokens.set(GwUsageRecorder.tokens(messageUsage.get("input_tokens")));
                 }
                 if (messageUsage.has("cache_read_input_tokens")) {
                     cacheReadTokens.set(messageUsage.get("cache_read_input_tokens").asInt(0));
@@ -443,10 +428,10 @@ public class GwProxyService {
             JsonNode responseUsage = root.path("response").path("usage");
             if (responseUsage.isObject()) {
                 if (responseUsage.has("input_tokens")) {
-                    promptTokens.set(responseUsage.get("input_tokens").asInt(0));
+                    promptTokens.set(GwUsageRecorder.tokens(responseUsage.get("input_tokens")));
                 }
                 if (responseUsage.has("output_tokens")) {
-                    completionTokens.set(responseUsage.get("output_tokens").asInt(0));
+                    completionTokens.set(GwUsageRecorder.tokens(responseUsage.get("output_tokens")));
                 }
                 if (responseUsage.has("input_tokens_details") && responseUsage.get("input_tokens_details").has("cached_tokens")) {
                     cacheReadTokens.set(responseUsage.get("input_tokens_details").get("cached_tokens").asInt(0));
@@ -456,10 +441,10 @@ public class GwProxyService {
             JsonNode geminiUsage = root.path("usageMetadata");
             if (geminiUsage.isObject()) {
                 if (geminiUsage.has("promptTokenCount")) {
-                    promptTokens.set(geminiUsage.get("promptTokenCount").asInt(0));
+                    promptTokens.set(GwUsageRecorder.tokens(geminiUsage.get("promptTokenCount")));
                 }
                 if (geminiUsage.has("candidatesTokenCount")) {
-                    completionTokens.set(geminiUsage.get("candidatesTokenCount").asInt(0));
+                    completionTokens.set(GwUsageRecorder.tokens(geminiUsage.get("candidatesTokenCount")));
                 }
                 if (geminiUsage.has("cachedContentTokenCount")) {
                     cacheReadTokens.set(geminiUsage.get("cachedContentTokenCount").asInt(0));

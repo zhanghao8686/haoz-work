@@ -3,17 +3,34 @@ package com.haoz.openwork.gateway.module.proxy.service;
 import java.math.BigDecimal;
 
 /**
- * 网关异步 Token 计量记录钩子（T6.3 实现幂等落库与 Redis 周期累加）。
+ * 上游单次尝试的预占与结算边界。
  *
  * @author haoz
  * @date 2026-12-10
  */
 public interface GwUsageRecorder {
 
-    /**
-     * 异步记录一次推理调用的 Token 消耗与耗时。
-     */
-    void recordAsync(UsageEvent event);
+    /** 供应方返回非整数、负数或溢出时，保留未知标记，不作零用量结算。 */
+    static int tokens(com.fasterxml.jackson.databind.JsonNode value) {
+        return value != null && value.isIntegralNumber() && value.canConvertToInt() && value.intValue() >= 0
+                ? value.intValue() : -1;
+    }
+
+    /** 返回 false 表示已存在，调用方不得重复发出。 */
+    boolean reserve(Attempt attempt);
+
+    /** 仅首次终结预占有效，迟到回执不得覆盖。 */
+    boolean finish(Attempt attempt, String state);
+
+    /** 最大计费用量来自受信上游约定，不从客户端读取。 */
+    record Attempt(UsageEvent event, String purpose, String turnId, long maxTokens) {
+        /** 沿用同一尝试的归属和价格，填入实际响应。 */
+        public Attempt response(int status, int input, int output, int cached, int latency, Integer ttft) {
+            return new Attempt(new UsageEvent(event.requestId(), event.organizationId(), event.userId(), event.apiKeyId(),
+                    event.providerId(), event.gatewayModelId(), event.upstreamModelName(), status, input, output, cached,
+                    event.inputPricePerMillion(), event.outputPricePerMillion(), latency, ttft), purpose, turnId, maxTokens);
+        }
+    }
 
     /**
      * 单次推理调用的计量事件数据。

@@ -7,12 +7,13 @@ import net.lab1024.sa.base.module.support.serialnumber.domain.SerialNumberGenera
 import net.lab1024.sa.base.module.support.serialnumber.domain.SerialNumberInfoBO;
 import net.lab1024.sa.base.module.support.serialnumber.domain.SerialNumberLastGenerateBO;
 import net.lab1024.sa.base.module.support.serialnumber.service.SerialNumberBaseService;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 /**
- * 单据序列号 基于mysql锁实现
+ * 用数据库行锁串行发号，避免多个实例各自缓存旧进度并重复分配编号。
  *
  * @Author 1024创新实验室-主任: 卓大
  * @Date 2022-03-25 21:46:07
@@ -21,8 +22,10 @@ import java.util.List;
  * @Copyright  <a href="https://1024lab.net">1024创新实验室</a>
  */
 @Slf4j
+@Service
 public class SerialNumberMysqlService extends SerialNumberBaseService {
 
+    /** 在同一发号事务内锁住对应规则，读取并推进最新进度。 */
     @Override
     @Transactional(rollbackFor = Throwable.class)
     public List<String> generateSerialNumberList(SerialNumberInfoBO serialNumberInfo, int count) {
@@ -54,6 +57,7 @@ public class SerialNumberMysqlService extends SerialNumberBaseService {
         return formatNumberList(serialNumberGenerateResult, serialNumberInfo);
     }
 
+    /** 每次读取数据库，不在启动时缓存发号进度。 */
     @Override
     public void initLastGenerateData(List<SerialNumberEntity> serialNumberEntityList) {
 

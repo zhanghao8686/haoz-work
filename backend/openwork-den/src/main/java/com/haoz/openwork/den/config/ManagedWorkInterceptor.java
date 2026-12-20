@@ -33,8 +33,7 @@ public class ManagedWorkInterceptor implements HandlerInterceptor {
         String route = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
         boolean knowledge = route.startsWith("/v1/kb/");
         boolean connections = "/v1/mcp-connections".equals(route) && "GET".equals(request.getMethod());
-        // 旧 ask 直连模型；在受管推理链路完成前不允许回退到该实现。
-        if (knowledge ? mode != ManagedWork.KNOWLEDGE || route.equals("/v1/kb/ask")
+        if (knowledge ? mode != ManagedWork.KNOWLEDGE
                 : !connections && mode != ManagedWork.LEGACY) {
             throw new DenApiException(403, "feature_disabled", "当前组织未开放此功能");
         }

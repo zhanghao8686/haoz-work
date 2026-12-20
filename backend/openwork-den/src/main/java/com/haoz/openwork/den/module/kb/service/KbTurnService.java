@@ -169,6 +169,67 @@ public class KbTurnService {
         return decrypt(require(owner, id, authorization(owner)));
     }
 
+    /** 只有获得数据库执行权的请求可发起本轮推理。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void start(Owner owner, String id) {
+        var row = current(owner, id);
+        if (turns.update(null, active(row).eq(KbTurnEntity::getState, "accepted").set(KbTurnEntity::getState, "running")) != 1) {
+            throw stopped();
+        }
+    }
+
+    /** 重验在途或已经写回且待释放的结果。 */
+    KbTurnEntity current(Owner owner, String id) {
+        return require(owner, id, authorization(owner));
+    }
+
+    /** 写回摘要及密文必须与成功终态同事务，迟到结果不能覆盖停止、过期或撤权。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void complete(Owner owner, String id, ObjectNode result, com.fasterxml.jackson.databind.node.ArrayNode anchors) {
+        var row = current(owner, id);
+        var metadata = object(row.getBindingsJson());
+        metadata.set("anchors", anchors);
+        metadata.set("applied", result.path("applied"));
+        var content = decrypt(row);
+        content.setAll(result);
+        String outcome = result.path("outcome").asText();
+        if (turns.update(null, active(row).eq(KbTurnEntity::getState, "running")
+                .set(KbTurnEntity::getState, "completed").set(KbTurnEntity::getOutcome, outcome)
+                .set(KbTurnEntity::getContentEnc, crypto.encryptTurn(binding(row), encode(content)))
+                .setSql("bindings_json={0}::jsonb, finished_at=now()", encode(metadata))) != 1) throw stopped();
+        audit.record(owner.org(), owner.user(), "kb.turn.completed", "kb_turn", id, Map.of("traceId", id, "result", outcome));
+    }
+
+    /** 只存固定原因码，失败不把异常文本或上游正文带到审计。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void fail(Owner owner, String id, String reason) {
+        String state = switch (reason) {
+            case "timeout", "disconnected", "save_failed" -> "unknown";
+            case "cancelled", "access_revoked" -> "cancelled";
+            default -> "failed";
+        };
+        int count = turns.update(null, new LambdaUpdateWrapper<KbTurnEntity>()
+                .eq(KbTurnEntity::getId, id).eq(KbTurnEntity::getOrganizationId, owner.org()).eq(KbTurnEntity::getUserId, owner.user())
+                .eq(KbTurnEntity::getWorkspaceId, owner.workspace()).eq(KbTurnEntity::getConversationId, owner.conversation())
+                .in(KbTurnEntity::getState, "accepted", "running").set(KbTurnEntity::getReasonCode, reason)
+                .set(KbTurnEntity::getState, state).setSql("finished_at=now(), update_time=now()"));
+        if (count == 1) audit.record(owner.org(), owner.user(), "kb.turn." + state, "kb_turn", id,
+                Map.of("traceId", id, "result", state, "reason", reason));
+    }
+
+    /** 按数据库时间控制可写窗口。 */
+    private LambdaUpdateWrapper<KbTurnEntity> active(KbTurnEntity row) {
+        return new LambdaUpdateWrapper<KbTurnEntity>().eq(KbTurnEntity::getId, row.getId())
+                .eq(KbTurnEntity::getOrganizationId, row.getOrganizationId()).eq(KbTurnEntity::getMemberId, row.getMemberId())
+                .apply("expires_at > now() AND content_enc IS NOT NULL AND bindings_json->>'revokedAt' IS NULL")
+                .setSql("update_time=now()");
+    }
+
+    /** 终态竞争失败时不再发送业务内容。 */
+    private DenApiException stopped() {
+        return DenApiException.conflict("cancelled", "本次回答已停止");
+    }
+
     /** 调用方必须先核验当前主体。 */
     ObjectNode decrypt(KbTurnEntity row) {
         return object(crypto.decryptTurn(binding(row), row.getContentEnc()));

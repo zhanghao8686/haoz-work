@@ -18,6 +18,17 @@ public class KbAsyncConfig {
 
     public static final String KB_INGESTION_EXECUTOR = "kbIngestionExecutor";
 
+    /** 交互问答与长文档入库隔离；满载直接拒绝，不在请求线程无限等待。 */
+    @Bean
+    public ThreadPoolTaskExecutor kbAnswerExecutor() {
+        var executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(4);
+        executor.setMaxPoolSize(12);
+        executor.setQueueCapacity(0);
+        executor.setThreadNamePrefix("kb-answer-");
+        return executor;
+    }
+
     @Bean(name = KB_INGESTION_EXECUTOR)
     public Executor kbIngestionExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

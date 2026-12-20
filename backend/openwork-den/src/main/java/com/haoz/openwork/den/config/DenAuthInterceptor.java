@@ -12,7 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.AsyncHandlerInterceptor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -27,7 +27,7 @@ import java.util.Optional;
  * @date 2026-12-10
  */
 @Component
-public class DenAuthInterceptor implements HandlerInterceptor {
+public class DenAuthInterceptor implements AsyncHandlerInterceptor {
 
     public static final String ORG_ID_HEADER = "x-openwork-org-id";
     private static final String BEARER_PREFIX = "Bearer ";
@@ -74,6 +74,12 @@ public class DenAuthInterceptor implements HandlerInterceptor {
             writeError(response, ex.getHttpStatus(), ex.getCode(), ex.getMessage());
             return false;
         }
+    }
+
+    /** 进入异步响应时原请求线程已可复用，不能等待异步线程结束才清理。 */
+    @Override
+    public void afterConcurrentHandlingStarted(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        DenRequestContextHolder.clear();
     }
 
     @Override

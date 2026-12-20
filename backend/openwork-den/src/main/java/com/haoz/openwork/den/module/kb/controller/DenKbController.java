@@ -5,6 +5,7 @@ import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
+import com.haoz.openwork.den.module.kb.service.KbAskService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.kb.service.KbMcpToolExtension;
 import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
@@ -12,17 +13,16 @@ import com.haoz.openwork.den.module.kb.service.KbScope;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +46,7 @@ public class DenKbController {
     private final KbBaseService kbBaseService;
     private final KbIngestionService kbIngestionService;
     private final KbRetrievalService kbRetrievalService;
+    private final KbAskService kbAskService;
     private final List<KbMcpToolExtension> mcpToolExtensions;
     private final ObjectMapper objectMapper;
 
@@ -118,46 +119,9 @@ public class DenKbController {
      * 客户端知识库带原文出处的 SSE 流式 RAG 问答。
      */
     @PostMapping(value = "/ask", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter ask(@RequestBody(required = false) Map<String, Object> body) {
-        DenRequestContext ctx = DenRequestContextHolder.require();
-        Map<String, Object> safeBody = body != null ? body : Map.of();
-        String question = safeBody.get("question") == null ? "" : String.valueOf(safeBody.get("question")).trim();
-        KbScope scope = KbScope.parse(safeBody);
-
-        SseEmitter emitter = new SseEmitter(60_000L);
-        try {
-            Map<String, Object> searchRes = kbRetrievalService.search(
-                    ctx.getOrganizationId(), ctx.getUserId(), question, scope, KbScope.topK(safeBody), false, null);
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> hits = (List<Map<String, Object>>) searchRes.getOrDefault("hits", List.of());
-
-            // 1. 先推引用出处
-            emitter.send(SseEmitter.event()
-                    .name("citations")
-                    .data(Map.of(
-                            "retrievalMode", searchRes.getOrDefault("retrievalMode", "empty"),
-                            "hits", hits)));
-
-            // 2. 生成回答（优先调用组织对话模型，未配置或无命中时给出清晰可读答复）
-            String answer;
-            if (hits.isEmpty()) {
-                answer = "在您当前有权限查看的企业知识库中，暂未检索到与该问题直接相关的文档内容。您可以换个关键词提问，或联系管理员确认知识库权限。";
-            } else {
-                answer = buildFallbackSummary(question, hits);
-            }
-
-            // 3. 分段推送 delta 并结束
-            int step = 48;
-            for (int i = 0; i < answer.length(); i += step) {
-                String chunk = answer.substring(i, Math.min(answer.length(), i + step));
-                emitter.send(SseEmitter.event().name("delta").data(Map.of("content", chunk)));
-            }
-            emitter.send(SseEmitter.event().name("done").data(Map.of("ok", true)));
-            emitter.complete();
-        } catch (IOException ex) {
-            emitter.completeWithError(ex);
-        }
-        return emitter;
+    public SseEmitter ask(@RequestHeader(value = "X-Work-Contract", required = false) String contract,
+                          @RequestBody(required = false) Map<String, Object> body) {
+        return kbAskService.ask(DenRequestContextHolder.require(), contract, body == null ? Map.of() : body);
     }
 
     /**
@@ -274,42 +238,6 @@ public class DenKbController {
         resp.put("id", id);
         resp.put("error", Map.of("code", code, "message", message));
         return resp;
-    }
-
-    private String buildRagContext(List<Map<String, Object>> hits) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < hits.size(); i++) {
-            Map<String, Object> h = hits.get(i);
-            sb.append("[").append(i + 1).append("] 来源：")
-                    .append(h.getOrDefault("fileName", "未知文档"));
-            if (h.get("pageNumber") != null) {
-                sb.append(" · 第 ").append(h.get("pageNumber")).append(" 页");
-            }
-            if (h.get("sectionTitle") != null && StringUtils.hasText(String.valueOf(h.get("sectionTitle")))) {
-                sb.append(" · ").append(h.get("sectionTitle"));
-            }
-            sb.append("\n");
-            if ("qa".equals(h.get("chunkType")) && h.get("question") != null) {
-                sb.append("问：").append(h.get("question")).append("\n答：");
-            }
-            sb.append(h.getOrDefault("content", "")).append("\n\n");
-        }
-        return sb.toString();
-    }
-
-    private String buildFallbackSummary(String question, List<Map<String, Object>> hits) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("已为您从企业知识库检索到 ").append(hits.size()).append(" 条相关内容（当前组织未绑定默认问答模型，以下直接展示原文要点）：\n\n");
-        for (int i = 0; i < Math.min(3, hits.size()); i++) {
-            Map<String, Object> h = hits.get(i);
-            sb.append(i + 1).append(". **").append(h.getOrDefault("fileName", "文档")).append("**");
-            if (h.get("sectionTitle") != null) {
-                sb.append("（").append(h.get("sectionTitle")).append("）");
-            }
-            sb.append(" [").append(i + 1).append("]\n");
-            sb.append(h.getOrDefault("content", "")).append("\n\n");
-        }
-        return sb.toString();
     }
 
 }

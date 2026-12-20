@@ -61,6 +61,19 @@ public class GwUsageMeteringService implements GwUsageRecorder, GatewayUsageFaca
     private final GwQuotaGuardService quotaGuardService;
     private final GwCatalogFacade catalogFacade;
 
+    /** 按尝试顺序返回本人这一轮的脱敏记录，不能按用量重置窗口截断。 */
+    @Override
+    public List<AttemptSummary> turnAttempts(String org, String user, String turnId) {
+        return usageLogDao.selectList(new LambdaQueryWrapper<GwUsageLogEntity>()
+                .select(GwUsageLogEntity::getRequestId, GwUsageLogEntity::getUsagePurpose,
+                        GwUsageLogEntity::getAttemptState, GwUsageLogEntity::getCostState,
+                        GwUsageLogEntity::getGatewayModelId, GwUsageLogEntity::getUpstreamModelName)
+                .eq(GwUsageLogEntity::getOrganizationId, org).eq(GwUsageLogEntity::getUserId, user)
+                .eq(GwUsageLogEntity::getTurnId, turnId).orderByAsc(GwUsageLogEntity::getId)).stream()
+                .map(log -> new AttemptSummary(log.getRequestId(), log.getUsagePurpose(), log.getAttemptState(),
+                        log.getCostState(), log.getGatewayModelId(), log.getUpstreamModelName())).toList();
+    }
+
     /** 只信任明确配置的正单价。旧目录的零值可能是缺省值。 */
     private boolean priced(UsageEvent event) {
         return event.inputPricePerMillion() != null && event.inputPricePerMillion().signum() > 0

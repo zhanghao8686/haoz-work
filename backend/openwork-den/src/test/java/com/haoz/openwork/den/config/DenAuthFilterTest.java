@@ -66,5 +66,9 @@ class DenAuthFilterTest {
 
         interceptor.afterCompletion(req, resp, new Object(), null);
         assertNull(DenRequestContextHolder.get(), "请求结束后必须清理 ThreadLocal 上下文");
+        assertTrue(interceptor.preHandle(req, resp, new Object()));
+        ((org.springframework.web.servlet.AsyncHandlerInterceptor) interceptor)
+                .afterConcurrentHandlingStarted(req, resp, new Object());
+        assertNull(DenRequestContextHolder.get(), "异步调度后不能把身份留在原线程");
     }
 }

@@ -4,6 +4,7 @@ import type { AutoAccessWall } from "@/app/lib/inference-access";
 import { createPromptMessageID } from "../../../../app/lib/opencode";
 import type { ComposerAttachment, ComposerDraft } from "../../../../app/types";
 import type { ComposerMentionKind } from "./composer/mention-encoding";
+import type { KnowledgeDraft } from "../../knowledge/knowledge-selection";
 
 export type QueuedComposerItem = {
   id: string;
@@ -37,6 +38,8 @@ export function snapshotComposerSessionState(state: ComposerSessionState): Compo
 }
 
 export type ComposerStateStore = {
+  knowledgeDrafts: Record<string, KnowledgeDraft>;
+  setKnowledgeDraft: (owner: string, draft?: KnowledgeDraft) => void;
   failedDrafts: Record<string, ComposerSessionState[]>;
   pendingMessages: Record<string, {
     draft: ComposerDraft & { messageId: string };
@@ -126,6 +129,14 @@ function createQueuedItem(draft: ComposerDraft, id?: string): QueuedComposerItem
 }
 
 export const useComposerStateStore = create<ComposerStateStore>((set) => ({
+  // 受管草稿仅在内存中，不进入 sessions、个人历史或持久化队列。
+  knowledgeDrafts: {},
+  setKnowledgeDraft: (owner, draft) => set(state => {
+    const knowledgeDrafts = { ...state.knowledgeDrafts };
+    if (draft) knowledgeDrafts[owner] = draft;
+    else delete knowledgeDrafts[owner];
+    return { knowledgeDrafts };
+  }),
   failedDrafts: {},
   pendingMessages: {},
   settleAutoAccessWall: (owner, messageId, wall) => set((state) => {

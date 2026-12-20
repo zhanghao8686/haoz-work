@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { knowledgeSelection } from "../src/react-app/domains/knowledge/knowledge-selection";
+import { knowledgeSelection, knowledgeOwner, mergeQuestion } from "../src/react-app/domains/knowledge/knowledge-selection";
 
 test("按真实库和文件编号带入，搜索内容不是自动生成的用户问题", () => {
   const kb = "9223372036854775805";
@@ -11,4 +11,13 @@ test("按真实库和文件编号带入，搜索内容不是自动生成的用�
   expect(() => knowledgeSelection("1", doc)).toThrow();
   expect(() => knowledgeSelection("")).toThrow();
   expect(() => knowledgeSelection("9223372036854775808")).toThrow();
+});
+
+test("账号、组织、工作区和会话任意一项改变时不能沿用原草稿", () => {
+  const owner = knowledgeOwner("account", "org", "ws", "session");
+  expect(new Set([owner, knowledgeOwner("other", "org", "ws", "session"), knowledgeOwner("account", "other", "ws", "session"),
+    knowledgeOwner("account","org","other","session"), knowledgeOwner("account","org","ws","draft")]).size).toBe(5);
+  expect(knowledgeOwner("", "org", "ws", "session")).toBeNull();
+  expect(mergeQuestion("已有草稿", "")).toBe("已有草稿");
+  expect(mergeQuestion("已有草稿", "选中问题")).toBe("已有草稿\n选中问题");
 });

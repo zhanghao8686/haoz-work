@@ -8,6 +8,18 @@ export type KnowledgeScope =
   | { mode: "kbs"; kbIds: string[] }
   | { mode: "documents"; kbIds: string[]; documentIds: string[] };
 export type KnowledgeSelection = { scope: KnowledgeScope; draftText: string };
+export type KnowledgePick = KnowledgeSelection & { label: string; revision: string };
+export type KnowledgeDraft = { text: string; selected?: KnowledgePick; pending?: KnowledgePick };
+
+/** 不用字符串拼接分隔符，避免不同工作区和会话碰撞。 */
+export function knowledgeOwner(user?: string | null, org?: string | null, workspace?: string | null, session?: string | null) {
+  return user && org && workspace && session ? JSON.stringify([user, org, workspace, session]) : null;
+}
+
+/** 保留员工输入，不把资料标题当成问题。 */
+export function mergeQuestion(current: string, incoming: string) {
+  return [current, incoming].filter(Boolean).join("\n");
+}
 
 /** 搜索词不等同于员工的问题，选资料只带入真实范围。 */
 export function knowledgeSelection(kbId: string, doc?: { id: string; kbId: string }): KnowledgeSelection {

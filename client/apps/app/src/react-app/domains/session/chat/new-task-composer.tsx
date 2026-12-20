@@ -496,6 +496,7 @@ export function NewTaskComposer(props: NewTaskComposerProps) {
       setFailedSubmission(null);
     }}>Clear the current draft to restore the unsent message</button> : null}
     <ReactSessionComposer
+      knowledgeWorkspaceId={context?.destination?.parent ? null : workspaceId}
       inlineSuggestions={context?.inlineSuggestions}
       contextControl={context?.destination?.workspaceId && context.workspaceOptions ? <NewTaskDestinationMenu
         destination={context.destination}

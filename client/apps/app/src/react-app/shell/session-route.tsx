@@ -7,6 +7,7 @@ import { getSessionDraft, clearSessionDraft } from "@/react-app/domains/session/
 import { acknowledgePendingSession, beginPendingConversation, bindPendingConversationWorkspace, createPendingConversation, ensurePendingConversationGroup, pendingConversationAutoSendPayload, pendingConversationForRoute, publishPendingSideChat, usePendingConversationStore, withPendingSessionPublication, type PendingConversation } from "@/react-app/domains/session/chat/pending-conversation-store";
 import { PendingConversationView } from "@/react-app/domains/session/chat/pending-conversation";
 import { KnowledgeBaseView } from "@/react-app/domains/knowledge/knowledge-base-view";
+import { bringKnowledge, KnowledgeWorkspace } from "@/react-app/domains/knowledge/knowledge-composer";
 import { useManagedInventory } from "@/react-app/domains/cloud/use-managed-inventory";
 import { assignNewSessionGroup } from "@/react-app/domains/session/sidebar/session-management-store";
 import {
@@ -2835,6 +2836,11 @@ export function SessionRoute() {
       },
     };
   }, [agentsDen.client, agentsDen.ready, handleCreateTaskInWorkspaceWithOpenMode, navigateToWorkspaceSession, opencodeClient, personalAgentsEnabled, personalAgentsScope, renameSessionTitle, selectedSessionId, selectedWorkspaceId]);
+  const knowledgeWorkspace = denAuth.isSignedIn && denAuth.verifiedIdentity?.principalId && denAuth.verifiedIdentity?.organizationId
+    && selectedWorkspaceId && !remoteTaskRouteActive && !pendingConversation && !activityRouteActive ? {
+      ...managedInventory, user: denAuth.verifiedIdentity.principalId, org: denAuth.verifiedIdentity.organizationId,
+      workspace: selectedWorkspaceId, session: selectedSessionId || null, draftOwner: newTaskComposerContext?.draftOwnerKey,
+    } : null;
   const agentExtensions = usePersonalAgentSessionExtensions(agentsRuntime, standingChatFeature, TextComposer);
   const standingChatSlot = selectedSessionId ? agentExtensions.renderStandingChat?.(selectedSessionId) : null;
   const approvalsScope = useMemo(() => toolPermissionsEnabled && agentsDen.ready && agentsDen.client && personalAgentsScope
@@ -3968,6 +3974,7 @@ export function SessionRoute() {
     <PersonalAgentsProvider value={agentsRuntime}>
     <ConnectionCardResolverProvider value={cloudCodingSlots.resolveCard}>
     <SessionExtensionsProvider value={sessionExtensions}>
+    <KnowledgeWorkspace.Provider value={knowledgeWorkspace}>
     <SessionPage
       sandboxTrialNotice={<SandboxTrialNotice />}
       ref={composerImpressionRef}
@@ -4301,13 +4308,10 @@ export function SessionRoute() {
         knowledgeMainOpen ? (
           <KnowledgeBaseView
             {...managedInventory}
-            onAskInMainChat={(prompt) => {
-              setKnowledgeMainOpen(false);
-              if (prompt && navigator.clipboard?.writeText) {
-                void navigator.clipboard.writeText(prompt).catch(() => {});
-              }
-              toast.success("已切回主对话，提示词已复制到剪贴板，直接粘贴或提问即可");
-            }}
+            onAskInMainChat={knowledgeWorkspace ? (selection, label) => {
+              if (bringKnowledge(knowledgeWorkspace, selection, label)) setKnowledgeMainOpen(false);
+              else toast.error("请重新核验资料范围");
+            } : undefined}
           />
         ) : activityRouteActive ? null : extensionsMainOpen ? (
           <SettingsSurface
@@ -4328,6 +4332,7 @@ export function SessionRoute() {
       onOpenKnowledge={() => setKnowledgeMainOpen(true)}
       onAccessibleTargetsChange={setPaletteAccessibleTargets}
     />
+    </KnowledgeWorkspace.Provider>
     </SessionExtensionsProvider>
     </ConnectionCardResolverProvider>
     </PersonalAgentsProvider>

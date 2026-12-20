@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import type { Agent } from "@opencode-ai/sdk/v2/client";
 import { Check, ChevronDown, FileText, RefreshCw, Terminal, Zap } from "lucide-react";
 import { ComposerFrame } from "./composer-frame";
+import { KnowledgeComposer } from "../../../knowledge/knowledge-composer";
 import { ComposerSendButton } from "./composer-send-button";
 import fuzzysort from "fuzzysort";
 import { toast } from "@/components/ui/sonner";
@@ -81,6 +82,8 @@ import {
 } from "./mention-suggestions";
 
 type ComposerProps = {
+  knowledgeWorkspaceId?: string | null;
+  knowledgeBlocked?: boolean;
   draft: string;
   mentions: Record<string, ComposerMentionKind>;
   onDraftChange: (value: string) => void;
@@ -223,6 +226,16 @@ function pluginSlashCommandName(file: CloudImportedPluginFile) {
 }
 
 export const ReactSessionComposer = memo(function ReactSessionComposer(props: ComposerProps) {
+  return <KnowledgeComposer workspace={props.knowledgeWorkspaceId} session={props.sessionId}
+    draftOwner={props.draftScopeKey} draft={props.draft} change={props.onDraftChange}
+    blocked={!!props.knowledgeBlocked || props.submissionPreparing || props.busy || !!props.editing}
+    unsupported={!!(props.attachments.length || props.pastedText.length || Object.keys(props.mentions).length)}>
+    {accessory => <PersonalComposer {...props} topAccessory={accessory ? <>{props.topAccessory}{accessory}</> : props.topAccessory} />}
+  </KnowledgeComposer>;
+});
+
+/** 保留原个人会话的完整模型、附件和发送逻辑。 */
+const PersonalComposer = memo(function PersonalComposer(props: ComposerProps) {
   const latestProps = useRef(props);
   latestProps.current = props;
   const fileInputRef = useRef<HTMLInputElement | null>(null);

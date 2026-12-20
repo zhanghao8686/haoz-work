@@ -8,8 +8,7 @@ import type { useManagedInventory } from "../cloud/use-managed-inventory";
 import { knowledgeId, knowledgeSelection, type KnowledgeSelection } from "./knowledge-selection";
 
 type KnowledgeViewProps = ReturnType<typeof useManagedInventory> & {
-  onSelect?: (selection: KnowledgeSelection) => void;
-  onAskInMainChat?: (prompt: string) => void;
+  onAskInMainChat?: (selection: KnowledgeSelection, label: string) => void;
 };
 const docsSchema = z.object({ items: z.array(z.object({
   id: knowledgeId, kbId: knowledgeId, fileName: z.string(), sourceVersion: z.string().min(1), chunkCount: z.number().int(),
@@ -97,7 +96,7 @@ function AuthorizedKnowledgeView(props: KnowledgeViewProps) {
           </button>
         </header>
         {props.inventory.status === "unconfirmed" && <p role="status" className="mb-2 text-xs text-muted-foreground">已应用，等待服务端确认</p>}
-        {kb ? <Library key={`${kb}:${generation}`} libraries={libraries} kb={kb} change={setKb} select={props.onSelect} />
+        {kb ? <Library key={`${kb}:${generation}`} libraries={libraries} kb={kb} change={setKb} select={props.onAskInMainChat} />
           : <p role="status" className="text-sm text-muted-foreground">当前没有可查看的知识库</p>}
       </div>
     </section>
@@ -106,7 +105,7 @@ function AuthorizedKnowledgeView(props: KnowledgeViewProps) {
 
 /** 文件名本地过滤，提交检索词才发送检索请求；每个命中仍须对应当前列表中的同版文件。 */
 function Library({ libraries, kb, change, select }: {
-  libraries: { id: string; name: string }[]; kb: string; change: (id: string) => void; select?: KnowledgeViewProps["onSelect"];
+  libraries: { id: string; name: string }[]; kb: string; change: (id: string) => void; select?: KnowledgeViewProps["onAskInMainChat"];
 }) {
   const docs = useKnowledgeRead(`${kb}/documents`, docsSchema);
   const [input, setInput] = React.useState("");
@@ -121,7 +120,8 @@ function Library({ libraries, kb, change, select }: {
   });
   const problem = docs.error ? docs : hits.error ? hits : null;
   const loading = docs.loading || hits.loading;
-  const choose = select ? (doc?: DocumentItem) => select(knowledgeSelection(kb, doc)) : undefined;
+  const choose = select ? (doc?: DocumentItem) => select(knowledgeSelection(kb, doc),
+    doc ? `${doc.fileName} · ${doc.sourceVersion}` : libraries.find(item => item.id === kb)!.name) : undefined;
   return <>
     <form className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 focus-within:border-blue-500"
       onSubmit={event => { event.preventDefault(); if (input.trim() === query) hits.retry(); else setQuery(input.trim()); }}>

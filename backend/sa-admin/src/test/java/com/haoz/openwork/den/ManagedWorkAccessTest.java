@@ -173,6 +173,27 @@ class ManagedWorkAccessTest {
         mvc.perform(get(root).header("Authorization", token)).andExpect(jsonPath("$.ok").value(false));
     }
 
+    /** 管理试跑必须绑定真实操作人和单库，不能按调用方传入身份切换。 */
+    @Test
+    void hitTestReportsVerifiedVersionAndOperator() throws Exception {
+        policy("{\"knowledgeChat\":true}");
+        String token = "Bearer " + StpUtil.createLoginSession("1:1");
+        String root = "/admin/openwork/den/org/" + sample.org() + "/kbs/hit-test";
+        var ids = List.of(Long.toString(sample.library()));
+        mvc.perform(post(root).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsBytes(Map.of("query", "住宿", "kbIds", ids, "mode", "keyword"))))
+                .andExpect(jsonPath("$.ok").value(true)).andExpect(jsonPath("$.data.operator").value("admin:1"))
+                .andExpect(jsonPath("$.data.kbId").value(ids.get(0))).andExpect(jsonPath("$.data.hits[0].locator").isNotEmpty())
+                .andExpect(jsonPath("$.data.hits[0].sourceVersion").isNotEmpty());
+        for (var body : List.of(Map.of("query", "  ", "kbIds", ids), Map.of("query", "住宿", "kbIds", List.of("xx")),
+                Map.of("query", "住宿", "kbIds", ids, "userId", sample.employee()),
+                Map.of("query", "住宿", "kbIds", ids, "mode", "wrong"))) {
+            mvc.perform(post(root).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsBytes(body))).andExpect(jsonPath("$.ok").value(false))
+                    .andExpect(jsonPath("$.data").doesNotExist());
+        }
+    }
+
     /** 老端、伪造开关、非布尔标记和切换组织均不得自动启用。 */
     @Test
     void requiresExplicitOrganizationOptIn() throws Exception {

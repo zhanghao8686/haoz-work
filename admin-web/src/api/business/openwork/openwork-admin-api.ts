@@ -1,7 +1,7 @@
 /**
  * 企业 AI 工作台（Haoz Work）运营后台 API 封装
  */
-import { getRequest, postRequest } from '/@/lib/axios';
+import { getRequest, postRequest, request } from '/@/lib/axios';
 
 export const openworkAdminApi = {
   // ========== 组织与成员管理 ==========
@@ -160,8 +160,8 @@ export const openworkAdminApi = {
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/chunks/${chunkId}/delete`, {}),
   reindexKb: (orgId: string, kbId: string) =>
     postRequest(`/admin/openwork/den/org/${orgId}/kbs/${kbId}/reindex`, {}),
-  hitTestKb: (orgId: string, form: { query: string; kbIds?: string[]; topK?: number; mode?: string }) =>
-    postRequest(`/admin/openwork/den/org/${orgId}/kbs/hit-test`, form),
+  hitTestKb: (orgId: string, data: { query: string; kbIds: string[]; topK: number; mode: string }, signal: AbortSignal) =>
+    request({ url: `/admin/openwork/den/org/${orgId}/kbs/hit-test`, method: 'post', data, signal, timeout: 10000 }),
 
   // ========== 4 层语义图谱与企业指标库（Phase 2） ==========
   getKbGraph: (orgId: string, kbId: string, params?: { keyword?: string; maxHops?: number }) =>

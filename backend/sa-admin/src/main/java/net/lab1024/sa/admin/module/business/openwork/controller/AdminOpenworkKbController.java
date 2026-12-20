@@ -5,6 +5,7 @@ import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
+import com.haoz.openwork.den.module.kb.service.KbScope;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 企业运营后台：权限感知企业知识库、文档导入预览、分块微调与召回测试接口。
@@ -330,13 +332,26 @@ public class AdminOpenworkKbController {
     public ResponseDTO<Map<String, Object>> hitTest(
             @PathVariable("orgId") String orgId,
             @RequestBody Map<String, Object> body) {
-        String query = body.get("query") == null ? "" : String.valueOf(body.get("query"));
-        int topK = body.get("topK") instanceof Number n ? n.intValue() : 5;
-        String mode = body.get("mode") == null ? "hybrid" : String.valueOf(body.get("mode"));
-        List<Long> kbIds = body.get("kbIds") instanceof List<?> rawList
-                ? rawList.stream().map(v -> Long.parseLong(String.valueOf(v))).toList()
-                : List.of();
-        return ResponseDTO.ok(retrievalService.hitTestForAdmin(orgId, kbIds, query, topK, mode, currentActorId()));
+        if (!Set.of("query", "topK", "mode", "kbIds").containsAll(body.keySet())
+                || !(body.get("query") instanceof String query) || query.isBlank() || query.length() > 6000
+                || !(body.getOrDefault("mode", "hybrid") instanceof String mode)
+                || !Set.of("hybrid", "keyword", "vector").contains(mode)) {
+            throw DenApiException.badRequest("invalid_query", "请核对检索词和检索模式");
+        }
+        var ids = KbScope.parse(body).kbIds();
+        if (ids.size() != 1) throw DenApiException.badRequest("invalid_scope", "请选择一个测试库");
+        String operator = currentActorId();
+        if (!operator.matches("admin:[0-9]+")) throw DenApiException.forbidden("无法确认操作人");
+        long kb = ids.get(0);
+        String revision = kbBaseService.revision(orgId, kb);
+        var result = retrievalService.hitTestForAdmin(orgId, ids, query, KbScope.topK(body), mode, operator);
+        if (!revision.equals(kbBaseService.revision(orgId, kb))) {
+            throw DenApiException.conflict("revision_conflict", "资料已更新，请重新检索");
+        }
+        result.put("operator", operator);
+        result.put("kbId", Long.toString(kb));
+        result.put("revision", revision);
+        return ResponseDTO.ok(result);
     }
 
     private String currentActorId() {

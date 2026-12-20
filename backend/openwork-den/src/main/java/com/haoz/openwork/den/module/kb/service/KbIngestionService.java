@@ -422,11 +422,8 @@ public class KbIngestionService {
 
     /** 按原位置、页码和正文比对；手工补录或仅语义相似不能充当原文。 */
     private KbParsedChunk matchingBlock(List<KbParsedChunk> parsed, KbChunkEntity chunk) {
-        int index = chunk.getChunkIndex();
-        if (index < 0 || index >= parsed.size() || !Boolean.TRUE.equals(chunk.getEnabled())) return null;
-        var block = parsed.get(index);
-        return block.getContent().equals(chunk.getContent())
-                && java.util.Objects.equals(block.getPageNumber(), chunk.getPageNumber()) ? block : null;
+        if (!Boolean.TRUE.equals(chunk.getEnabled())) return null;
+        return KbParsedChunk.match(parsed, chunk.getChunkIndex(), chunk.getContent(), chunk.getPageNumber());
     }
 
     /** 入口先校验内容资格；这里按组织、库、不可变文档号和分块重新加载原件。 */

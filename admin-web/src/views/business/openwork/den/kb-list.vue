@@ -137,61 +137,49 @@
 
           <!-- ==================== Tab 2：召回测试 ==================== -->
           <a-tab-pane key="hit-test" tab="检索测试">
-            <div class="hit-test-layout">
-              <div class="hit-left">
-                <div class="panel-label">输入测试问题</div>
-                <a-textarea
-                  v-model:value="hitQuery"
-                  :rows="5"
-                  placeholder="输入员工常问的问题，例如：去北京出差酒店每天最多报销多少钱？"
-                />
-                <div class="hit-params">
-                  <div class="param-item">
-                    <span>检索模式</span>
-                    <a-select v-model:value="hitMode" style="width: 150px">
-                      <a-select-option value="hybrid">混合检索（推荐）</a-select-option>
-                      <a-select-option value="keyword">仅关键词检索</a-select-option>
-                      <a-select-option value="vector">仅语义向量</a-select-option>
-                    </a-select>
-                  </div>
-                  <div class="param-item">
-                    <span>返回条数</span>
-                    <a-input-number v-model:value="hitTopK" :min="1" :max="20" style="width: 90px" />
-                  </div>
-                </div>
-                <a-button type="primary" block :loading="runningHitTest" @click="runHitTest">开始召回测试</a-button>
-                <p class="hit-tip">说明：结果按最终融合得分排序，可直接检验文档分段与关键词/向量召回是否准确。</p>
+            <section v-if="activeTab === 'hit-test'" class="hit-test-layout">
+              <div class="hit-params">
+                知识库
+                <a-select class="hit-library" aria-label="测试知识库" :value="activeKb.id"
+                  :options="kbList.map(k => ({ label: k.name, value: k.id }))" @change="switchTestLibrary" />
+                <a-select aria-label="检索模式" v-model:value="hitMode" style="width: 124px">
+                  <a-select-option value="hybrid">混合检索</a-select-option>
+                  <a-select-option value="keyword">关键词检索</a-select-option>
+                  <a-select-option value="vector">语义向量</a-select-option>
+                </a-select>
+                <label>返回条数 <a-input-number aria-label="返回条数" v-model:value="hitTopK" :min="1" :max="20" :precision="0" /></label>
               </div>
-
-              <div class="hit-right">
-                <div class="hit-right-head">
-                  <span class="panel-label">命中结果（{{ hitResults.length }} 条）</span>
-                  <a-tag v-if="hitActualMode" color="blue">{{ formatRetrievalMode(hitActualMode) }}</a-tag>
-                </div>
-                <a-empty v-if="!runningHitTest && hitResults.length === 0" description="在左侧输入问题并点击测试，这里将展示命中的原文片段与各路得分" />
-                <div v-else class="hit-list">
-                  <div v-for="item in hitResults" :key="item.chunkId" class="hit-card">
-                    <div class="hit-card-head">
-                      <div class="hit-source">
-                        <span class="rank-badge">#{{ item.rank }}</span>
-                        <span class="hit-file">{{ item.fileName }}</span>
-                        <span v-if="item.pageNumber" class="muted-text">· 第 {{ item.pageNumber }} 页</span>
-                        <span v-if="item.sectionTitle" class="muted-text">· {{ item.sectionTitle }}</span>
-                      </div>
-                      <a-space size="small" wrap>
-                        <a-tag v-if="item.vectorScore > 0" color="geekblue">向量 {{ item.vectorScore }}</a-tag>
-                        <a-tag v-if="item.keywordScore > 0" color="cyan">关键词 {{ item.keywordScore }}</a-tag>
-                        <a-tag color="purple">融合 {{ item.finalScore }}</a-tag>
-                      </a-space>
-                    </div>
-                    <div v-if="item.chunkType === 'qa' && item.question" class="qa-question">
-                      问：{{ item.question }}
-                    </div>
-                    <div class="hit-content">{{ item.content }}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
+              <form class="hit-search" @submit.prevent="runHitTest">
+                <a-input v-model:value="hitQuery" aria-label="检索词" :maxlength="6000" allow-clear placeholder="输入关键词或问题" />
+                <a-button type="primary" html-type="submit" :disabled="!canTest" :loading="runningHitTest"><SearchOutlined />检索测试</a-button>
+              </form>
+              <p class="muted-text">后台管理{{ hitData ? ` · ${hitData.operator}` : '' }} · {{ activeKb.name }} ·
+                {{ activeKb.status === 'active' ? '已发布版本' : '已归档，无法检索' }}
+                <template v-if="hitData"> · {{ formatRetrievalMode(hitData.retrievalMode) }}</template>
+              </p>
+              <a-alert v-if="hitError" type="warning" show-icon :message="hitError">
+                <template #action><a-button type="link" size="small" @click="runHitTest">重试</a-button></template>
+              </a-alert>
+              <a-skeleton v-else-if="runningHitTest" active />
+              <template v-else-if="hitData">
+                <h3 aria-live="polite">命中 {{ hitData.hits.length }} 个段落</h3>
+                <a-empty v-if="!hitData.hits.length" description="当前库没有匹配的已发布段落" />
+                <button v-for="item in hitData.hits" :key="item.chunkId" class="hit-row" type="button"
+                  :disabled="!item.locator" @click="hitSource = item">
+                  <span class="hit-file">{{ item.fileName }} · {{ item.sourceVersion }} · {{ item.locator || '补录线索，无法核对原文' }}
+                    <template v-if="item.sectionTitle"> · {{ item.sectionTitle }}</template>
+                  </span>
+                  <ExportOutlined v-if="item.locator" aria-label="查看原文" />
+                  <span class="hit-content">{{ item.question ? `问：${item.question}\n` : '' }}{{ item.content }}</span>
+                  <small class="muted-text">
+                    <template v-if="item.vectorScore">向量 {{ item.vectorScore }} · </template>
+                    <template v-if="item.keywordScore">关键词 {{ item.keywordScore }} · </template>
+                    融合 {{ item.rrfScore }}<template v-if="item.rerankScore != null"> · 重排 {{ item.rerankScore }}</template>
+                  </small>
+                </button>
+              </template>
+              <KbDocumentSource :org="selectedOrgId" :kb="activeKb.id" :target="hitSource" @close="hitSource = null" />
+            </section>
           </a-tab-pane>
 
           <a-tab-pane key="settings" tab="访问范围">
@@ -547,10 +535,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
-import { ArrowLeftOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons-vue';
+import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { ArrowLeftOutlined, ExportOutlined, ReloadOutlined, SearchOutlined, UploadOutlined } from '@ant-design/icons-vue';
 import KbAccessPanel from './kb-access-panel.vue';
 import KbDocuments from './kb-documents.vue';
+import KbDocumentSource from './kb-document-source.vue';
 import { message } from 'ant-design-vue';
 import { openworkAdminApi } from '/@/api/business/openwork/openwork-admin-api';
 
@@ -639,8 +628,17 @@ const hitQuery = ref('');
 const hitMode = ref('hybrid');
 const hitTopK = ref(5);
 const runningHitTest = ref(false);
-const hitActualMode = ref('');
-const hitResults = ref<any[]>([]);
+type Hit = {
+  kbId: string; documentId: string; chunkId: string; sourceVersion: string; fileName: string; content: string;
+  locator?: string; question?: string; sectionTitle?: string; vectorScore: number; keywordScore: number;
+  rrfScore: number; rerankScore?: number;
+};
+const hitData = ref<{ operator: string; retrievalMode: string; hits: Hit[] } | null>(null);
+const hitSource = ref<Hit | null>(null);
+const hitError = ref('');
+const canTest = computed(() => rights.manage && activeKb.value?.status === 'active' && !!hitQuery.value.trim()
+  && Number.isInteger(hitTopK.value) && hitTopK.value >= 1 && hitTopK.value <= 20);
+let hitRequest: AbortController | undefined;
 
 // 权限与设置表单
 const savingSettings = ref(false);
@@ -776,9 +774,7 @@ function enterKb(kb: any, tab = 'docs') {
   }
   activeKb.value = kb;
   activeTab.value = tab;
-  hitResults.value = [];
   hitQuery.value = '';
-  hitActualMode.value = '';
   syncSettingsForm(kb);
 }
 
@@ -1057,26 +1053,47 @@ async function handleDeleteChunk(chunk: any) {
 }
 
 // ---------- 召回测试 ----------
+/** 换库后保留当前页签，清空上一库的条件。 */
+function switchTestLibrary(id: string) {
+  const kb = kbList.value.find(item => item.id === id);
+  if (kb) enterKb(kb, 'hit-test');
+}
+
+/** 条件一变即使旧请求尚未完成，也不能继续展示旧结果。 */
+function clearTest() {
+  hitRequest?.abort();
+  hitRequest = undefined;
+  hitData.value = null;
+  hitSource.value = null;
+  hitError.value = '';
+  runningHitTest.value = false;
+}
+watch([selectedOrgId, activeTab, activeKb, refreshKey, hitQuery, hitMode, hitTopK], clearTest, { flush: 'sync' });
+onBeforeUnmount(clearTest);
+
+/** 只接受本次所选库的结果；超时、请求失败不能伪装为没有命中。 */
 async function runHitTest() {
-  if (!hitQuery.value.trim() || !activeKb.value) {
-    message.warning('请输入测试问题');
-    return;
-  }
+  if (!canTest.value || runningHitTest.value) return;
+  clearTest();
+  const request = hitRequest = new AbortController();
+  const kb = activeKb.value.id;
   runningHitTest.value = true;
   try {
-    const res = await openworkAdminApi.hitTestKb(selectedOrgId.value, {
+    const { data } = await openworkAdminApi.hitTestKb(selectedOrgId.value, {
       query: hitQuery.value.trim(),
-      kbIds: [activeKb.value.id],
+      kbIds: [kb],
       topK: hitTopK.value,
       mode: hitMode.value,
-    });
-    const data = res.data || {};
-    hitActualMode.value = data.retrievalMode || '';
-    hitResults.value = data.hits || [];
+    }, request.signal);
+    if (request !== hitRequest) return;
+    if (data?.kbId !== kb || !data.operator || !Array.isArray(data.hits) || data.hits.some((h: Hit) => h.kbId !== kb || !h.sourceVersion)) {
+      throw new Error();
+    }
+    hitData.value = data;
   } catch (e: any) {
-    message.error(e?.message || '召回测试失败');
+    if (request === hitRequest) hitError.value = e?.code === 'ECONNABORTED' ? '检索超时，请重试' : '检索失败，请核对权限与资料状态';
   } finally {
-    runningHitTest.value = false;
+    if (request === hitRequest) runningHitTest.value = false;
   }
 }
 
@@ -1126,7 +1143,11 @@ function formatRetrievalMode(mode: string) {
   const map: Record<string, string> = {
     hybrid_rerank: '混合检索 + Rerank 精排',
     hybrid: '向量 + 关键词 RRF 混合检索',
-    keyword_only: '关键词检索（未启用向量）',
+    keyword_only: '关键词检索',
+    keyword_rerank: '关键词检索 + 重排',
+    vector: '语义向量',
+    keyword_graph: '关键词检索 + 图谱',
+    hybrid_graph: '混合检索 + 图谱',
     empty: '无命中',
   };
   return map[mode] || mode;
@@ -1381,86 +1402,35 @@ onMounted(initPage);
 
 /* 召回测试 */
 .hit-test-layout {
-  display: grid;
-  grid-template-columns: 340px 1fr;
-  gap: 20px;
-
-  @media (max-width: 960px) {
-    grid-template-columns: 1fr;
-  }
+  overflow-wrap: anywhere;
+  h3 { font-size: 16px; font-weight: 600; margin: 20px 0 8px; }
 }
-
-.hit-left {
-  background: rgba(15, 23, 42, 0.02);
-  border: 1px solid var(--hw-border, #e5e7eb);
-  border-radius: 10px;
-  padding: 16px;
-  align-self: start;
-}
-
-.panel-label {
-  font-size: 14px;
-  font-weight: 600;
-  margin-bottom: 10px;
-  display: block;
-}
-
+.hit-library { width: min(230px, 100%); }
 .hit-params {
   display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 12px 0 14px;
-}
-
-.param-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: #6b7280;
-}
-
-.hit-tip {
-  margin: 10px 0 0;
-  font-size: 12px;
-  color: #6b7280;
-  line-height: 1.5;
-}
-
-.hit-right-head {
-  display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
-}
-
-.hit-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.hit-card {
-  border: 1px solid var(--hw-border, #e5e7eb);
-  border-radius: 10px;
-  padding: 14px;
-  background: var(--hw-surface, #ffffff);
-}
-
-.hit-card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  gap: 10px;
 }
-
-.hit-source {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
+.hit-search, .hit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin: 12px 0;
+}
+.hit-row {
+  text-align: left;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--hw-border, #e5e7eb);
+  padding: 12px 6px;
+  margin: 0;
+  color: inherit;
+  cursor: pointer;
+  .hit-content, small { grid-column: 1/-1; }
+  &:enabled:hover, &:focus-visible { background: var(--hw-bg, #f6f7f9); }
+  &:disabled { cursor: default; }
 }
 
 .rank-badge {

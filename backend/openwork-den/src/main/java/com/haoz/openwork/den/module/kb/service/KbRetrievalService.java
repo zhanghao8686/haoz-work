@@ -11,6 +11,7 @@ import com.haoz.openwork.den.module.kb.domain.entity.KbChunkEntity;
 import com.haoz.openwork.den.module.kb.domain.entity.KbDocumentEntity;
 import com.haoz.openwork.den.module.kb.domain.entity.KbGraphEdgeEntity;
 import com.haoz.openwork.den.module.kb.domain.entity.KbGraphNodeEntity;
+import com.haoz.openwork.den.module.kb.parser.KbParsedChunk;
 import com.haoz.openwork.den.module.kb.store.KbGraphStore;
 import com.haoz.openwork.den.module.kb.store.KbVectorStore;
 import com.haoz.openwork.den.module.kb.store.KbDocumentStorage;
@@ -244,6 +245,16 @@ public class KbRetrievalService {
 
         List<Map<String, Object>> hits = new ArrayList<>();
         int limit = Math.min(safeTopK, topCandidates.size());
+        // 每份命中的原件只解析一次，不把整批大文档留在内存中。
+        var selected = topCandidates.subList(0, limit);
+        for (var id : selected.stream().map(hit -> hit.documentId).distinct().toList()) {
+            var blocks = storage.source(verified.get(id));
+            for (var hit : selected) {
+                if (!id.equals(hit.documentId)) continue;
+                var block = KbParsedChunk.match(blocks, hit.chunkIndex, hit.content, hit.pageNumber);
+                if (block != null) hit.locator = block.getLocator();
+            }
+        }
         for (int i = 0; i < limit; i++) {
             var candidate = topCandidates.get(i);
             var row = candidate.toMap(i + 1);
@@ -469,6 +480,7 @@ public class KbRetrievalService {
         Integer chunkIndex;
         String chunkType;
         String sectionTitle;
+        String locator;
         Integer pageNumber;
         String question;
         String content;
@@ -509,6 +521,7 @@ public class KbRetrievalService {
             m.put("chunkIndex", chunkIndex);
             m.put("chunkType", chunkType);
             m.put("sectionTitle", sectionTitle);
+            m.put("locator", locator);
             m.put("pageNumber", pageNumber);
             m.put("question", question);
             m.put("content", content);

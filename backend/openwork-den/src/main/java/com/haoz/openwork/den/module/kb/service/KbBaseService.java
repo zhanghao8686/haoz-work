@@ -3,6 +3,8 @@ package com.haoz.openwork.den.module.kb.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.den.api.DenKnowledgeFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.kb.dao.KbAccessDao;
@@ -31,7 +33,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,7 +47,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class KbBaseService {
+public class KbBaseService implements DenKnowledgeFacade {
 
     private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
     private static final AtomicLong FALLBACK_SEQ = new AtomicLong(1);
@@ -140,7 +141,11 @@ public class KbBaseService {
         if (name == null || name.length() > 100) {
             throw DenApiException.badRequest("invalid_kb_name", "知识库名称长度需在 1~100 字符之间");
         }
-        String visibility = normalizeVisibility(asString(body.get("visibility")));
+        var audience = new KbAudience("restricted", Set.of(), Set.of())
+                .change(body, organizations.listOrganizationMembers(organizationId));
+        if (body.containsKey("expectedRevision") && !"0".equals(asString(body.get("expectedRevision")))) {
+            throw DenApiException.badRequest("invalid_revision", "新建知识库的期望修订号应为 0");
+        }
         int chunkSize = clampInt(body.get("chunkSize"), 500, 100, 4000);
         int chunkOverlap = clampInt(body.get("chunkOverlap"), 80, 0, Math.min(500, chunkSize - 1));
 
@@ -150,7 +155,8 @@ public class KbBaseService {
         kb.setOrganizationId(organizationId);
         kb.setName(name);
         kb.setDescription(trimToNull(asString(body.get("description"))));
-        kb.setVisibility(visibility);
+        kb.setRevision(1L);
+        kb.setVisibility(audience.visibility());
         kb.setChunkSize(chunkSize);
         kb.setChunkOverlap(chunkOverlap);
         kb.setChunkSeparator(trimToNull(asString(body.get("chunkSeparator"))));
@@ -171,10 +177,73 @@ public class KbBaseService {
         kb.setDeletedFlag(false);
         kbBaseDao.insert(kb);
 
-        List<KbAccessEntity> rules = replaceAccessRules(organizationId, kb.getId(), body, actorId);
+        List<KbAccessEntity> rules = replaceAccessRules(organizationId, kb.getId(), audience, actorId);
         auditLogService.record(organizationId, actorId, "kb.create", "knowledge_base", String.valueOf(kb.getId()),
-                Map.of("kbNo", kb.getKbNo(), "name", kb.getName(), "visibility", visibility));
+                Map.of("requestId", UlidGenerator.nextId("req"), "revision", "1", "visibility", kb.getVisibility()));
         return toAdminKbVo(kb, rules, 0, 0);
+    }
+
+    /** 在一致视图内预览，不写规则、不占用下一版本。 */
+    @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Map<String, Object> previewAccess(String organizationId, Map<String, Object> request) {
+        if (!"access".equals(request.get("mode")) || !"kb".equals(request.get("kind"))) {
+            throw DenApiException.badRequest("invalid_kind", "仅支持知识库授权预览");
+        }
+        long kbId = positiveId(request.get("id"));
+        var kb = requireKbInOrg(organizationId, kbId);
+        verifyRevision(kb, request.get("expectedRevision"));
+        var current = KbAudience.from(kb.getVisibility(), rulesFor(organizationId, kbId));
+        var members = organizations.listOrganizationMembers(organizationId);
+        var next = current.change(request, members);
+        return current.impact(kb.getStatus(), next, targetStatus(kb, request), members);
+    }
+
+    /** 锁定同组织当前版本，避免覆盖预览后其他人提交的修改。 */
+    KbBaseEntity lockKb(String organizationId, Long kbId, Object expectedRevision) {
+        var kb = kbBaseDao.selectOne(new LambdaQueryWrapper<KbBaseEntity>()
+                .eq(KbBaseEntity::getOrganizationId, organizationId).eq(KbBaseEntity::getId, kbId)
+                .apply("deleted_flag = FALSE").last("FOR UPDATE"));
+        if (kb == null) {
+            throw DenApiException.notFound("知识库不存在或无权访问");
+        }
+        verifyRevision(kb, expectedRevision);
+        return kb;
+    }
+
+    /** 预览和保存共用同一版本判定。 */
+    private void verifyRevision(KbBaseEntity kb, Object expected) {
+        if (positiveId(expected) != kb.getRevision()) {
+            throw DenApiException.conflict("revision_conflict", "知识库已更新，请刷新后重新确认");
+        }
+    }
+
+    /** 标识与修订号必须是正整数，拒绝截断小数或溢出。 */
+    private long positiveId(Object raw) {
+        try {
+            long value = Long.parseLong(String.valueOf(raw));
+            if (value > 0) {
+                return value;
+            }
+        } catch (NumberFormatException ignored) {
+            // 统一处理缺失、非法和超范围值。
+        }
+        throw DenApiException.badRequest("invalid_revision", "请检查知识库编号和修订号");
+    }
+
+    /** 只接受当前支持的库级状态。 */
+    private String targetStatus(KbBaseEntity kb, Map<String, Object> request) {
+        String status = String.valueOf(request.getOrDefault("status", kb.getStatus()));
+        if (!Set.of("active", "archived").contains(status)) {
+            throw DenApiException.badRequest("invalid_status", "不支持的知识库状态");
+        }
+        return status;
+    }
+
+    /** 只读取该组织该库的授权。 */
+    private List<KbAccessEntity> rulesFor(String organizationId, Long kbId) {
+        return kbAccessDao.selectList(new LambdaQueryWrapper<KbAccessEntity>()
+                .eq(KbAccessEntity::getOrganizationId, organizationId).eq(KbAccessEntity::getKbId, kbId));
     }
 
     /**
@@ -183,7 +252,15 @@ public class KbBaseService {
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> updateKb(
             String organizationId, Long kbId, Map<String, Object> body, String actorId, String actorName) {
-        KbBaseEntity kb = requireKbInOrg(organizationId, kbId);
+        KbBaseEntity kb = lockKb(organizationId, kbId, body.get("expectedRevision"));
+        var rules = rulesFor(organizationId, kbId);
+        var current = KbAudience.from(kb.getVisibility(), rules);
+        var members = organizations.listOrganizationMembers(organizationId);
+        var next = current.change(body, members);
+        String oldStatus = kb.getStatus();
+        var before = toAdminKbVo(kb, rules, 0, 0);
+        kb.setStatus(targetStatus(kb, body));
+        kb.setVisibility(next.visibility());
         String name = trimToNull(asString(body.get("name")));
         if (name != null) {
             if (name.length() > 100) {
@@ -193,9 +270,6 @@ public class KbBaseService {
         }
         if (body.containsKey("description")) {
             kb.setDescription(trimToNull(asString(body.get("description"))));
-        }
-        if (body.containsKey("visibility")) {
-            kb.setVisibility(normalizeVisibility(asString(body.get("visibility"))));
         }
         if (body.containsKey("chunkSize")) {
             kb.setChunkSize(clampInt(body.get("chunkSize"), kb.getChunkSize(), 100, 4000));
@@ -224,19 +298,20 @@ public class KbBaseService {
         if (body.containsKey("mcpEnabled") && body.get("mcpEnabled") instanceof Boolean b) {
             kb.setMcpEnabled(b);
         }
-        kb.setUpdateUserId(actorId);
-        kb.setUpdateUserName(actorName);
-        kb.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
-        kbBaseDao.updateById(kb);
-
-        List<KbAccessEntity> rules;
-        if (body.containsKey("roles") || body.containsKey("memberIds") || body.containsKey("visibility")) {
-            rules = replaceAccessRules(organizationId, kbId, body, actorId);
-        } else {
-            rules = kbAccessDao.selectList(new LambdaQueryWrapper<KbAccessEntity>().eq(KbAccessEntity::getKbId, kbId));
+        if (!current.equals(next) || !before.equals(toAdminKbVo(kb, rules, 0, 0))) {
+            if (!current.equals(next)) {
+                rules = replaceAccessRules(organizationId, kbId, next, actorId);
+            }
+            kb.setRevision(Math.addExact(kb.getRevision(), 1));
+            kb.setUpdateUserId(actorId);
+            kb.setUpdateUserName(actorName);
+            kb.setUpdateTime(OffsetDateTime.now(ZoneOffset.UTC));
+            kbBaseDao.updateById(kb);
+            var impact = current.impact(oldStatus, next, kb.getStatus(), members);
+            auditLogService.record(organizationId, actorId, "kb.update", "knowledge_base", String.valueOf(kbId),
+                    Map.of("requestId", UlidGenerator.nextId("req"), "revision", kb.getRevision().toString(),
+                            "status", kb.getStatus(), "visibility", kb.getVisibility(), "impact", impact));
         }
-        auditLogService.record(organizationId, actorId, "kb.update", "knowledge_base", String.valueOf(kbId),
-                Map.of("kbNo", kb.getKbNo(), "name", kb.getName(), "visibility", kb.getVisibility()));
 
         Long docCount = kbDocumentDao.selectCount(new LambdaQueryWrapper<KbDocumentEntity>()
                 .eq(KbDocumentEntity::getKbId, kbId)
@@ -244,6 +319,13 @@ public class KbBaseService {
         Long chunkCount = kbChunkDao.selectCount(new LambdaQueryWrapper<KbChunkEntity>()
                 .eq(KbChunkEntity::getKbId, kbId));
         return toAdminKbVo(kb, rules, docCount.intValue(), chunkCount.intValue());
+    }
+
+    /** 兼容旧后台删除路径，但必须提交已确认的修订。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteAtRevision(String organizationId, Long kbId, Object revision, String actorId, String actorName) {
+        lockKb(organizationId, kbId, revision);
+        deleteKb(organizationId, kbId, actorId, actorName);
     }
 
     /**
@@ -256,6 +338,7 @@ public class KbBaseService {
         kbBaseDao.update(null, new LambdaUpdateWrapper<KbBaseEntity>()
                 .eq(KbBaseEntity::getId, kbId)
                 .setSql("deleted_flag = TRUE")
+                .setSql("revision = revision + 1")
                 .set(KbBaseEntity::getStatus, "archived")
                 .set(KbBaseEntity::getUpdateUserId, actorId)
                 .set(KbBaseEntity::getUpdateUserName, actorName)
@@ -268,7 +351,7 @@ public class KbBaseService {
         kbAccessDao.delete(new LambdaQueryWrapper<KbAccessEntity>().eq(KbAccessEntity::getKbId, kbId));
 
         auditLogService.record(organizationId, actorId, "kb.delete", "knowledge_base", String.valueOf(kbId),
-                Map.of("kbNo", kb.getKbNo(), "name", kb.getName()));
+                Map.of("requestId", UlidGenerator.nextId("req"), "revision", String.valueOf(kb.getRevision() + 1)));
     }
 
     /**
@@ -379,12 +462,14 @@ public class KbBaseService {
         return kb;
     }
 
-    private List<KbAccessEntity> replaceAccessRules(String organizationId, Long kbId, Map<String, Object> body, String actorId) {
-        kbAccessDao.delete(new LambdaQueryWrapper<KbAccessEntity>().eq(KbAccessEntity::getKbId, kbId));
+    /** 仅当规范化后的规则变化时替换。 */
+    private List<KbAccessEntity> replaceAccessRules(String organizationId, Long kbId, KbAudience audience, String actorId) {
+        kbAccessDao.delete(new LambdaQueryWrapper<KbAccessEntity>()
+                .eq(KbAccessEntity::getOrganizationId, organizationId).eq(KbAccessEntity::getKbId, kbId));
         List<KbAccessEntity> inserted = new ArrayList<>();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
 
-        for (String role : toStringList(body.get("roles"))) {
+        for (String role : audience.roles()) {
             KbAccessEntity rule = new KbAccessEntity();
             rule.setOrganizationId(organizationId);
             rule.setKbId(kbId);
@@ -397,7 +482,7 @@ public class KbBaseService {
             kbAccessDao.insert(rule);
             inserted.add(rule);
         }
-        for (String memberId : toStringList(body.get("memberIds"))) {
+        for (String memberId : audience.userIds()) {
             KbAccessEntity rule = new KbAccessEntity();
             rule.setOrganizationId(organizationId);
             rule.setKbId(kbId);
@@ -429,6 +514,8 @@ public class KbBaseService {
         vo.put("name", kb.getName());
         vo.put("description", kb.getDescription());
         vo.put("visibility", kb.getVisibility());
+        vo.put("revision", kb.getRevision().toString());
+        vo.put("userIds", memberIds);
         vo.put("roles", roles);
         vo.put("memberIds", memberIds);
         vo.put("chunkSize", kb.getChunkSize());
@@ -451,32 +538,11 @@ public class KbBaseService {
         return vo;
     }
 
-    private String normalizeVisibility(String vis) {
-        if (vis != null && !"restricted".equals(vis) && !"all_members".equals(vis)) {
-            throw DenApiException.badRequest("invalid_visibility", "不支持的知识库访问范围");
-        }
-        return "restricted".equalsIgnoreCase(vis) ? "restricted" : "all_members";
-    }
-
     private int clampInt(Object raw, int defaultVal, int min, int max) {
         if (raw instanceof Number n) {
             return Math.max(min, Math.min(max, n.intValue()));
         }
         return defaultVal;
-    }
-
-    private List<String> toStringList(Object raw) {
-        if (!(raw instanceof List<?> list)) {
-            return List.of();
-        }
-        Set<String> set = new LinkedHashSet<>();
-        for (Object item : list) {
-            String s = trimToNull(asString(item));
-            if (s != null) {
-                set.add(s);
-            }
-        }
-        return new ArrayList<>(set);
     }
 
     private String asString(Object val) {

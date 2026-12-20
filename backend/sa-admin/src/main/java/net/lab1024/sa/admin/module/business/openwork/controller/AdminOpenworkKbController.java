@@ -1,16 +1,21 @@
 package net.lab1024.sa.admin.module.business.openwork.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import net.lab1024.sa.admin.module.business.openwork.interceptor.AdminOrgScopeInterceptor;
+import net.lab1024.sa.base.common.code.UserErrorCode;
 import net.lab1024.sa.base.common.domain.ResponseDTO;
 import net.lab1024.sa.base.common.util.SmartRequestUtil;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,14 +46,40 @@ public class AdminOpenworkKbController {
     private final KbIngestionService ingestionService;
     private final KbRetrievalService retrievalService;
 
+    /** 版本冲突使用独立业务码，让后台保留草稿并提示刷新。 */
+    @ExceptionHandler(DenApiException.class)
+    public ResponseDTO<Void> handleKnowledgeError(DenApiException ex) {
+        return "revision_conflict".equals(ex.getCode())
+                ? ResponseDTO.error(UserErrorCode.KNOWLEDGE_REVISION_CONFLICT)
+                : ResponseDTO.userErrorParam(ex.getMessage());
+    }
+
+    /** 无成员目录资格时，禁止尝试枚举用户 ID。 */
+    private void checkDirectory(boolean directory, Map<String, Object> body) {
+        if (!directory && (body.containsKey("userIds") || body.containsKey("memberIds"))) {
+            throw DenApiException.forbidden("无权指定个人授权");
+        }
+    }
+
+    /** 列表和保存响应应用相同的成员信息可见性。 */
+    private Map<String, Object> project(Map<String, Object> kb, boolean directory) {
+        if (!directory) {
+            kb.remove("userIds");
+            kb.remove("memberIds");
+        }
+        return kb;
+    }
+
     @Operation(summary = "查询组织知识库列表")
     @GetMapping
     @SaCheckPermission("openwork:kb:query")
     public ResponseDTO<List<Map<String, Object>>> listKbs(
             @PathVariable("orgId") String orgId,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory,
             @RequestParam(value = "keyword", required = false) String keyword,
             @RequestParam(value = "visibility", required = false) String visibility) {
-        return ResponseDTO.ok(kbBaseService.listKbsForAdmin(orgId, keyword, visibility));
+        return ResponseDTO.ok(kbBaseService.listKbsForAdmin(orgId, keyword, visibility).stream()
+                .map(kb -> project(kb, directory)).toList());
     }
 
     @Operation(summary = "新建知识库")
@@ -56,8 +87,10 @@ public class AdminOpenworkKbController {
     @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<Map<String, Object>> createKb(
             @PathVariable("orgId") String orgId,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory,
             @RequestBody Map<String, Object> body) {
-        return ResponseDTO.ok(kbBaseService.createKb(orgId, body, currentActorId(), currentActorName()));
+        checkDirectory(directory, body);
+        return ResponseDTO.ok(project(kbBaseService.createKb(orgId, body, currentActorId(), currentActorName()), directory));
     }
 
     @Operation(summary = "更新知识库配置与权限")
@@ -66,8 +99,10 @@ public class AdminOpenworkKbController {
     public ResponseDTO<Map<String, Object>> updateKb(
             @PathVariable("orgId") String orgId,
             @PathVariable("kbId") Long kbId,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory,
             @RequestBody Map<String, Object> body) {
-        return ResponseDTO.ok(kbBaseService.updateKb(orgId, kbId, body, currentActorId(), currentActorName()));
+        checkDirectory(directory, body);
+        return ResponseDTO.ok(project(kbBaseService.updateKb(orgId, kbId, body, currentActorId(), currentActorName()), directory));
     }
 
     @Operation(summary = "更新知识库配置与权限（POST 兼容）")
@@ -76,8 +111,9 @@ public class AdminOpenworkKbController {
     public ResponseDTO<Map<String, Object>> updateKbPost(
             @PathVariable("orgId") String orgId,
             @PathVariable("kbId") Long kbId,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory,
             @RequestBody Map<String, Object> body) {
-        return ResponseDTO.ok(kbBaseService.updateKb(orgId, kbId, body, currentActorId(), currentActorName()));
+        return updateKb(orgId, kbId, directory, body);
     }
 
     @Operation(summary = "删除知识库")
@@ -85,8 +121,9 @@ public class AdminOpenworkKbController {
     @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<String> deleteKb(
             @PathVariable("orgId") String orgId,
+            @RequestParam(value = "expectedRevision", required = false) String expectedRevision,
             @PathVariable("kbId") Long kbId) {
-        kbBaseService.deleteKb(orgId, kbId, currentActorId(), currentActorName());
+        kbBaseService.deleteAtRevision(orgId, kbId, expectedRevision, currentActorId(), currentActorName());
         return ResponseDTO.ok();
     }
 
@@ -95,8 +132,9 @@ public class AdminOpenworkKbController {
     @SaCheckPermission("openwork:kb:manage")
     public ResponseDTO<String> deleteKbPost(
             @PathVariable("orgId") String orgId,
+            @RequestBody Map<String, Object> body,
             @PathVariable("kbId") Long kbId) {
-        kbBaseService.deleteKb(orgId, kbId, currentActorId(), currentActorName());
+        kbBaseService.deleteAtRevision(orgId, kbId, body.get("expectedRevision"), currentActorId(), currentActorName());
         return ResponseDTO.ok();
     }
 

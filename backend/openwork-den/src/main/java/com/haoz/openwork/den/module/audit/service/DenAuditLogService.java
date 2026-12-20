@@ -42,7 +42,9 @@ public class DenAuditLogService {
         entity.setTargetId(targetId);
         entity.setSummaryJson(toJson(summary));
         entity.setCreateTime(LocalDateTime.now());
-        auditLogDao.insert(entity);
+        if (auditLogDao.insert(entity) != 1) {
+            throw new IllegalStateException("审计写入失败");
+        }
     }
 
     /**
@@ -56,14 +58,15 @@ public class DenAuditLogService {
                         .last("LIMIT " + Math.max(1, Math.min(limit, 200))));
     }
 
+    /** 审计摘要必须完整落库，不能用空记录掩盖序列化错误。 */
     private String toJson(Map<String, Object> summary) {
         if (summary == null || summary.isEmpty()) {
             return "{}";
         }
         try {
             return objectMapper.writeValueAsString(summary);
-        } catch (Exception ex) {
-            return "{}";
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalStateException("审计摘要格式错误");
         }
     }
 }

@@ -21,6 +21,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.HandlerMapping;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -40,6 +41,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminOrgScopeInterceptor implements HandlerInterceptor {
 
+    public static final String DIRECTORY_ACCESS = "openwork.directoryAccess";
     private final DenOrganizationFacade organizations;
     private final RoleEmployeeService roleEmployees;
     private final RoleMenuService roleMenus;
@@ -68,7 +70,8 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
             SmartResponseUtil.write(response, ResponseDTO.userErrorParam("无权跨组织访问其他企业的数据"));
             return false;
         }
-        boolean knowledge = route.matches("/admin/openwork/den/org/\\{orgId}/(kbs|kb-graph|kb-metrics)(/.*)?");
+        boolean knowledge = route.matches("/admin/openwork/den/org/\\{orgId}/(kbs|kb-graph|kb-metrics|resources/preview|resources/effective-access)(/.*)?")
+                || route.equals("/admin/openwork/den/org/{orgId}/members");
         if (!bound || knowledge) {
             var roles = roleEmployees.getRoleIdList(employee.getEmployeeId());
             if (!bound && roles.stream().noneMatch(role -> "super_admin".equals(role.getRoleCode()))) {
@@ -76,7 +79,7 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
                 return false;
             }
             if (knowledge && (!organizations.isActiveOrganization(orgId)
-                    || !hasExplicitPermission(handler, roles.stream().map(RoleVO::getRoleId).toList()))) {
+                    || !hasExplicitPermission(request, handler, roles.stream().map(RoleVO::getRoleId).toList()))) {
                 SmartResponseUtil.write(response, ResponseDTO.userErrorParam("无权访问该组织的知识资料"));
                 return false;
             }
@@ -104,7 +107,7 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
     }
 
     /** 始终按实际角色查菜单，避免 SmartAdmin 的超级管理员全菜单投影被当作内容授权。 */
-    private boolean hasExplicitPermission(Object handler, java.util.List<Long> roleIds) {
+    private boolean hasExplicitPermission(HttpServletRequest request, Object handler, List<Long> roleIds) {
         if (!(handler instanceof HandlerMethod method)) {
             return false;
         }
@@ -116,6 +119,7 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
                 .filter(menu -> !Boolean.TRUE.equals(menu.getDisabledFlag()) && StringUtils.hasText(menu.getApiPerms()))
                 .flatMap(menu -> Arrays.stream(menu.getApiPerms().split(",")))
                 .map(String::trim).collect(Collectors.toSet());
+        request.setAttribute(DIRECTORY_ACCESS, permissions.contains("openwork:org:query"));
         return permissions.containsAll(Arrays.asList(required.value()));
     }
 

@@ -2,6 +2,7 @@ package net.lab1024.sa.admin.module.business.openwork.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenKnowledgeFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.mcp.domain.form.DenMcpConnectionSaveForm;
@@ -48,12 +49,14 @@ import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminInviteResult
 import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminMemberVO;
 import net.lab1024.sa.admin.module.business.openwork.domain.vo.AdminOrgVO;
 import net.lab1024.sa.admin.module.business.openwork.interceptor.AdminOrgScopeInterceptor;
+import net.lab1024.sa.base.common.code.UserErrorCode;
 import net.lab1024.sa.base.common.domain.ResponseDTO;
 import net.lab1024.sa.base.common.util.SmartRequestUtil;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -76,6 +79,7 @@ import java.util.Map;
 public class AdminOpenworkDenController {
 
     private final DenOrganizationFacade organizationFacade;
+    private final DenKnowledgeFacade knowledge;
     private final DenDesktopPolicyService desktopPolicyService;
     private final DenManagedResourceService managedResourceService;
     private final DenAuditLogService auditLogService;
@@ -90,7 +94,23 @@ public class AdminOpenworkDenController {
      */
     @ExceptionHandler(DenApiException.class)
     public ResponseDTO<Void> handleDenApiException(DenApiException ex) {
+        if ("revision_conflict".equals(ex.getCode())) {
+            return ResponseDTO.error(UserErrorCode.KNOWLEDGE_REVISION_CONFLICT);
+        }
         return ResponseDTO.userErrorParam(ex.getMessage());
+    }
+
+    /** 第一批仅支持知识库授权影响预览，目录权限单独判断。 */
+    @Operation(summary = "预览知识库授权变更影响")
+    @PostMapping("/org/{orgId}/resources/preview")
+    @SaCheckPermission("openwork:kb:manage")
+    public ResponseDTO<Map<String, Object>> previewAccess(
+            @PathVariable("orgId") String orgId, @RequestBody Map<String, Object> body,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory) {
+        if (!directory && (body.containsKey("userIds") || body.containsKey("memberIds"))) {
+            return ResponseDTO.error(UserErrorCode.NO_PERMISSION);
+        }
+        return ResponseDTO.ok(knowledge.previewAccess(orgId, body));
     }
 
     /**

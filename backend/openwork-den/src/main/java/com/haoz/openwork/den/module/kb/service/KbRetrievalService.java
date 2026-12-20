@@ -1,6 +1,8 @@
 package com.haoz.openwork.den.module.kb.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.kb.dao.KbBaseDao;
 import com.haoz.openwork.den.module.kb.dao.KbChunkDao;
 import com.haoz.openwork.den.module.kb.dao.KbDocumentDao;
@@ -22,7 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,6 +43,7 @@ public class KbRetrievalService {
     private static final Pattern TERM_PATTERN = Pattern.compile("[A-Za-z0-9_.-]{2,}|[\\u4e00-\\u9fa5]{2,}");
 
     private final KbBaseService kbBaseService;
+    private final DenOrganizationFacade organizations;
     private final KbBaseDao kbBaseDao;
     private final KbChunkDao chunkDao;
     private final KbDocumentDao documentDao;
@@ -61,10 +63,45 @@ public class KbRetrievalService {
             List<Long> requestedKbIds,
             int topK,
             boolean mcpOnly) {
-        List<Long> authorizedIds = kbBaseService.resolveAuthorizedKbIds(
-                organizationId, userId, memberRole, requestedKbIds, mcpOnly);
-        return executeRetrieval(organizationId, authorizedIds, query, topK, "hybrid",
-                KbEmbeddingClient.Context.search(organizationId, userId, authorizedIds));
+        if (requestedKbIds == null) throw DenApiException.badRequest("invalid_scope", "请明确选择检索范围");
+        return search(organizationId, userId, query, new KbScope("kbs", requestedKbIds, List.of()), topK, mcpOnly, null);
+    }
+
+    /** 将“全部”冻结为本次有权集合；指定文件要求库和文件逐个对应，同名不参与判定。 */
+    public KbScope resolveScope(String org, String user, KbScope requested, boolean mcp) {
+        List<Long> allowed = kbBaseService.resolveAuthorizedKbIds(org, user, null,
+                "allAuthorized".equals(requested.mode()) ? null : requested.kbIds(), mcp);
+        if (allowed.isEmpty()) throw DenApiException.notFound("资料不存在或无权访问");
+        if (requested.documentIds().isEmpty()) return new KbScope("kbs", allowed.stream().sorted().toList(), List.of());
+        var docs = documentDao.selectList(new LambdaQueryWrapper<KbDocumentEntity>()
+                .eq(KbDocumentEntity::getOrganizationId, org).in(KbDocumentEntity::getKbId, allowed)
+                .in(KbDocumentEntity::getId, requested.documentIds()).eq(KbDocumentEntity::getStatus, "ready")
+                .apply("deleted_flag = FALSE"));
+        if (docs.size() != requested.documentIds().size() || docs.stream().map(KbDocumentEntity::getKbId).distinct().count() != allowed.size()
+                || docs.stream().anyMatch(d -> !storage.available(d))) {
+            throw DenApiException.notFound("资料不存在或无权访问");
+        }
+        return requested;
+    }
+
+    /** 搜索与受管问答共享授权校验，轮次的截止时间和取消信号贯穿所有外发尝试。 */
+    public Map<String, Object> search(String org, String user, String query, KbScope requested, int topK,
+                                      boolean mcp, KbEmbeddingClient.Context turn) {
+        if (!StringUtils.hasText(query) || query.length() > 6000) throw DenApiException.badRequest("invalid_query", "请输入有效检索内容");
+        var scope = resolveScope(org, user, requested, mcp);
+        var context = turn == null ? KbEmbeddingClient.Context.search(org, user, scope.kbIds()) : turn;
+        if (!org.equals(context.org()) || !user.equals(context.user()) || !context.kbIds().containsAll(scope.kbIds())) {
+            throw DenApiException.forbidden("检索身份或范围不符");
+        }
+        Runnable guard = () -> {
+            context.recheck().run();
+            resolveScope(org, user, scope, mcp);
+        };
+        var checked = new KbEmbeddingClient.Context(org, user, scope.kbIds(), context.turnId(), context.deadline(), guard);
+        var result = executeRetrieval(org, scope.kbIds(), scope.documentIds().isEmpty() ? null : scope.documentIds(),
+                query, topK, "hybrid", checked);
+        guard.run();
+        return result;
     }
 
     /**
@@ -82,32 +119,16 @@ public class KbRetrievalService {
     /** 无后台操作员的内部检查仅运行本地检索。 */
     public Map<String, Object> hitTestForAdmin(String organizationId, List<Long> kbIds, String query,
                                                int topK, String mode, String operator) {
-        List<Long> targetIds;
-        if (kbIds != null && !kbIds.isEmpty()) {
-            targetIds = kbIds.stream()
-                    .filter(id -> {
-                        KbBaseEntity kb = kbBaseDao.selectById(id);
-                        return kb != null && !Boolean.TRUE.equals(kb.getDeletedFlag())
-                                && organizationId.equals(kb.getOrganizationId());
-                    })
-                    .toList();
-        } else {
-            targetIds = kbBaseDao.selectList(new LambdaQueryWrapper<KbBaseEntity>()
-                            .eq(KbBaseEntity::getOrganizationId, organizationId)
-                            .apply("deleted_flag = FALSE")
-                            .eq(KbBaseEntity::getStatus, "active"))
-                    .stream()
-                    .map(KbBaseEntity::getId)
-                    .toList();
-        }
+        if (kbIds == null || kbIds.isEmpty()) throw DenApiException.badRequest("invalid_scope", "请选择测试库");
+        var targetIds = kbIds.stream().distinct().sorted().toList();
         String safeMode = StringUtils.hasText(mode) ? mode.trim().toLowerCase() : "hybrid";
-        return executeRetrieval(organizationId, targetIds, query, topK, safeMode,
+        return executeRetrieval(organizationId, targetIds, null, query, topK, safeMode,
                 operator != null && operator.matches("admin:[0-9]+")
                         ? KbEmbeddingClient.Context.search(organizationId, operator, targetIds) : null);
     }
 
     private Map<String, Object> executeRetrieval(
-            String organizationId, List<Long> authorizedKbIds, String query, int topK, String mode,
+            String organizationId, List<Long> authorizedKbIds, List<Long> files, String query, int topK, String mode,
             KbEmbeddingClient.Context context) {
         int safeTopK = Math.max(1, Math.min(20, topK <= 0 ? 5 : topK));
         String cleanedQuery = query == null ? "" : query.trim();
@@ -125,27 +146,21 @@ public class KbRetrievalService {
 
         int recallLimit = Math.max(safeTopK * 4, 20);
         List<KbBaseEntity> targetKbs = kbBaseDao.selectList(
-                new LambdaQueryWrapper<KbBaseEntity>().in(KbBaseEntity::getId, authorizedKbIds));
+                new LambdaQueryWrapper<KbBaseEntity>().in(KbBaseEntity::getId, authorizedKbIds)
+                        .eq(KbBaseEntity::getOrganizationId, organizationId).eq(KbBaseEntity::getStatus, "active")
+                        .apply("deleted_flag = FALSE").orderByAsc(KbBaseEntity::getId));
+        if (targetKbs.size() != authorizedKbIds.size()) throw DenApiException.notFound("资料不存在或无权访问");
 
-        // 1. 向量检索路（按不同 embeddingProvider + model 分组查询，天然支持不同维度知识库共存）
+        // 不同库可能有不同上游审批，即使向量维度一致也分别校验。
         List<Map<String, Object>> vectorRows = new ArrayList<>();
         boolean usedVector = false;
         if (!"keyword".equals(mode) && context != null) {
-            Map<String, List<KbBaseEntity>> modelGroups = new LinkedHashMap<>();
             for (KbBaseEntity kb : targetKbs) {
-                if (StringUtils.hasText(kb.getEmbeddingProviderId()) && StringUtils.hasText(kb.getEmbeddingModel())) {
-                    String key = kb.getEmbeddingProviderId() + "::" + kb.getEmbeddingModel();
-                    modelGroups.computeIfAbsent(key, k -> new ArrayList<>()).add(kb);
-                }
-            }
-            for (List<KbBaseEntity> group : modelGroups.values()) {
-                KbBaseEntity sample = group.get(0);
-                Optional<float[]> qVec = embeddingClient.embed(
-                        context, sample.getEmbeddingProviderId(), sample.getEmbeddingModel(), cleanedQuery);
-                if (qVec.isPresent()) {
+                if (kb.getEmbeddingDim() == null || !StringUtils.hasText(kb.getEmbeddingModel())) continue;
+                var qVec = embeddingClient.embed(forLibrary(context, kb), kb.getEmbeddingProviderId(), kb.getEmbeddingModel(), cleanedQuery);
+                if (qVec.isPresent() && qVec.get().length == kb.getEmbeddingDim()) {
                     usedVector = true;
-                    List<Long> groupKbIds = group.stream().map(KbBaseEntity::getId).toList();
-                    vectorRows.addAll(vectorStore.searchByVector(organizationId, groupKbIds, qVec.get(), recallLimit));
+                    vectorRows.addAll(vectorStore.searchByVector(organizationId, List.of(kb.getId()), files, qVec.get(), recallLimit));
                 }
             }
             vectorRows.sort(Comparator.comparingDouble((Map<String, Object> m) -> toDouble(m.get("vectorScore"))).reversed());
@@ -155,11 +170,13 @@ public class KbRetrievalService {
         List<String> terms = extractTerms(cleanedQuery);
         List<Map<String, Object>> keywordRows = List.of();
         if (!"vector".equals(mode) || !usedVector) {
-            keywordRows = vectorStore.searchByKeyword(organizationId, authorizedKbIds, cleanedQuery, terms, recallLimit);
+            keywordRows = vectorStore.searchByKeyword(organizationId, authorizedKbIds, files, cleanedQuery, terms, recallLimit);
         }
 
         // 2.5 GraphRAG 第 3 路：仅对已构建图谱（graph_status = 'ready'）的授权库自动触发 2 跳子图扩展
-        GraphRecallResult graphRecall = recallByGraphSubgraph(organizationId, targetKbs, cleanedQuery, terms);
+        boolean graphAllowed = files == null && organizations.managedWork(organizationId) == DenOrganizationFacade.ManagedWork.LEGACY;
+        GraphRecallResult graphRecall = graphAllowed ? recallByGraphSubgraph(organizationId, targetKbs, cleanedQuery, terms)
+                : new GraphRecallResult(List.of(), List.of());
 
         // 3. 三路 RRF 倒数排名融合（向量 + 关键词 + 图谱 2 跳关联）
         Map<Long, CandidateHit> merged = new LinkedHashMap<>();
@@ -188,59 +205,67 @@ public class KbRetrievalService {
             hit.rrfScore += GRAPH_RRF_WEIGHT / (RRF_K + hit.graphRank);
         }
 
-        Map<Long, Boolean> verified = new LinkedHashMap<>();
-        merged.values().removeIf(hit -> !verified.computeIfAbsent(hit.documentId, id -> {
-            var doc = documentDao.selectById(id);
-            return doc != null && organizationId.equals(doc.getOrganizationId())
-                    && authorizedKbIds.contains(doc.getKbId()) && storage.available(doc);
-        }));
+        var verified = new LinkedHashMap<Long, KbDocumentEntity>();
+        if (!merged.isEmpty()) {
+            var ids = merged.values().stream().map(hit -> hit.documentId).distinct().toList();
+            documentDao.selectList(new LambdaQueryWrapper<KbDocumentEntity>().in(KbDocumentEntity::getId, ids)
+                    .eq(KbDocumentEntity::getOrganizationId, organizationId).in(KbDocumentEntity::getKbId, authorizedKbIds)
+                    .eq(KbDocumentEntity::getStatus, "ready").apply("deleted_flag = FALSE"))
+                    .stream().filter(storage::available).forEach(d -> verified.put(d.getId(), d));
+        }
+        merged.values().removeIf(hit -> !verified.containsKey(hit.documentId)
+                || !verified.get(hit.documentId).getKbId().equals(hit.kbId));
         List<CandidateHit> ranked = new ArrayList<>(merged.values());
         ranked.sort(Comparator.comparingDouble((CandidateHit h) -> h.rrfScore).reversed()
-                .thenComparingDouble((CandidateHit h) -> h.vectorScore + h.keywordScore).reversed());
+                .thenComparing(Comparator.comparingDouble((CandidateHit h) -> h.vectorScore + h.keywordScore).reversed())
+                .thenComparing(h -> h.id));
 
         List<CandidateHit> topCandidates = ranked.size() > recallLimit ? ranked.subList(0, recallLimit) : ranked;
 
-        // 4. 可选外部 Rerank 精排
-        KbBaseEntity rerankKb = targetKbs.stream()
-                .filter(k -> StringUtils.hasText(k.getRerankProviderId()) && StringUtils.hasText(k.getRerankModel()))
-                .findFirst()
-                .orElse(null);
+        // 模型打分不跨策略比较，只替换本库在融合排序中占用的位置。
         boolean usedRerank = false;
-        if (context != null && !"keyword".equals(mode) && targetKbs.size() == 1 && rerankKb != null && !topCandidates.isEmpty()) {
-            List<String> docTexts = topCandidates.stream()
-                    .map(h -> "qa".equals(h.chunkType) && StringUtils.hasText(h.question)
-                            ? h.question + "\n" + h.content
-                            : h.content)
-                    .toList();
-            Optional<Map<Integer, Double>> rerankScores = embeddingClient.rerank(
-                    context, rerankKb.getRerankProviderId(), rerankKb.getRerankModel(), cleanedQuery, docTexts);
-            if (rerankScores.isPresent()) {
-                usedRerank = true;
-                for (Map.Entry<Integer, Double> entry : rerankScores.get().entrySet()) {
-                    int idx = entry.getKey();
-                    if (idx >= 0 && idx < topCandidates.size()) {
-                        topCandidates.get(idx).rerankScore = entry.getValue();
-                    }
+        if (context != null && "hybrid".equals(mode)) {
+            for (var kb : targetKbs) {
+                if (!StringUtils.hasText(kb.getRerankModel())) continue;
+                var group = new ArrayList<>(topCandidates.stream().filter(h -> kb.getId().equals(h.kbId)).toList());
+                if (group.isEmpty()) continue;
+                var scores = embeddingClient.rerank(forLibrary(context, kb), kb.getRerankProviderId(),
+                        kb.getRerankModel(), cleanedQuery, group.stream().map(h -> h.content).toList());
+                if (scores.isEmpty()) continue;
+                scores.get().forEach((i, score) -> group.get(i).rerankScore = score);
+                group.sort(Comparator.comparing(h -> h.rerankScore, Comparator.nullsLast(Comparator.reverseOrder())));
+                int next = 0;
+                for (int i = 0; i < topCandidates.size(); i++) {
+                    if (kb.getId().equals(topCandidates.get(i).kbId)) topCandidates.set(i, group.get(next++));
                 }
-                topCandidates.sort(Comparator.comparingDouble((CandidateHit h) -> h.rerankScore != null ? h.rerankScore : 0.0).reversed());
+                usedRerank = true;
             }
         }
 
         List<Map<String, Object>> hits = new ArrayList<>();
         int limit = Math.min(safeTopK, topCandidates.size());
         for (int i = 0; i < limit; i++) {
-            hits.add(topCandidates.get(i).toMap(i + 1));
+            var candidate = topCandidates.get(i);
+            var row = candidate.toMap(i + 1);
+            row.put("sourceVersion", verified.get(candidate.documentId).getDocNo());
+            hits.add(row);
         }
 
         boolean graphEnhanced = !graphRecall.rows().isEmpty() || !graphRecall.paths().isEmpty();
         String actualMode = usedVector
-                ? (usedRerank ? "hybrid_rerank" : (graphEnhanced ? "hybrid_graph" : "hybrid"))
-                : (graphEnhanced ? "keyword_graph" : "keyword_only");
+                ? ("vector".equals(mode) ? "vector" : usedRerank ? "hybrid_rerank" : graphEnhanced ? "hybrid_graph" : "hybrid")
+                : (usedRerank ? "keyword_rerank" : graphEnhanced ? "keyword_graph" : "keyword_only");
         response.put("retrievalMode", actualMode);
         response.put("graphEnhanced", graphEnhanced);
         response.put("graphPaths", graphRecall.paths());
         response.put("hits", hits);
         return response;
+    }
+
+    /** 以库为最小策略组，保留整轮重验与截止时间。 */
+    private KbEmbeddingClient.Context forLibrary(KbEmbeddingClient.Context context, KbBaseEntity kb) {
+        return new KbEmbeddingClient.Context(context.org(), context.user(), List.of(kb.getId()), context.turnId(),
+                context.deadline(), context.recheck());
     }
 
     /**
@@ -285,27 +310,32 @@ public class KbRetrievalService {
                     }
                 }
             }
-            if (nodeMap.isEmpty()) {
+            if (nodeMap.isEmpty() || nodeMap.values().stream().anyMatch(n -> !organizationId.equals(n.getOrganizationId())
+                    || !kb.getId().equals(n.getKbId())) || edgeMap.values().stream().anyMatch(e ->
+                    !organizationId.equals(e.getOrganizationId()) || !kb.getId().equals(e.getKbId()))) {
                 continue;
             }
+            Set<String> pendingPaths = new LinkedHashSet<>();
             // 组装人类可读的跨文档/实体关联路径（最多 5 条）
             for (KbGraphEdgeEntity edge : edgeMap.values()) {
-                if (pathSet.size() >= 5) {
+                if (pathSet.size() + pendingPaths.size() >= 5) {
                     break;
                 }
                 KbGraphNodeEntity src = nodeMap.get(edge.getSourceNodeId());
                 KbGraphNodeEntity tgt = nodeMap.get(edge.getTargetNodeId());
                 if (src != null && tgt != null) {
-                    pathSet.add(src.getName() + " → " + relationLabel(edge.getRelationType()) + " → " + tgt.getName());
+                    pendingPaths.add(src.getName() + " → " + relationLabel(edge.getRelationType()) + " → " + tgt.getName());
                 }
             }
             // 收集 2 跳子图触达的 L2 文档 ID，拉取对应已启用分块参与三路 RRF 融合
             Set<Long> docIds = new LinkedHashSet<>();
             for (KbGraphNodeEntity node : nodeMap.values()) {
-                if (Integer.valueOf(2).equals(node.getLayer()) && StringUtils.hasText(node.getRefId())) {
+                if (Integer.valueOf(2).equals(node.getLayer())) {
                     try {
-                        docIds.add(Long.parseLong(node.getRefId().trim()));
+                        docIds.add(Long.parseLong(node.getRefId()));
                     } catch (NumberFormatException ignored) {
+                        docIds.clear();
+                        break;
                     }
                 }
             }
@@ -316,10 +346,12 @@ public class KbRetrievalService {
             for (KbDocumentEntity doc : documentDao.selectList(new LambdaQueryWrapper<KbDocumentEntity>()
                     .in(KbDocumentEntity::getId, docIds)
                     .eq(KbDocumentEntity::getKbId, kb.getId())
+                    .eq(KbDocumentEntity::getOrganizationId, organizationId)
+                    .eq(KbDocumentEntity::getStatus, "ready")
                     .apply("deleted_flag = FALSE"))) {
-                docMap.put(doc.getId(), doc);
+                if (storage.available(doc)) docMap.put(doc.getId(), doc);
             }
-            if (docMap.isEmpty()) {
+            if (docMap.size() != docIds.size()) {
                 continue;
             }
             List<KbChunkEntity> chunks = chunkDao.selectList(new LambdaQueryWrapper<KbChunkEntity>()
@@ -329,6 +361,8 @@ public class KbRetrievalService {
                     .apply("enabled = TRUE")
                     .orderByAsc(KbChunkEntity::getChunkIndex)
                     .last("LIMIT 10"));
+            if (chunks.stream().map(KbChunkEntity::getDocumentId).distinct().count() != docIds.size()) continue;
+            pathSet.addAll(pendingPaths);
             int rankIdx = 0;
             for (KbChunkEntity c : chunks) {
                 KbDocumentEntity doc = docMap.get(c.getDocumentId());

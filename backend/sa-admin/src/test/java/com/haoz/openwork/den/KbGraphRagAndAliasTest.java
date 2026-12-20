@@ -1,5 +1,6 @@
 package com.haoz.openwork.den;
 
+import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.bi.service.BiQueryService;
 import com.haoz.openwork.den.module.kb.dao.KbBaseDao;
 import com.haoz.openwork.den.module.kb.domain.entity.KbBaseEntity;
@@ -7,6 +8,7 @@ import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbGraphMetricService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
+import com.haoz.openwork.den.module.kb.service.KbScope;
 import com.haoz.openwork.den.module.kb.store.KbGraphStore;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import net.lab1024.sa.admin.AdminApplication;
@@ -22,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * V2.2 GraphRAG 2 跳子图三路融合检索、权限隔离与指标同义词别名匹配回归测试。
@@ -116,11 +119,13 @@ class KbGraphRagAndAliasTest {
         assertThat(hits.stream().map(h -> String.valueOf(h.get("fileName"))).toList())
                 .contains("发票审核细则.md");
 
-        // 2. 无权限成员检索同一知识库：必须返回空命中与空图谱路径
-        Map<String, Object> deniedRes = retrievalService.searchForMember(
-                orgId, denied, "member", "出差住宿标准", List.of(kbId), 5, false);
-        assertThat((List<?>) deniedRes.get("hits")).isEmpty();
-        assertThat((List<?>) deniedRes.get("graphPaths")).isEmpty();
+        var selected = retrievalService.search(orgId, allowed, "出差住宿标准",
+                new KbScope("documents", List.of(kbId), List.of(docAId)), 5, false, null);
+        assertThat((List<?>) selected.get("graphPaths")).isEmpty();
+        assertThat(selected.toString()).doesNotContain("发票审核细则.md");
+        assertThatThrownBy(() -> retrievalService.searchForMember(
+                orgId, denied, "member", "出差住宿标准", List.of(kbId), 5, false))
+                .isInstanceOfSatisfying(DenApiException.class, e -> assertThat(e.getHttpStatus()).isEqualTo(404));
     }
 
     @Test

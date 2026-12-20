@@ -12,6 +12,30 @@
         WHERE id = #{chunkId}
     </update>
 
+    <!-- 先约束租户、授权库、当前版本和启用分块；显式空文件集永远不扩大为整库。 -->
+    <sql id="visibleChunks">
+        FROM knowledge.kb_chunk c
+        JOIN knowledge.kb_document d ON d.id=c.document_id AND d.kb_id=c.kb_id
+             AND d.organization_id=c.organization_id AND d.status='ready' AND NOT d.deleted_flag
+        JOIN knowledge.kb_base k ON k.id=c.kb_id AND k.organization_id=c.organization_id
+             AND k.status='active' AND NOT k.deleted_flag
+        WHERE c.organization_id=#{organizationId} AND c.enabled
+        <choose>
+            <when test="kbIds != null and kbIds.size() > 0">
+                AND c.kb_id IN <foreach collection="kbIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </when>
+            <otherwise>AND FALSE</otherwise>
+        </choose>
+        <if test="documentIds != null">
+            <choose>
+                <when test="documentIds.size() > 0">
+                    AND c.document_id IN <foreach collection="documentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+                </when>
+                <otherwise>AND FALSE</otherwise>
+            </choose>
+        </if>
+    </sql>
+
     <!-- 权限预过滤后的 pgvector 余弦相似度检索 -->
     <select id="searchByVector" resultType="java.util.LinkedHashMap">
         SELECT c.id,
@@ -26,18 +50,10 @@
                d.file_name AS "fileName",
                k.name AS "kbName",
                GREATEST(0.0, 1.0 - (c.embedding OPERATOR(public.&lt;=&gt;) CAST(#{queryVectorLiteral} AS public.vector))) AS "vectorScore"
-        FROM knowledge.kb_chunk c
-        INNER JOIN knowledge.kb_document d ON d.id = c.document_id AND d.deleted_flag = FALSE
-        INNER JOIN knowledge.kb_base k ON k.id = c.kb_id AND k.deleted_flag = FALSE
-        WHERE c.organization_id = #{organizationId}
-          AND c.enabled = TRUE
+        <include refid="visibleChunks"/>
           AND c.embedding IS NOT NULL
           AND c.embedding_dim = #{queryDim}
-          AND c.kb_id IN
-          <foreach collection="kbIds" item="kid" open="(" separator="," close=")">
-              #{kid}
-          </foreach>
-        ORDER BY c.embedding OPERATOR(public.&lt;=&gt;) CAST(#{queryVectorLiteral} AS public.vector) ASC
+        ORDER BY c.embedding OPERATOR(public.&lt;=&gt;) CAST(#{queryVectorLiteral} AS public.vector) ASC, c.id ASC
         LIMIT #{limit}
     </select>
 
@@ -60,26 +76,18 @@
                    <if test="terms != null and terms.size() > 0">
                    + (
                        <foreach collection="terms" item="term" separator=" + ">
-                           CASE WHEN c.search_text ILIKE CONCAT('%', #{term}, '%') THEN 0.25 ELSE 0.0 END
+                           CASE WHEN strpos(lower(c.search_text),lower(#{term})) &gt; 0 THEN 0.25 ELSE 0.0 END
                        </foreach>
                    )
                    </if>
                ) AS "keywordScore"
-        FROM knowledge.kb_chunk c
-        INNER JOIN knowledge.kb_document d ON d.id = c.document_id AND d.deleted_flag = FALSE
-        INNER JOIN knowledge.kb_base k ON k.id = c.kb_id AND k.deleted_flag = FALSE
-        WHERE c.organization_id = #{organizationId}
-          AND c.enabled = TRUE
-          AND c.kb_id IN
-          <foreach collection="kbIds" item="kid" open="(" separator="," close=")">
-              #{kid}
-          </foreach>
+        <include refid="visibleChunks"/>
           AND (
               public.word_similarity(CAST(#{query} AS text), c.search_text) &gt; 0.08
-              OR c.search_text ILIKE CONCAT('%', #{query}, '%')
+              OR strpos(lower(c.search_text),lower(#{query})) &gt; 0
               <if test="terms != null and terms.size() > 0">
                   <foreach collection="terms" item="term">
-                      OR c.search_text ILIKE CONCAT('%', #{term}, '%')
+                      OR strpos(lower(c.search_text),lower(#{term})) &gt; 0
                   </foreach>
               </if>
           )

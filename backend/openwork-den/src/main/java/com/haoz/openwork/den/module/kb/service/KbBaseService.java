@@ -421,7 +421,8 @@ public class KbBaseService implements DenKnowledgeFacade {
     public List<Long> resolveAuthorizedKbIds(
             String organizationId, String userId, String memberRole, List<Long> requestedKbIds, boolean mcpOnly) {
         var member = organizations.requireActiveMembership(organizationId, userId);
-        if ((requestedKbIds != null && requestedKbIds.isEmpty())
+        if ((requestedKbIds != null && (requestedKbIds.isEmpty() || requestedKbIds.stream().anyMatch(id -> id == null || id < 1)
+                || requestedKbIds.stream().distinct().count() != requestedKbIds.size()))
                 || organizations.managedWork(organizationId) == DenOrganizationFacade.ManagedWork.DISABLED) {
             return List.of();
         }
@@ -445,7 +446,7 @@ public class KbBaseService implements DenKnowledgeFacade {
         var allowed = activeKbs.stream()
                 .filter(kb -> !KbAudience.from(kb.getVisibility(), grants.getOrDefault(kb.getId(), List.of()))
                         .sources(kb.getStatus(), userId, member.getRole()).isEmpty())
-                .map(KbBaseEntity::getId).toList();
+                .map(KbBaseEntity::getId).sorted().toList();
         return requestedKbIds == null || allowed.containsAll(requestedKbIds) ? allowed : List.of();
     }
 

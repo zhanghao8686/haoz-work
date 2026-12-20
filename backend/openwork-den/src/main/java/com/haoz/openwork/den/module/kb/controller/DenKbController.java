@@ -8,6 +8,7 @@ import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.kb.service.KbMcpToolExtension;
 import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
+import com.haoz.openwork.den.module.kb.service.KbScope;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -79,13 +80,16 @@ public class DenKbController {
      */
     @PostMapping("/search")
     public Map<String, Object> search(@RequestBody(required = false) Map<String, Object> body) {
-        DenRequestContext ctx = DenRequestContextHolder.require();
-        Map<String, Object> safeBody = body != null ? body : Map.of();
-        String query = safeBody.get("query") == null ? "" : String.valueOf(safeBody.get("query")).trim();
-        int topK = safeBody.get("topK") instanceof Number n ? n.intValue() : 5;
-        List<Long> kbIds = safeBody.containsKey("kbIds") ? parseLongList(safeBody.get("kbIds")) : null;
-        return kbRetrievalService.searchForMember(
-                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), query, kbIds, topK, false);
+        return retrieve(DenRequestContextHolder.require(), body == null ? Map.of() : body, false);
+    }
+
+    /** 目录搜索和内置工具共用同一套范围校验；工具还须核对库的 MCP 开关。 */
+    private Map<String, Object> retrieve(DenRequestContext ctx, Map<String, Object> body, boolean mcp) {
+        if (!(body.get("query") instanceof String query)) {
+            throw DenApiException.badRequest("invalid_query", "请输入检索内容");
+        }
+        return kbRetrievalService.search(ctx.getOrganizationId(), ctx.getUserId(), query,
+                KbScope.parse(body), KbScope.topK(body), mcp, null);
     }
 
     /**
@@ -96,13 +100,12 @@ public class DenKbController {
         DenRequestContext ctx = DenRequestContextHolder.require();
         Map<String, Object> safeBody = body != null ? body : Map.of();
         String question = safeBody.get("question") == null ? "" : String.valueOf(safeBody.get("question")).trim();
-        int topK = safeBody.get("topK") instanceof Number n ? n.intValue() : 5;
-        List<Long> kbIds = safeBody.containsKey("kbIds") ? parseLongList(safeBody.get("kbIds")) : null;
+        KbScope scope = KbScope.parse(safeBody);
 
         SseEmitter emitter = new SseEmitter(60_000L);
         try {
-            Map<String, Object> searchRes = kbRetrievalService.searchForMember(
-                    ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), question, kbIds, topK, false);
+            Map<String, Object> searchRes = kbRetrievalService.search(
+                    ctx.getOrganizationId(), ctx.getUserId(), question, scope, KbScope.topK(safeBody), false, null);
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> hits = (List<Map<String, Object>>) searchRes.getOrDefault("hits", List.of());
 
@@ -174,12 +177,14 @@ public class DenKbController {
                         "type", "object",
                         "properties", Map.of(
                                 "query", Map.of("type", "string", "description", "要查询的自然语言问题或关键词"),
-                                "kbIds", Map.of(
-                                        "type", "array",
-                                        "items", Map.of("type", "string"),
-                                        "description", "可选，限定检索的知识库 ID 列表"),
-                                "topK", Map.of("type", "integer", "description", "可选，返回条数（1~20，默认 5）")),
-                        "required", List.of("query"))));
+                                "scope", Map.of("type", "object", "required", List.of("mode"),
+                                        "description", "按用户选择检索：全部授权库、指定库，或指定库及文件。禁止自动扩大范围。",
+                                        "additionalProperties", false, "properties", Map.of(
+                                                "mode", Map.of("enum", List.of("allAuthorized", "kbs", "documents")),
+                                                "kbIds", Map.of("type", "array", "minItems", 1, "items", Map.of("type", "string")),
+                                                "documentIds", Map.of("type", "array", "minItems", 1, "items", Map.of("type", "string")))),
+                                "topK", Map.of("type", "integer", "minimum", 1, "maximum", 20, "default", 5)),
+                        "required", List.of("query", "scope"))));
         for (KbMcpToolExtension ext : mcpToolExtensions) {
             List<Map<String, Object>> extra = ext.listTools(ctx);
             if (extra != null) {
@@ -208,12 +213,7 @@ public class DenKbController {
                 return mcpTextResult(id, Map.of("total", filtered.size(), "items", filtered));
             }
             if ("kb_search".equals(toolName)) {
-                String query = arguments.get("query") == null ? "" : String.valueOf(arguments.get("query")).trim();
-                int topK = arguments.get("topK") instanceof Number n ? n.intValue() : 5;
-                List<Long> kbIds = arguments.containsKey("kbIds") ? parseLongList(arguments.get("kbIds")) : null;
-                Map<String, Object> res = kbRetrievalService.searchForMember(
-                        ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), query, kbIds, topK, true);
-                return mcpTextResult(id, res);
+                return mcpTextResult(id, retrieve(ctx, arguments, true));
             }
             for (KbMcpToolExtension ext : mcpToolExtensions) {
                 Optional<Map<String, Object>> extRes = ext.tryCallTool(toolName, arguments, ctx);
@@ -290,23 +290,4 @@ public class DenKbController {
         return sb.toString();
     }
 
-    /** 只有省略字段才使用旧端的默认范围，错误或空列表不能回退到所有库。 */
-    private List<Long> parseLongList(Object raw) {
-        if (!(raw instanceof List<?> list) || list.isEmpty()) {
-            throw DenApiException.badRequest("invalid_scope", "请选择有效的知识库");
-        }
-        List<Long> ids = new ArrayList<>();
-        for (Object item : list) {
-            try {
-                long id = Long.parseLong(String.valueOf(item).trim());
-                if (id < 1) {
-                    throw DenApiException.badRequest("invalid_scope", "知识库编号无效");
-                }
-                ids.add(id);
-            } catch (NumberFormatException ex) {
-                throw DenApiException.badRequest("invalid_scope", "知识库编号无效");
-            }
-        }
-        return ids;
-    }
 }

@@ -26,11 +26,11 @@ public interface KbVectorStore {
      * 权限预过滤后的向量余弦检索。
      */
     List<Map<String, Object>> searchByVector(
-            String organizationId, List<Long> authorizedKbIds, float[] queryVector, int limit);
+            String organizationId, List<Long> authorizedKbIds, List<Long> documentIds, float[] queryVector, int limit);
 
     /**
      * 权限预过滤后的中文关键词检索（无向量时独立兜底）。
      */
     List<Map<String, Object>> searchByKeyword(
-            String organizationId, List<Long> authorizedKbIds, String query, List<String> terms, int limit);
+            String organizationId, List<Long> authorizedKbIds, List<Long> documentIds, String query, List<String> terms, int limit);
 }

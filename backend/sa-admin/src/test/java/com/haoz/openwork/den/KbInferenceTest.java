@@ -6,6 +6,8 @@ import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbEmbeddingClient;
 import com.haoz.openwork.den.module.kb.service.KbInferencePolicy;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
+import com.haoz.openwork.den.module.kb.service.KbRetrievalService;
+import com.haoz.openwork.den.module.kb.service.KbScope;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import com.haoz.openwork.gateway.api.GatewayInferenceFacade.Purpose;
 import com.haoz.openwork.gateway.module.access.domain.form.GwModelAccessRuleForm;
@@ -31,6 +33,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -61,6 +64,8 @@ class KbInferenceTest {
     private final List<String> calls = new CopyOnWriteArrayList<>();
     private final CountDownLatch received = new CountDownLatch(1), release = new CountDownLatch(1);
     private volatile int status = 200;
+    @Autowired private KbRetrievalService retrieval;
+    private final List<String> sent = new CopyOnWriteArrayList<>();
     private final String turn = UUID.randomUUID().toString();
 
     /** 以真实组织、库和两条独立目录记录建立受控路由。 */
@@ -73,7 +78,7 @@ class KbInferenceTest {
             try (exchange) {
                 String path = exchange.getRequestURI().getPath();
                 calls.add(path);
-                exchange.getRequestBody().readAllBytes();
+                sent.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 if (status == 0) {
                     received.countDown();
                     try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
@@ -137,6 +142,47 @@ class KbInferenceTest {
     private KbEmbeddingClient.Context employee() {
         return new KbEmbeddingClient.Context(f.org(), f.employee(), List.of(f.library()), turn,
                 Instant.now().plusSeconds(10), () -> {});
+    }
+
+    /** 同一查询不同来源策略分别授权，向量、关键词排序必须从强到弱。 */
+    @Test
+    void ranksAndIsolatesBeforeRerank() {
+        var second = Long.parseLong(libraries.createKb(f.org(), Map.of("name","另一范围","visibility","all_members"),
+                "admin:1","测试").get("id").toString());
+        documents.uploadAndProcessDocument(f.org(), second, "差旅报销管理办法.txt",
+                "住宿 OTHER-SCOPE".getBytes(StandardCharsets.UTF_8), "direct", 500, 0, null, false, "admin:1", "测试");
+        var strongest = documents.uploadAndProcessDocument(f.org(), f.library(), "标准.txt",
+                "住宿".getBytes(StandardCharsets.UTF_8), "direct", 500, 0, null, false, "admin:1", "测试");
+        var hits = (List<?>) retrieval.hitTestForAdmin(f.org(),List.of(f.library()),"住宿",2,"keyword").get("hits");
+        assertThat(((Map<?,?>)hits.get(0)).get("documentId")).isEqualTo(strongest.get("id"));
+        db.update("update knowledge.kb_base set rerank_provider_id=?, rerank_model='gwm_primary', " +
+                "embedding_provider_id=?, embedding_model='gwm_primary', embedding_dim=2 where id in (?,?)", primary, primary, f.library(), second);
+        db.update("update knowledge.kb_chunk set embedding='[1,2]'::public.vector, embedding_dim=2 where document_id=?", f.document());
+        db.update("update knowledge.kb_chunk set embedding='[2,1]'::public.vector, embedding_dim=2 where document_id=?",
+                Long.parseLong(strongest.get("id").toString()));
+        policy.setRules(List.of(rule("primary", Purpose.ADMIN_EMBED, null)));
+        var nearest = (List<?>) retrieval.hitTestForAdmin(f.org(), List.of(f.library()), "住宿", 2, "vector", "admin:1").get("hits");
+        assertThat(((Map<?,?>)nearest.get(0)).get("documentId")).isEqualTo(String.valueOf(f.document()));
+        sent.clear();
+        policy.setRules(List.of(rule("primary", Purpose.QUERY_EMBED, null), rule("primary", Purpose.RERANK, null)));
+        var res = retrieval.searchForMember(f.org(),f.employee(),"member","住宿",List.of(f.library(),second),5,false);
+        assertThat(res.toString()).contains("OTHER-SCOPE");
+        assertThat(sent).hasSize(2);
+        assertThat(sent.get(1)).contains("400 元").doesNotContain("OTHER-SCOPE");
+        sent.clear();
+        var subset = new KbScope("documents", List.of(f.library()), List.of(Long.parseLong(strongest.get("id").toString())));
+        var selected = retrieval.search(f.org(), f.employee(), "住宿", subset, 5, false, null);
+        assertThat((List<?>) selected.get("hits")).hasSize(1);
+        assertThat(sent).hasSize(2).allMatch(s -> !s.contains("400 元") && !s.contains("OTHER-SCOPE"));
+        db.update("update knowledge.kb_base set rerank_provider_id=?,rerank_model='gwm_backup' where id=?", backup, second);
+        policy.setRules(List.of(rule("primary", Purpose.RERANK, null),
+                new KbInferencePolicy.Rule(f.org(), Set.of(second), "knowledge", Purpose.RERANK, backup,
+                        "gwm_backup", "backup", address + "/backup/v1", null, null, Set.of())));
+        sent.clear();
+        retrieval.searchForMember(f.org(), f.employee(), "member", "住宿", List.of(second, f.library()), 5, false);
+        assertThat(sent).hasSize(2);
+        assertThat(sent.get(0)).contains("400 元").doesNotContain("OTHER-SCOPE");
+        assertThat(sent.get(1)).contains("OTHER-SCOPE").doesNotContain("400 元");
     }
 
     /** 无审批、无权、禁用和无预算均不外发。 */

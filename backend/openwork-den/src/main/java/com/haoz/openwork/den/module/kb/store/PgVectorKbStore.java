@@ -44,20 +44,20 @@ public class PgVectorKbStore implements KbVectorStore {
 
     @Override
     public List<Map<String, Object>> searchByVector(
-            String organizationId, List<Long> authorizedKbIds, float[] queryVector, int limit) {
+            String organizationId, List<Long> authorizedKbIds, List<Long> documentIds, float[] queryVector, int limit) {
         if (authorizedKbIds == null || authorizedKbIds.isEmpty() || queryVector == null || queryVector.length == 0) {
             return List.of();
         }
-        return chunkDao.searchByVector(organizationId, authorizedKbIds, toPgVectorLiteral(queryVector), queryVector.length, limit);
+        return chunkDao.searchByVector(organizationId, authorizedKbIds, documentIds, toPgVectorLiteral(queryVector), queryVector.length, limit);
     }
 
     @Override
     public List<Map<String, Object>> searchByKeyword(
-            String organizationId, List<Long> authorizedKbIds, String query, List<String> terms, int limit) {
+            String organizationId, List<Long> authorizedKbIds, List<Long> documentIds, String query, List<String> terms, int limit) {
         if (authorizedKbIds == null || authorizedKbIds.isEmpty() || query == null || query.isBlank()) {
             return List.of();
         }
-        return chunkDao.searchByKeyword(organizationId, authorizedKbIds, query.trim(), terms, limit);
+        return chunkDao.searchByKeyword(organizationId, authorizedKbIds, documentIds, query.trim(), terms, limit);
     }
 
     /**

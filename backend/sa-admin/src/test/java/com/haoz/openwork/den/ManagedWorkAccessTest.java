@@ -53,6 +53,46 @@ class ManagedWorkAccessTest {
     private ManagedKnowledgeFixture sample;
     private String bearer;
 
+    /** 对外请求必须明确范围，不能丢掉非法编号后扩大到其他文档。 */
+    @Test
+    void explicitFileScopeCannotExpand() throws Exception {
+        policy("{\"knowledgeChat\":true}");
+        var kb = Long.toString(sample.library());
+        var doc = Long.toString(sample.document());
+        var extra = documents.uploadAndProcessDocument(sample.org(), sample.library(), "差旅报销管理办法.txt",
+                "城市 A 住宿限额 777 元".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "direct", 400, 0, null, false, "admin:1", "测试");
+        var scope = Map.of("mode", "documents", "kbIds", List.of(kb), "documentIds", List.of(doc));
+        search(Map.of("query", "住宿", "scope", scope)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.hits.length()").value(1)).andExpect(jsonPath("$.hits[0].documentId").value(doc))
+                .andExpect(content().string(not(containsString("777 元")))).andExpect(jsonPath("$.graphEnhanced").value(false));
+        search(Map.of("query", "住宿", "scope", Map.of("mode","allAuthorized"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.hits.length()").value(2));
+        search(Map.of("query","住宿")).andExpect(status().isBadRequest());
+        search(Map.of("query","住宿", "kbIds", List.of("99"), "scope", scope)).andExpect(status().isBadRequest());
+        search(Map.of("query","住宿", "scope", Map.of("mode","documents","kbIds",List.of(kb),
+                "documentIds",List.of()))).andExpect(status().isBadRequest());
+        search(Map.of("query","住宿", "scope", Map.of("mode","documents","kbIds",List.of(kb),
+                "documentIds",List.of(doc,"9223372036854775807")))).andExpect(status().isNotFound());
+        for (var invalid : List.of("9223372036854775808", kb, 0, false, 1.2)) {
+            search(Map.of("query","住宿", "scope", Map.of("mode","kbs","kbIds",List.of(kb, invalid))))
+                    .andExpect(status().isBadRequest());
+        }
+        for (var top : List.of(0, 21, 2.5, "3")) {
+            search(Map.of("query","住宿", "topK", top, "scope", scope)).andExpect(status().isBadRequest());
+        }
+        jdbc.update("update knowledge.kb_document set status='indexing' where id=?", Long.parseLong(extra.get("id").toString()));
+        jdbc.update("update knowledge.kb_chunk set enabled=false where document_id=?", sample.document());
+        search(Map.of("query","住宿","kbIds",List.of(kb))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.hits.length()").value(0));
+    }
+
+    /** 使用真实 JSON 反序列化和员工身份。 */
+    private org.springframework.test.web.servlet.ResultActions search(Map<String, ?> request) throws Exception {
+        return mvc.perform(post("/v1/kb/search").header("Authorization", bearer)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(request)));
+    }
+
     /** 每次使用新的独立身份。 */
     @BeforeEach
     void prepare() {

@@ -31,6 +31,7 @@ public interface KbChunkDao extends BaseMapper<KbChunkEntity> {
     List<Map<String, Object>> searchByVector(
             @Param("organizationId") String organizationId,
             @Param("kbIds") List<Long> kbIds,
+            @Param("documentIds") List<Long> documentIds,
             @Param("queryVectorLiteral") String queryVectorLiteral,
             @Param("queryDim") Integer queryDim,
             @Param("limit") int limit);
@@ -41,6 +42,7 @@ public interface KbChunkDao extends BaseMapper<KbChunkEntity> {
     List<Map<String, Object>> searchByKeyword(
             @Param("organizationId") String organizationId,
             @Param("kbIds") List<Long> kbIds,
+            @Param("documentIds") List<Long> documentIds,
             @Param("query") String query,
             @Param("terms") List<String> terms,
             @Param("limit") int limit);

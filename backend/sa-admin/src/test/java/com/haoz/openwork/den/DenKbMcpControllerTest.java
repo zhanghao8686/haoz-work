@@ -84,7 +84,7 @@ class DenKbMcpControllerTest {
         Long secretKbId = Long.parseLong(String.valueOf(secretKb.get("id")));
 
         try {
-            kbIngestionService.uploadAndProcessDocument(
+            var travel = kbIngestionService.uploadAndProcessDocument(
                     orgId, publicKbId, "travel.md",
                     "# 出差住宿标准\n一线城市出差住宿上限为每天 600 元，需开具增值税专用发票。".getBytes(StandardCharsets.UTF_8),
                     "direct", 400, 50, null, false, adminId, "Admin");
@@ -112,21 +112,33 @@ class DenKbMcpControllerTest {
             assertTrue(tools.stream().anyMatch(t -> "kb_list".equals(t.get("name"))));
             assertTrue(tools.stream().anyMatch(t -> "kb_search".equals(t.get("name"))));
 
+            for (var args : List.of(Map.of("query", "住宿"), Map.of("query", "住宿", "kbIds", List.of(publicKbId, secretKbId)))) {
+                var denied = denKbController.handleMcp(Map.of("jsonrpc", "2.0", "id", 6, "method", "tools/call",
+                        "params", Map.of("name", "kb_search", "arguments", args)));
+                assertEquals(true, ((Map<?,?>) denied.get("result")).get("isError"));
+                assertFalse(denied.toString().contains("600 元"));
+            }
+            var all = Map.of("mode", "allAuthorized");
             // 普通员工查保密词 -> 0 命中
             Map<String, Object> secretCall = denKbController.handleMcp(Map.of(
                     "jsonrpc", "2.0", "id", 3, "method", "tools/call",
-                    "params", Map.of("name", "kb_search", "arguments", Map.of("query", "高管年终奖保密系数", "topK", 5))));
+                    "params", Map.of("name", "kb_search", "arguments", Map.of("query", "高管年终奖保密系数", "topK", 5, "scope", all))));
             Map<String, Object> secretStructured = (Map<String, Object>) ((Map<String, Object>) secretCall.get("result")).get("structuredContent");
             List<?> secretHits = (List<?>) secretStructured.get("hits");
             assertTrue(secretHits.isEmpty(), "普通员工通过 MCP 不得检索到受限保密库");
 
             // 普通员工查全员制度 -> 命中
+            kbIngestionService.uploadAndProcessDocument(orgId, publicKbId, "travel.md",
+                    "出差住宿上限 800 元".getBytes(StandardCharsets.UTF_8), "direct", 400, 50, null, false, adminId, "Admin");
+            var files = Map.of("mode", "documents", "kbIds", List.of(publicKbId), "documentIds", List.of(travel.get("id")));
             Map<String, Object> publicCall = denKbController.handleMcp(Map.of(
                     "jsonrpc", "2.0", "id", 4, "method", "tools/call",
-                    "params", Map.of("name", "kb_search", "arguments", Map.of("query", "出差住宿上限 600 元", "topK", 5))));
+                    "params", Map.of("name", "kb_search", "arguments", Map.of("query", "出差住宿上限 600 元", "topK", 5, "scope", files))));
             Map<String, Object> publicStructured = (Map<String, Object>) ((Map<String, Object>) publicCall.get("result")).get("structuredContent");
             List<?> publicHits = (List<?>) publicStructured.get("hits");
-            assertFalse(publicHits.isEmpty());
+            assertEquals(1, publicHits.size());
+            assertTrue(publicHits.toString().contains("600 元"));
+            assertFalse(publicCall.toString().contains("800 元"));
 
             // 客户端 /v1/kb/list 仅返回 1 个全员库
             Map<String, Object> clientList = denKbController.listAuthorizedKbs();
@@ -153,7 +165,7 @@ class DenKbMcpControllerTest {
                     .build());
             Map<String, Object> adminSecretCall = denKbController.handleMcp(Map.of(
                     "jsonrpc", "2.0", "id", 5, "method", "tools/call",
-                    "params", Map.of("name", "kb_search", "arguments", Map.of("query", "高管年终奖保密系数", "topK", 5))));
+                    "params", Map.of("name", "kb_search", "arguments", Map.of("query", "高管年终奖保密系数", "topK", 5, "scope", all))));
             Map<String, Object> adminStructured = (Map<String, Object>) ((Map<String, Object>) adminSecretCall.get("result")).get("structuredContent");
             List<?> adminHits = (List<?>) adminStructured.get("hits");
             assertFalse(adminHits.isEmpty(), "管理员应可检索到保密库");

@@ -1,58 +1,86 @@
-# Haoz Work 企业商用生产编排（单进程 Java 后端 + Nginx/admin-web + PostgreSQL 16 + Redis 7）
-# 启动前请准备 .env（包含 OPENWORK_DB_PASSWORD、OPENWORK_REDIS_PASSWORD、OPENWORK_CRYPTO_MASTER_KEY_V1、OPENWORK_ADMIN_INIT_PASSWORD）
+# 单写入实例；只对全新 PG17 卷做首次初始化，旧库必须单独备份、停写和迁移。
 services:
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:0.8.6-pg17
     restart: unless-stopped
     environment:
-      POSTGRES_DB: haoz_work
-      POSTGRES_USER: ${OPENWORK_PG_SUPERUSER:-postgres}
-      POSTGRES_PASSWORD: ${OPENWORK_PG_SUPERPASSWORD:?请设置 OPENWORK_PG_SUPERPASSWORD}
+      POSTGRES_DB: ${DB_NAME:-haoz_work}
+      POSTGRES_USER: ${PG_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD:?请设置 PG_SUPERUSER_PASSWORD}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?请设置迁移用户密码}
+      DB_PASSWORD: ${DB_PASSWORD:?请设置运行用户密码}
+      TZ: Asia/Shanghai
     volumes:
-      - haoz_pg_data:/var/lib/postgresql/data
+      - haoz_pg17_data:/var/lib/postgresql/data
+      - ./init-db.sql:/bootstrap/init-db.sql:ro
+      - ../sql/postgresql:/bootstrap/migrations:ro
+      - ./bootstrap-postgres.sql:/docker-entrypoint-initdb.d/01-bootstrap.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${OPENWORK_PG_SUPERUSER:-postgres} -d haoz_work"]
-      interval: 10s
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$${DB_PASSWORD}" psql -XAtq -v ON_ERROR_STOP=1 -h 127.0.0.1 -U openwork_app -d "$${POSTGRES_DB}"
+          -c 'SELECT e.bound_org_id, t.request_digest, g.attempt_state, k.revision, d.replaces_document_id
+          FROM smart_admin.t_employee e, den.den_managed_turn t, gateway.gw_usage_log g,
+          knowledge.kb_base k, knowledge.kb_document d LIMIT 0; SELECT 1' | grep -qx 1
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
 
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${OPENWORK_REDIS_PASSWORD:?请设置 OPENWORK_REDIS_PASSWORD}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?请设置 Redis 密码}
+    command: ["sh", "-ec", "exec docker-entrypoint.sh redis-server --appendonly yes --requirepass \"$$REDISCLI_AUTH\""]
     volumes:
       - haoz_redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${OPENWORK_REDIS_PASSWORD}", "ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   backend:
+    scale: 1
     build:
       context: ..
       dockerfile: deploy/Dockerfile.backend
     restart: unless-stopped
     volumes:
       - haoz_kb_files:/app/kb-files
+      - ${HAOZ_POLICY_DIR:-./policy}:/app/config:ro
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "-o", "/dev/null", "http://127.0.0.1:1024/login"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
     environment:
       OPENWORK_KB_STORAGEDIR: /app/kb-files
-      OPENWORK_DB_URL: jdbc:postgresql://postgres:5432/haoz_work?currentSchema=smart_admin,den,gateway&stringtype=unspecified
-      OPENWORK_DB_USERNAME: openwork_app
-      OPENWORK_DB_PASSWORD: ${OPENWORK_DB_PASSWORD:?请设置 OPENWORK_DB_PASSWORD}
-      OPENWORK_REDIS_HOST: redis
-      OPENWORK_REDIS_PORT: 6379
-      OPENWORK_REDIS_DATABASE: ${OPENWORK_REDIS_DATABASE:-5}
-      OPENWORK_REDIS_PASSWORD: ${OPENWORK_REDIS_PASSWORD:?请设置 OPENWORK_REDIS_PASSWORD}
+      PROJECT_LOG_DIRECTORY: /app/logs
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-haoz_work}
+      DB_USERNAME: openwork_app
+      DB_PASSWORD: ${DB_PASSWORD:?请设置运行用户密码}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DATABASE: ${REDIS_DATABASE:-5}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请设置 Redis 密码}
       OPENWORK_CRYPTO_MASTER_KEY_V1: ${OPENWORK_CRYPTO_MASTER_KEY_V1:?请设置 32 字节 Base64 主密钥 OPENWORK_CRYPTO_MASTER_KEY_V1}
-      OPENWORK_ADMIN_INIT_PASSWORD: ${OPENWORK_ADMIN_INIT_PASSWORD:-}
+      OPENWORK_CRYPTO_TURN_KEY_V1: ${OPENWORK_CRYPTO_TURN_KEY_V1:?请设置独立会话密钥}
+      OPENWORK_CRYPTO_DIGEST_KEY_V1: ${OPENWORK_CRYPTO_DIGEST_KEY_V1:?请设置独立摘要密钥}
+      ADMIN_INIT_USERNAME: ${ADMIN_INIT_USERNAME:-admin}
+      ADMIN_INIT_PASSWORD: ${ADMIN_INIT_PASSWORD:-}
+      KNIFE4J_PASSWORD: ${KNIFE4J_PASSWORD:-}
       OPENWORK_BOOTSTRAP_ORG_SLUG: ${OPENWORK_BOOTSTRAP_ORG_SLUG:-}
-      OPENWORK_BOOTSTRAP_ORG_NAME: ${OPENWORK_BOOTSTRAP_ORG_NAME:-}
+      OPENWORK_BOOTSTRAP_ORG_NAME: ${OPENWORK_BOOTSTRAP_ORG_NAME:-${OPENWORK_BOOTSTRAP_ORG_SLUG:-}}
       OPENWORK_BOOTSTRAP_OWNER_EMAIL: ${OPENWORK_BOOTSTRAP_OWNER_EMAIL:-}
       OPENWORK_BOOTSTRAP_OWNER_PASSWORD: ${OPENWORK_BOOTSTRAP_OWNER_PASSWORD:-}
 
@@ -62,11 +90,15 @@ services:
       dockerfile: deploy/Dockerfile.admin-web
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+        restart: true
+    volumes:
+      - ${HAOZ_TLS_DIR:?请设置证书目录}:/etc/nginx/tls:ro
     ports:
-      - "${HAOZ_WORK_HTTP_PORT:-8080}:80"
+      - "${HAOZ_WORK_HTTPS_PORT:-443}:443"
 
 volumes:
-  haoz_pg_data:
+  haoz_pg17_data:
   haoz_redis_data:
   haoz_kb_files:

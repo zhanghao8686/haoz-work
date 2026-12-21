@@ -1,4 +1,5 @@
-import { DEFAULT_DEN_BASE_URL, normalizeDenBaseUrl } from "./den";
+import { normalizeDenBaseUrl, readDenBootstrapConfig } from "./den";
+import { normalizeOrganizationServerInput } from "./organization-server-input";
 
 export type DenAuthDeepLink = {
   grant: string;
@@ -22,11 +23,13 @@ const CHAT_DEEP_LINK_CONNECTOR_MAX_LENGTH = 80;
 function isSupportedDeepLinkProtocol(protocol: string): boolean {
   const normalized = protocol.toLowerCase();
   return normalized === "openwork:"
+    || normalized === "haoz-work:"
     || normalized === "openwork-dev:"
     || normalized === "https:"
     || normalized === "http:";
 }
 
+/** 旧版回跳不带服务地址，沿用当前企业配置；显式地址交给原有切换确认流程。 */
 export function parseDenAuthDeepLink(rawUrl: string): DenAuthDeepLink | null {
   let url: URL;
   try {
@@ -36,23 +39,27 @@ export function parseDenAuthDeepLink(rawUrl: string): DenAuthDeepLink | null {
   }
 
   const protocol = url.protocol.toLowerCase();
-  if (!isSupportedDeepLinkProtocol(protocol)) {
+  if (!isSupportedDeepLinkProtocol(protocol) || url.username || url.password || url.hash) {
     return null;
   }
 
   const routeHost = url.hostname.toLowerCase();
   const routePath = url.pathname.replace(/^\/+/, "").toLowerCase();
-  const routeSegments = routePath.split("/").filter(Boolean);
-  const routeTail = routeSegments[routeSegments.length - 1] ?? "";
-  if (routeHost !== "den-auth" && routePath !== "den-auth" && routeTail !== "den-auth") {
+  if (protocol === "http:" || protocol === "https:") {
+    if (routeHost !== "den-auth" && routePath.split("/").filter(Boolean).at(-1) !== "den-auth") return null;
+  } else if (url.port || !((routeHost === "den-auth" && !routePath)
+    || (routeHost === "auth" && routePath === "callback"))) {
     return null;
   }
 
-  const grant = url.searchParams.get("grant")?.trim() ?? "";
-  const denBaseUrl = normalizeDenBaseUrl(url.searchParams.get("denBaseUrl")?.trim() ?? "") ?? DEFAULT_DEN_BASE_URL;
-  if (!grant) {
-    return null;
-  }
+  const grants = url.searchParams.getAll("grant");
+  const addresses = url.searchParams.getAll("denBaseUrl");
+  if (grants.length !== 1 || addresses.length > 1) return null;
+  const grant = grants[0].trim();
+  const denBaseUrl = normalizeDenBaseUrl(addresses[0] ?? readDenBootstrapConfig().baseUrl);
+  if (!grant || !denBaseUrl || !normalizeOrganizationServerInput(denBaseUrl)) return null;
+  const destination = new URL(denBaseUrl);
+  if (destination.search || destination.hash) return null;
 
   return {
     grant,

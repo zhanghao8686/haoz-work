@@ -19,10 +19,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -36,7 +35,7 @@ import java.util.Set;
 public class DenDesktopHandoffService {
 
     private static final int HANDOFF_TTL_SECONDS = 120;
-    private static final Set<String> ALLOWED_SCHEMES = Set.of("openwork", "haoz-work", "haozwork", "http", "https");
+    private static final Set<String> DESKTOP_SCHEMES = Set.of("openwork", "haoz-work");
 
     private final DenDesktopHandoffCodeDao handoffDao;
     private final DenUserDao userDao;
@@ -112,26 +111,29 @@ public class DenDesktopHandoffService {
                 .build();
     }
 
-    /**
-     * 校验登录页回跳 URI 协议白名单，防止开放重定向与 javascript: 协议注入。
-     */
+    /** 只接受已注册的桌面回跳协议。 */
+    public boolean isDesktopScheme(String scheme) {
+        return scheme != null && DESKTOP_SCHEMES.contains(scheme.toLowerCase(Locale.ROOT));
+    }
+
+    /** 按完整主机名检查本机地址，桌面协议只接受登录回调入口。 */
     public boolean isAllowedRedirectUri(String redirectUri) {
-        if (StringUtils.isBlank(redirectUri)) {
-            return true;
-        }
-        String trimmed = redirectUri.trim();
-        int colon = trimmed.indexOf(':');
-        if (colon <= 0) {
+        if (StringUtils.isEmpty(redirectUri)) return true;
+        try {
+            URI target = URI.create(redirectUri);
+            String host = target.getHost();
+            if (host == null || target.getRawUserInfo() != null || target.getRawFragment() != null
+                    || target.getRawQuery() != null) return false;
+            if ("http".equalsIgnoreCase(target.getScheme())) {
+                return ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host))
+                        && (target.getRawPath().isEmpty() || "/".equals(target.getRawPath()))
+                        && target.getPort() != 0 && target.getPort() <= 65535;
+            }
+            return isDesktopScheme(target.getScheme()) && target.getPort() == -1
+                    && (("den-auth".equals(host) && target.getRawPath().isEmpty())
+                    || ("auth".equals(host) && "/callback".equals(target.getRawPath())));
+        } catch (IllegalArgumentException malformed) {
             return false;
         }
-        String scheme = trimmed.substring(0, colon).toLowerCase(Locale.ROOT);
-        if (!ALLOWED_SCHEMES.contains(scheme)) {
-            return false;
-        }
-        if ("http".equals(scheme) || "https".equals(scheme)) {
-            String lower = trimmed.toLowerCase(Locale.ROOT);
-            return lower.startsWith("http://127.0.0.1") || lower.startsWith("http://localhost");
-        }
-        return true;
     }
 }

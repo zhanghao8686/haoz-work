@@ -1156,28 +1156,38 @@ describe("release channel changes", () => {
     assert.equal(updater.autoInstallOnAppQuit, false);
   });
 
-  it("pins enterprise builds to their parallel stable manifest channel", async () => {
+  it("keeps enterprise checks, downloads and recovery off public feeds", async () => {
     const handlers = new Map();
+    const calls = [];
     const userData = await mkdtemp(path.join(os.tmpdir(), "openwork-enterprise-updater-"));
     try {
-      registerUpdaterIpc({
+      const { ensureAutoUpdater } = registerUpdaterIpc({
         app: {
-          isPackaged: false,
+          isPackaged: true,
           getVersion: () => desktopVersion,
           getPath: () => userData,
         },
         ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
         getMainWindow: () => null,
         manifestChannel: "enterprise",
+        distribution: "enterprise",
+        loadAutoUpdater: async () => { calls.push("load"); return {}; },
+        electronNet: { fetch: () => { calls.push("fetch"); throw new Error("unexpected network request"); } },
       });
 
       const setChannel = handlers.get("openwork:updater:setChannel");
       assert.equal(typeof setChannel, "function");
       assert.deepEqual(await setChannel(null, "alpha"), {
         channel: "stable",
-        feedUrl: "https://github.com/different-ai/openwork/releases/latest/download",
+        feedUrl: "",
         currentVersion: desktopVersion,
       });
+      assert.equal(await ensureAutoUpdater(), null);
+      assert.equal((await handlers.get("openwork:updater:check")(null, "stable", "9.0.0")).available, false);
+      assert.equal((await handlers.get("openwork:updater:download")()).ok, false);
+      assert.equal((await handlers.get("openwork:updater:installAndRestart")()).ok, false);
+      assert.deepEqual((await handlers.get("openwork:recovery:list")(null, { versions: ["9.0.0"] })).releases, []);
+      assert.deepEqual(calls, []);
     } finally {
       await rm(userData, { recursive: true, force: true });
     }

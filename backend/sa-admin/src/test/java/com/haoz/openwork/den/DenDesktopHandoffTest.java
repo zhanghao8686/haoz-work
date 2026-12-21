@@ -51,6 +51,32 @@ class DenDesktopHandoffTest {
     @Resource
     private DenDesktopHandoffCodeDao handoffCodeDao;
 
+    /** 登录页只接受注册的桌面协议或本机回跳，不能向不可信目标发送授权码。 */
+    @Test
+    void shouldLimitLoginToRegisteredReturnTargets() throws Exception {
+        mockMvc.perform(get("/login").param("desktopAuth", "1").param("desktopScheme", "openwork"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("复制登录码")))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mockMvc.perform(get("/login").param("webAuthReturn", "http://127.0.0.1:8080"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/login").param("desktopAuth", "1").param("desktopScheme", "haoz-work"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("window.location.origin")));
+        mockMvc.perform(get("/login").param("desktopAuth", "1").param("desktopScheme", "haozwork"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/login").param("desktopAuth", "1").param("desktopScheme", "unregistered"))
+                .andExpect(status().isBadRequest());
+        for (String target : new String[]{"http://localhost.example.test", "http://localhost@other.test",
+                "http://127.0.0.10", "openwork://unregistered", "http://localhost:99999",
+                "openwork://den-auth?grant=duplicate", "haoz-work://den-auth?denBaseUrl=https://other.test"}) {
+            mockMvc.perform(get("/login").param("webAuthReturn", target))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(get("/login").param("redirect_uri", "openwork://den-auth", "http://example.test"))
+                .andExpect(status().isBadRequest());
+    }
+
     @Test
     void shouldExchangeOnceRejectReplayAndValidateRedirectScheme() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);

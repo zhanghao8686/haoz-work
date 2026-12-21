@@ -1,36 +1,20 @@
-import { normalizeDenBaseUrl } from "./den";
+import { parseDenAuthDeepLink } from "./openwork-links";
 
 export type ManualAuthInput = {
   grant: string;
   baseUrl?: string;
 };
 
+/** 手动粘贴与自动回跳共用校验，普通登录码不携带切换服务器的指令。 */
 export function parseManualAuthInput(value: string): ManualAuthInput | null {
-  const embedded = /openwork(?:-dev)?:\/\/den-auth[^\s"'<>]*/i.exec(value)?.[0];
+  const embedded = /(?:haoz-work|openwork(?:-dev)?):\/\/(?:den-auth|auth\/callback)[^\s"'<>]*/i.exec(value)?.[0];
   const trimmed = (embedded ?? value).trim();
-  if (!trimmed) return null;
-
-  try {
-    const url = new URL(trimmed);
-    const protocol = url.protocol.toLowerCase();
-    const routeHost = url.hostname.toLowerCase();
-    const routePath = url.pathname.replace(/^\/+/, "").toLowerCase();
-    const routeSegments = routePath.split("/").filter(Boolean);
-    const routeTail = routeSegments[routeSegments.length - 1] ?? "";
-    if (
-      (protocol === "openwork:" || protocol === "openwork-dev:") &&
-      (routeHost === "den-auth" ||
-        routePath === "den-auth" ||
-        routeTail === "den-auth")
-    ) {
-      const grant = url.searchParams.get("grant")?.trim() ?? "";
-      const nextBaseUrl =
-        normalizeDenBaseUrl(url.searchParams.get("denBaseUrl")?.trim() ?? "") ??
-        undefined;
-      return grant ? { grant, baseUrl: nextBaseUrl } : null;
-    }
-  } catch {
+  if (/^(?:haoz-work|openwork(?:-dev)?):\/\//i.test(trimmed)) {
+    const parsed = parseDenAuthDeepLink(trimmed);
+    if (!parsed) return null;
+    return new URL(trimmed).searchParams.has("denBaseUrl")
+      ? { grant: parsed.grant, baseUrl: parsed.denBaseUrl }
+      : { grant: parsed.grant };
   }
-
-  return trimmed.length >= 12 ? { grant: trimmed } : null;
+  return /^[A-Za-z0-9_-]{12,}$/.test(trimmed) ? { grant: trimmed } : null;
 }

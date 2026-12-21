@@ -1,0 +1,12 @@
+**
+!backend/pom.xml
+!backend/*/pom.xml
+!backend/*/src/main/**
+!admin-web/package.json
+!admin-web/.env.production
+!admin-web/index.html
+!admin-web/tsconfig.json
+!admin-web/vite.config.ts
+!admin-web/public/**
+!admin-web/src/**
+!deploy/nginx/haoz-work.conf

@@ -19,7 +19,7 @@ const pathResolve = (dir) => {
 export default ({ mode }) => {
   const env = loadEnv(mode, process.cwd());
   return {
-    base: process.env.NODE_ENV === 'production' ? '/' : '/',
+    base: mode === 'production' ? '/admin/' : '/',
     root: process.cwd(),
     resolve: {
       alias: [
@@ -98,7 +98,6 @@ export default ({ mode }) => {
     },
     define: {
       __INTLIFY_PROD_DEVTOOLS__: false,
-      'process.env': process.env,
     },
   };
 };

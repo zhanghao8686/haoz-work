@@ -205,6 +205,11 @@ export function targetedStableUpdaterFeed(currentVersion, targetVersion, allowOl
 function updaterChannelState(app, channel, targetVersion = null, manifestChannel = "latest") {
   const normalized = normalizeElectronUpdaterChannel(channel, manifestChannel);
   const currentVersion = resolveAppVersion(app);
+  if (manifestChannel === "enterprise") {
+    // 仅未打包的本机联调允许显示回环地址，不初始化自动更新器。
+    const feedUrl = !app.isPackaged && !targetVersion ? evalUpdaterFeedUrl() ?? "" : "";
+    return { channel: "stable", feedUrl, currentVersion };
+  }
   return {
     channel: normalized,
     feedUrl: targetVersion
@@ -344,6 +349,9 @@ export function registerUpdaterIpc({
   // and the renderer must not be able to check for, stage, or install updates.
   assertActivation = () => {},
 }) {
+  // 受管发行未配置可信源时，启动、手动更新和恢复都不能回退到公共发行包。
+  const manualDelivery = distribution === "enterprise" || manifestChannel === "enterprise";
+  if (manualDelivery) manifestChannel = "enterprise";
   let autoUpdaterInstance = null;
   let autoUpdaterLoadPromise = null;
   let checkedUpdateVersion = null;
@@ -394,7 +402,7 @@ export function registerUpdaterIpc({
   }
 
   async function ensureAutoUpdater() {
-    if (!app.isPackaged) return null;
+    if (manualDelivery || !app.isPackaged) return null;
     if (!autoUpdaterLoadPromise) {
       autoUpdaterLoadPromise = (async () => {
         try {
@@ -587,6 +595,7 @@ export function registerUpdaterIpc({
   });
 
   ipcMain.handle("openwork:recovery:list", async (_event, policy = {}) => {
+    if (manualDelivery) return { ok: true, releases: [] };
     const evalReleases = evalRecoveryReleases();
     if (evalReleases) {
       recoveryReleases = evalReleases;

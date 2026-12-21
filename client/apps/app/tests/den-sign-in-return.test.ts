@@ -7,6 +7,8 @@ import {
   writeDenSettings,
 } from "../src/app/lib/den";
 import { exchangeHandoffAndSignIn } from "../src/app/lib/den-handoff";
+import { parseManualAuthInput } from "../src/app/lib/manual-auth-input";
+import { parseDenAuthDeepLink } from "../src/app/lib/openwork-links";
 import { readOrgSelectionPending } from "../src/app/lib/den-sign-in-intent";
 import {
   SIGN_IN_RETURN_STORAGE_KEY,
@@ -209,6 +211,34 @@ describe("in the app", () => {
   afterEach(async () => {
     clearSignInReturnTarget();
     await GlobalRegistrator.unregister();
+  });
+
+  test("未携带地址的登录码留在当前企业，兼容安装包注册的两种回跳", () => {
+    for (const route of ["openwork://den-auth", "haoz-work://den-auth", "haoz-work://auth/callback"]) {
+      const link = `${route}?grant=example-handoff`;
+      expect(parseDenAuthDeepLink(link)).toEqual({ grant: "example-handoff", denBaseUrl: baseUrl });
+      expect(parseManualAuthInput(link)?.grant).toBe("example-handoff");
+    }
+    const otherOrigin = "https://other.example.test";
+    const explicit = `openwork://den-auth?grant=example-handoff&denBaseUrl=${encodeURIComponent(otherOrigin)}`;
+    expect(parseDenAuthDeepLink(explicit)?.denBaseUrl).toBe(otherOrigin);
+    expect(parseManualAuthInput(explicit)?.baseUrl).toBe(otherOrigin);
+    expect(parseManualAuthInput("example-handoff")).toEqual({ grant: "example-handoff" });
+  });
+
+  test("拒绝有歧义的登录回跳，不将错误链接当成原始登录码", () => {
+    for (const link of [
+      "openwork://den-auth?grant=example-handoff&grant=another",
+      "openwork://den-auth?grant=example-handoff&denBaseUrl=invalid",
+      "openwork://den-auth?grant=example-handoff&denBaseUrl=http://other.test",
+      "haoz-work://other/den-auth?grant=example-handoff",
+      "haoz-work://den-auth/unexpected?grant=example-handoff",
+      "openwork://den-auth?grant=example-handoff&denBaseUrl=https://a.test&denBaseUrl=https://b.test",
+      "haoz-work://other?grant=example-handoff",
+    ]) {
+      expect(parseDenAuthDeepLink(link)).toBeNull();
+      expect(parseManualAuthInput(link)).toBeNull();
+    }
   });
 
   test("Auto's Sign in always keeps the conversation on screen", () => {

@@ -624,7 +624,8 @@ async function resolveArchitectureInfo() {
   // match the machine; a matching install never shows a download, so it must
   // not contact the release host (an unactivated enterprise install in
   // particular has no business reaching anything before its Den is known).
-  const latestDownloadUrl = appArch === systemArch ? null : await resolveCorrectArchitectureDownloadUrl(targetArch);
+  const manualDelivery = DESKTOP_DISTRIBUTION.flavor === "enterprise";
+  const latestDownloadUrl = manualDelivery || appArch === systemArch ? null : await resolveCorrectArchitectureDownloadUrl(targetArch);
   const hasCorrectArchitectureDownload = Boolean(latestDownloadUrl);
   return {
     appArch,
@@ -634,8 +635,8 @@ async function resolveArchitectureInfo() {
     mismatch: appArch !== systemArch && hasCorrectArchitectureDownload,
     platform: process.platform === "win32" ? "windows" : process.platform,
     version,
-    downloadUrl: latestDownloadUrl || `${RELEASE_DOWNLOAD_BASE_URL}/${assetName}`,
-    releaseUrl: RELEASE_PAGE_URL,
+    downloadUrl: manualDelivery ? "" : latestDownloadUrl || `${RELEASE_DOWNLOAD_BASE_URL}/${assetName}`,
+    releaseUrl: manualDelivery ? "" : RELEASE_PAGE_URL,
   };
 }
 
@@ -1577,6 +1578,7 @@ function forwardedDeepLinks(argv) {
     .filter(
       (entry) =>
         entry.startsWith(`${DESKTOP_PROTOCOL_SCHEME}://`) ||
+        (Reflect.get(desktopPackageMetadata, "haozBrand") === "haoz-work" && entry.startsWith("haoz-work://")) ||
         (!app.isPackaged && entry.startsWith("openwork-dev://")) ||
         entry.startsWith("https://") ||
         entry.startsWith("http://"),
@@ -2676,9 +2678,10 @@ const desktopCommandHandlers = {
   },
   "updaterEnvironment": async (event, ...args) => {
       const executablePath = app.isPackaged ? app.getPath("exe") : process.execPath;
+      const manualDelivery = DESKTOP_DISTRIBUTION.flavor === "enterprise";
       return {
-        supported: true,
-        reason: null,
+        supported: !manualDelivery,
+        reason: manualDelivery ? "企业版请通过管理员核准的安装包更新" : null,
         executablePath,
         appBundlePath:
           process.platform === "darwin"

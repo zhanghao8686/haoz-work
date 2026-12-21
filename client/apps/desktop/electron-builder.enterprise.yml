@@ -7,12 +7,8 @@ protocols:
   - name: OpenWork Enterprise
     schemes:
       - openwork
-publish:
-  - provider: github
-    owner: different-ai
-    repo: openwork
-    releaseType: release
-    channel: enterprise
+# 受管发行仅允许线下交付，未核准更新源前不继承公共发布配置。
+publish: null
 linux:
   executableName: openwork-enterprise
 artifactName: openwork-enterprise-${os}-${arch}-${version}.${ext}

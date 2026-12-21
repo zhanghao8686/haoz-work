@@ -124,7 +124,7 @@ flowchart LR
     Client -->|"2. 持 ow_gw_* 发起流式推理"| Backend
     Client <-->|"3. wss:// /v1/relay/ws 反向中继长连接"| Backend
     Backend -->|"4. 权限/限流/计费/主备降级\n内存解密真实 Key 转发"| Upstream["上游大模型\nOpenAI / DeepSeek / Claude / Gemini"]
-    Backend --> PG[("PostgreSQL 17\nsmart_admin / den / gateway")]
+    Backend --> PG[("PostgreSQL 17\nsmart_admin / den / gateway / knowledge")]
     Backend --> Redis[("Redis\n会话 / OTP / PKCE / 限流 / PubSub 跨节点中继")]
 ```
 
@@ -137,7 +137,7 @@ flowchart LR
 | `backend/sa-admin` | 统一运行入口与运营后台管理接口（`ResponseDTO` + Sa-Token） | Spring Boot 可执行 JAR |
 | `admin-web/` | 全新设计语言的企业运营管理后台（含 11 个企业 AI 工作台专属页面与 4 套主题） | Vue 3 · TypeScript · Vite · Ant Design Vue 4 · ECharts · Phosphor Icons |
 | `client/` | 纯 MIT 客户端（React UI + Electron 桌面壳 + `RelayClient` + 本地 `openwork-server`） | React · TypeScript · Electron · pnpm workspace |
-| `sql/postgresql/` | 幂等数据库迁移脚本（`smart_admin/`、`den/`、`gateway/`） | PostgreSQL 17（零跨 schema 外键） |
+| `sql/postgresql/` | 分域版本脚本（`smart_admin/`、`den/`、`gateway/`、`knowledge/`） | PostgreSQL 17（零跨 schema 外键） |
 | `deploy/` | Docker Compose 部署编排模板 | Docker Compose |
 
 ---
@@ -150,9 +150,9 @@ flowchart LR
 |---|---|---|
 | **JDK** | 17+（推荐 17 或 21） | 编译与运行 Java 后端 |
 | **Maven** | 3.9+ | 后端多模块构建与测试 |
-| **PostgreSQL** | 17（15+ 兼容） | 存储 `smart_admin`、`den`、`gateway` 三个 schema |
+| **PostgreSQL** | 17 + pgvector + pg_trgm | `smart_admin`、`den`、`gateway`、`knowledge` 四个 schema |
 | **Redis** | 6+ | 会话、OTP 验证码、OAuth PKCE、RPM 限流与 WebSocket Pub/Sub 中继路由 |
-| **Node.js & pnpm** | Node 22+ · pnpm 10/11 | 构建运行 `admin-web` 与 `client` |
+| **Node.js & pnpm** | 客户端 Node `>=24.22.1 <25`，pnpm 按项目声明 | 构建运行 `admin-web` 与 `client` |
 | **Bun** | 1.2+（仅运行 Electron 桌面端需要） | 编译桌面端内置 `openwork-server` |
 
 ### 2. 克隆仓库并配置环境变量
@@ -165,34 +165,42 @@ cd haoz-work
 cp .env.example .env
 ```
 
-按你本机的 PostgreSQL、Redis 连接信息编辑 `.env`，并生成一个 32 字节 Base64 主加密密钥填入 `OPENWORK_MASTER_KEY_V1`：
+使用独立的数据库超级用户、迁移用户和运行用户密码。为 `OPENWORK_CRYPTO_MASTER_KEY_V1`、`OPENWORK_CRYPTO_TURN_KEY_V1`、`OPENWORK_CRYPTO_DIGEST_KEY_V1` 分别生成一个不同的 32 字节 Base64 密钥，并在库外妥善保管。非容器运行还需将 `OPENWORK_KB_STORAGEDIR` 指向已创建的私有绝对目录（权限 `0700`）。
 
 ```bash
 openssl rand -base64 32
 ```
 
-### 3. 初始化 PostgreSQL 数据库
+### 3. 首装与部署
 
-在 PostgreSQL 中创建数据库（如 `haoz_work`）与业务角色 `openwork_app`，然后按顺序执行幂等迁移脚本：
+**本地全新实例**：设置未占用的 `DB_PORT`、`REDIS_PORT`，本地 Redis 默认仅绑定回环地址且未启用密码。启动后向当前进程注入 `DB_MIGRATOR_PASSWORD` 和 `DB_PASSWORD`，再运行一次初始化。不要对现有数据库重放。
 
 ```bash
-# 1) SmartAdmin 底座表与菜单
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V1__smart_admin_core.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V2__openwork_admin_menus.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V3__smart_admin_support_tables.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V4__smart_admin_system_menus.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V5__openwork_full_parity_menus.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V6__openwork_device_menus.sql
-
-# 2) 企业控制面与终端设备（den schema）
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/den/V1__den_core.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/den/V2__den_full_parity.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/den/V3__den_remote_devices.sql
-
-# 3) AI 模型网关（gateway schema）
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/gateway/V1__gateway_core.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/gateway/V2__gateway_full_parity.sql
+docker compose -p haoz-dev --env-file .env -f deploy/docker-compose.yml up -d --wait
+PG_CONTAINER=haoz-work-postgres scripts/init-local-db.sh
 ```
+
+**生产编排仅用于已核准的独立新环境**，不能直接用于原部署升级。显式指定独立项目名，避免和本地实例共用卷。按 `.env.example` 重新映射旧 `OPENWORK_DB_*`、`OPENWORK_REDIS_*`、`OPENWORK_PG_*` 和 `OPENWORK_ADMIN_INIT_*` 变量，设置 Redis 密码。首装才提供后台 `ADMIN_INIT_USERNAME`、`ADMIN_INIT_PASSWORD` 和 `OPENWORK_BOOTSTRAP_*` 四项，开通组织、核对负责人并移除引导密码。`HAOZ_TLS_DIR` 内放域名对应的 `fullchain.pem` 和 `privkey.pem`，`HAOZ_POLICY_DIR` 指向受控只读目录。
+
+```bash
+node scripts/check-production-deployment.mjs --integration
+docker compose -p haoz-prod --env-file .env -f deploy/docker-compose.prod.yml up -d --build --wait
+```
+
+检查 `/admin/`、`/api/login/getCaptcha`、`/admin/openwork/` 下的管理接口、`/login` 和 `/v1/kb/ask`。只对外开放 HTTPS，后台与接口同源。健康检查不替代登录、换码、上传和流式联调。企业问答默认关闭：按组织核准 `managedWork.knowledgeChat`，在策略目录的 `application-prod.yaml` 配置 `openwork.kb.retention.days[组织ID]` 和 `openwork.kb.inference.rules`。模型规则须精确指定组织、库、数据级别、用途、供应商、模型与目标地址，未经批准不外发。
+
+`deploy/bootstrap-postgres.sql` 仅在 PG17 空卷首装执行，`openwork_app` 不做 DDL。首次失败先隔离故障卷并查明原因，禁止直接挂载旧 PG16 数据卷或删除原卷。存量升级须另行停写、备份、分域核对增量及演练恢复。后端保持单写入，`/app/kb-files` 与数据库、定位清单配套备份，密钥分开保管。严禁回退到不校验新授权的版本。
+
+Haoz Work 企业版沿用 `client/apps/desktop/electron-builder.haoz.yml`，企业升级和恢复不访问公共更新源。只允许经管理员核准的签名安装包；试点前须另验终端、协议回跳、安装升级卸载、配置保留和许可证。开发版 `0.0.0-dev` 不作为可发行版本。
+
+| 组合 | 受管知识问答的兼容边界 |
+|---|---|
+| 新客户端与新服务，双方支持 `managed-v1` | 组织启用、清单同步并通过授权后方可使用。协议匹配不代表已经通过终端验收 |
+| 旧客户端与新服务 | 缺少 `X-Work-Contract: managed-v1` 的问答、回看请求要求升级（HTTP 426），不降级到旧问答 |
+| 新客户端与旧服务 | 不兼容的清单不应用，不沿用旧授权，不回退到个人模型 |
+| 发行客户端与上一支持版本 | 尚未核定。`electron-builder.enterprise.yml` 与 `electron-builder.haoz.yml` 应用标识不同，不可直接互当升级包。核准前不迁移或覆盖旧配置 |
+
+验收时记录域名与证书验证结果、操作系统与架构、旧版与目标版本、包来源与签名校验结果。以试点终端实际接收登录回跳、重开后配置仍在、卸载后按约定处置本地数据为准，不用浏览器跳转或开发构建代替。交付时保留 `LICENSE`、`client/LICENSE` 及实际发行包的第三方许可清单；本批直接依赖包括 Apache Commons CSV 1.11.0（Apache-2.0）与 eventsource-parser 3.1.1（MIT）。扫描未标明许可的依赖须复核，不能按 MIT 处理。
 
 ### 4. 启动后端服务（端口 `1024`）
 
@@ -200,11 +208,7 @@ psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/gateway/V2__g
 set -a && source .env && set +a
 mvn -f backend/pom.xml -DskipTests package
 
-# 启动时可自动初始化一个演示组织与管理员账号（幂等，已存在则跳过）
-OPENWORK_BOOTSTRAP_ORG_SLUG=haoz-demo \
-OPENWORK_BOOTSTRAP_ORG_NAME="Haoz Work Demo" \
-OPENWORK_BOOTSTRAP_OWNER_EMAIL=demo@haoz.work \
-OPENWORK_BOOTSTRAP_OWNER_PASSWORD="YourDemoPassword123!" \
+# 首次引导参数从已核对的环境变量读取，已存在的组织跳过
 java -jar backend/sa-admin/target/sa-admin-dev-1.0.0-SNAPSHOT.jar
 ```
 
@@ -235,7 +239,7 @@ OPENWORK_ELECTRON_START_URL=http://localhost:5173 \
 pnpm run dev
 ```
 
-> 提示：在 Electron 开发模式下（未打包安装 `.app`/`.exe`），系统尚未注册 `openwork://` 协议；在浏览器完成登录后，复制登录页生成的 `ow_hnd_*` 授权码，点击桌面端**「粘贴登录码」**即可完成登录。
+> Electron 开发模式若未注册 `openwork://`，登录后可主动点击「复制登录码」，再在客户端「粘贴登录码」。登录码仅可使用一次，两分钟过期，不要发给别人。
 
 ---
 
@@ -245,9 +249,10 @@ pnpm run dev
 # 1. MIT 开源合规扫描（验证零 ee/ 目录、零 @openwork-ee/ 引用、零默认官方外联）
 node client/scripts/check-mit-compliance.mjs
 
-# 2. 后端全量 6 模块自动化测试（35 个单元与集成测试，含设备管理与 WebSocket 中继端到端测试）
+# 2. 后端自动化测试与 Maven 依赖许可初筛（仅限隔离环境）
 set -a && source .env && set +a
-mvn -f backend/pom.xml test
+mvn -f backend/pom.xml -pl sa-admin -am test
+python3 scripts/check-maven-licenses.py
 
 # 3. 客户端 TypeScript 类型检查与 RelayClient 单元测试
 cd client/apps/app && pnpm typecheck && node --test tests/relay-client.test.ts

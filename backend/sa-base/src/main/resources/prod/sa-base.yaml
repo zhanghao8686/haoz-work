@@ -5,7 +5,7 @@ spring:
 
   # 数据库连接信息
   datasource:
-    url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:haoz_work}?currentSchema=smart_admin,den,gateway&TimeZone=Asia/Shanghai
+    url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:haoz_work}?currentSchema=smart_admin,den,gateway,knowledge,public&TimeZone=Asia/Shanghai
     username: ${DB_USERNAME:openwork_app}
     password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
@@ -95,7 +95,7 @@ server:
     accesslog:
       enabled: true
       max-days: 30
-      pattern: "%t %{X-Forwarded-For}i %a %r %s (%D ms) %I (%B byte)"
+      pattern: "%t %m %s (%D ms) (%B byte)"
 
 
 # 文件上传 配置
@@ -118,14 +118,14 @@ file:
 # open api配置
 springdoc:
   swagger-ui:
-    enabled: true # 开关
+    enabled: false # 生产环境不公开接口文档
     doc-expansion: none  #关闭展开
     tags-sorter: alpha
     server-base-url:
   api-docs:
-    enabled: true # 开关
+    enabled: false # 生产环境不公开接口文档
 knife4j:
-  enable: true
+  enable: false
   basic:
     enable: false
     username: api # Basic认证用户名

@@ -10,10 +10,8 @@ protocols:
     schemes:
       - haoz-work
       - openwork
-publish:
-  - provider: generic
-    url: https://releases.haoz-work.internal/desktop
-    channel: enterprise
+# 占位域名不是已核准的发布渠道。
+publish: null
 linux:
   executableName: haoz-work
 artifactName: haoz-work-${os}-${arch}-${version}.${ext}

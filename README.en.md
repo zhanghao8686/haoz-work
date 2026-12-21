@@ -124,7 +124,7 @@ flowchart LR
     Client -->|"2. Streaming Inference via ow_gw_*"| Backend
     Client <-->|"3. wss:// /v1/relay/ws Reverse Relay"| Backend
     Backend -->|"4. Access/Quota/Billing/Fallback\nIn-memory Key Decryption"| Upstream["Upstream LLMs\nOpenAI / DeepSeek / Claude / Gemini"]
-    Backend --> PG[("PostgreSQL 17\nsmart_admin / den / gateway")]
+    Backend --> PG[("PostgreSQL 17\nsmart_admin / den / gateway / knowledge")]
     Backend --> Redis[("Redis\nSessions / OTP / PKCE / Rate-limit / PubSub Relay")]
 ```
 
@@ -137,7 +137,7 @@ flowchart LR
 | `backend/sa-admin` | Unified runnable entrypoint & admin APIs (`ResponseDTO` + Sa-Token) | Spring Boot executable JAR |
 | `admin-web/` | Redesigned enterprise console (11 dedicated AI workbench modules & 4 themes) | Vue 3 · TypeScript · Vite · Ant Design Vue 4 · ECharts · Phosphor Icons |
 | `client/` | Pure-MIT client (React UI + Electron shell + `RelayClient` + local `openwork-server`) | React · TypeScript · Electron · pnpm workspace |
-| `sql/postgresql/` | Idempotent SQL migrations (`smart_admin/`, `den/`, `gateway/`) | PostgreSQL 17 (zero cross-schema FKs) |
+| `sql/postgresql/` | Versioned SQL per domain (`smart_admin/`, `den/`, `gateway/`, `knowledge/`) | PostgreSQL 17 (zero cross-schema FKs) |
 | `deploy/` | Docker Compose deployment templates | Docker Compose |
 
 ---
@@ -150,9 +150,9 @@ flowchart LR
 |---|---|---|
 | **JDK** | 17+ (17 or 21 recommended) | Build & run Java backend |
 | **Maven** | 3.9+ | Multi-module build & tests |
-| **PostgreSQL** | 17 (15+ compatible) | `smart_admin`, `den`, and `gateway` schemas |
+| **PostgreSQL** | 17 + pgvector + pg_trgm | `smart_admin`, `den`, `gateway`, and `knowledge` schemas |
 | **Redis** | 6+ | Sessions, OTP, OAuth PKCE, RPM rate-limiting, WebSocket Pub/Sub relay |
-| **Node.js & pnpm** | Node 22+ · pnpm 10/11 | Build & run `admin-web` and `client` |
+| **Node.js & pnpm** | Client: Node `>=24.22.1 <25`, project-pinned pnpm | Build & run `admin-web` and `client` |
 | **Bun** | 1.2+ (Electron desktop only) | Bundle embedded `openwork-server` |
 
 ### 2. Clone & Configure Environment
@@ -162,30 +162,24 @@ git clone https://github.com/zhanghao8686/haoz-work.git
 cd haoz-work
 
 cp .env.example .env
-# Generate a 32-byte Base64 master key for OPENWORK_MASTER_KEY_V1:
+# Generate a different 32-byte Base64 key for each OPENWORK_CRYPTO_*_KEY_V1 in .env.example:
 openssl rand -base64 32
 ```
 
-### 3. Initialize PostgreSQL Schemas
+### 3. New Installations Only
+
+Use distinct passwords for the superuser, migrator and application. Choose unused local database and Redis ports. Local Redis listens on loopback without a password. Export `DB_MIGRATOR_PASSWORD` and `DB_PASSWORD` into your shell before running the initialization script. For a non-container backend, point `OPENWORK_KB_STORAGEDIR` to an existing private directory (absolute path, mode `0700`).
 
 ```bash
-# 1) SmartAdmin core & menus
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V1__smart_admin_core.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V2__openwork_admin_menus.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V3__smart_admin_support_tables.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V4__smart_admin_system_menus.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V5__openwork_full_parity_menus.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/smart_admin/V6__openwork_device_menus.sql
-
-# 2) Enterprise control plane & remote devices (den schema)
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/den/V1__den_core.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/den/V2__den_full_parity.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/den/V3__den_remote_devices.sql
-
-# 3) AI model gateway (gateway schema)
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/gateway/V1__gateway_core.sql
-psql -U postgres -d haoz_work -v ON_ERROR_STOP=1 -f sql/postgresql/gateway/V2__gateway_full_parity.sql
+docker compose -p haoz-dev --env-file .env -f deploy/docker-compose.yml up -d --wait
+PG_CONTAINER=haoz-work-postgres scripts/init-local-db.sh
 ```
+
+For a separate, approved **fresh** deployment, use `deploy/docker-compose.prod.yml` with a distinct project name, password-protected Redis and the variables in `.env.example`. Set `HAOZ_TLS_DIR` to a directory containing `fullchain.pem` and `privkey.pem`. Use `HAOZ_POLICY_DIR` for externally approved Spring configuration. Remove bootstrap credentials after verifying the first organization and administrator. The console is at `/admin/` over HTTPS. Run `node scripts/check-production-deployment.mjs --integration` in an isolated environment. See [deployment details](README.md#3-首装与部署).
+
+Never mount a PG16 data volume into PG17 or replay `deploy/bootstrap-postgres.sql` on an existing installation. Stop writes, back up the database and original files with their manifests, and verify incremental migrations in each domain separately. Keep keys separate. Enterprise packages require an approved signed distribution and do not use public update feeds.
+
+Managed knowledge chat requires `managed-v1` on both ends. Older clients must upgrade before asking or reopening a managed turn (HTTP 426); incompatible inventories must not fall back to personal models. The Haoz and upstream enterprise configurations have different app IDs. Do not treat them as interchangeable upgrades. The development build is not an approved installer. See the [compatibility and license checklist](README.md#3-首装与部署) before testing a supported upgrade.
 
 ### 4. Run Backend (`1024`), Admin Console (`8081`), and Client (`5173`)
 
@@ -210,9 +204,10 @@ cd client && pnpm install && pnpm --dir apps/app run dev
 # 1. MIT compliance scan (zero ee/, zero @openwork-ee/, zero official telemetry)
 node client/scripts/check-mit-compliance.mjs
 
-# 2. Full backend test suite (35 unit & integration tests across 6 modules)
+# 2. Backend suite and Maven license screening (isolated environment only)
 set -a && source .env && set +a
-mvn -f backend/pom.xml test
+mvn -f backend/pom.xml -pl sa-admin -am test
+python3 scripts/check-maven-licenses.py
 
 # 3. Client TypeScript typecheck & RelayClient unit tests
 cd client/apps/app && pnpm typecheck && node --test tests/relay-client.test.ts

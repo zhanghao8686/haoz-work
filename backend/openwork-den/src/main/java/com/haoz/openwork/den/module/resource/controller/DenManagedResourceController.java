@@ -13,8 +13,10 @@ import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
 import com.haoz.openwork.den.module.resource.domain.vo.DenMcpTokenVO;
 import com.haoz.openwork.den.module.resource.domain.vo.DenPromptsVO;
 import com.haoz.openwork.den.module.resource.domain.vo.DenResourceSnapshotVO;
+import com.haoz.openwork.den.module.resource.service.DenManagedPromptService;
 import com.haoz.openwork.den.module.resource.service.DenManagedResourceService;
 import com.haoz.openwork.den.module.resource.service.DenResourceReceiptService;
+import com.haoz.openwork.den.module.resource.service.DenScriptlessSkillService;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,6 +40,8 @@ import java.util.Map;
 public class DenManagedResourceController {
 
     private final DenManagedResourceService resourceService;
+    private final DenManagedPromptService promptService;
+    private final DenScriptlessSkillService skillService;
     private final DenResourceReceiptService receipts;
     private final McpJwtService mcpJwtService;
     private final DenOrganizationFacade organizations;
@@ -68,14 +72,38 @@ public class DenManagedResourceController {
     }
 
     /**
-     * 拉取当前组织启用中的 Prompt 模板列表。
+     * 拉取当前组织内当前员工有权使用的企业提示词与强制指令列表（PRM-01/PRM-02）。
      */
     @GetMapping("/v1/me/prompts")
-    public DenPromptsVO listMyPrompts() {
+    public Map<String, Object> listMyPrompts() {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        return DenPromptsVO.builder()
-                .prompts(resourceService.listEnabledPrompts(ctx.getOrganizationId()))
-                .build();
+        return Map.of("prompts", promptService.listAuthorizedPrompts(
+                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole()));
+    }
+
+    /**
+     * 校验模板变量并渲染预览正文（PRM-03，变量值仅作数据填充）。
+     */
+    @PostMapping("/v1/me/prompts/{promptId}/render")
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> renderMyPrompt(
+            @PathVariable("promptId") String promptId,
+            @RequestBody(required = false) Map<String, Object> body) {
+        DenRequestContext ctx = DenRequestContextHolder.require();
+        Map<String, Object> vars = body != null && body.get("variables") instanceof Map<?, ?> m
+                ? (Map<String, Object>) m : (body != null ? body : Map.of());
+        return promptService.renderTemplate(
+                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), promptId, vars);
+    }
+
+    /**
+     * 拉取当前组织内当前员工有权使用的无脚本企业技能列表（SKL-02）。
+     */
+    @GetMapping("/v1/me/skills")
+    public Map<String, Object> listMySkills() {
+        DenRequestContext ctx = DenRequestContextHolder.require();
+        return Map.of("skills", skillService.listAuthorizedSkills(
+                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole()));
     }
 
     /**

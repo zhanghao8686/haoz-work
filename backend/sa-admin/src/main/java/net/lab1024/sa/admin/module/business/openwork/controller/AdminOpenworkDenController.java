@@ -36,8 +36,10 @@ import com.haoz.openwork.den.module.policy.service.DenDesktopPolicyService;
 import com.haoz.openwork.den.module.resource.domain.entity.DenManagedResourceEntity;
 import com.haoz.openwork.den.module.resource.domain.form.DenUpsertResourceForm;
 import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
+import com.haoz.openwork.den.module.resource.service.DenManagedPromptService;
 import com.haoz.openwork.den.module.resource.service.DenManagedResourceService;
 import com.haoz.openwork.den.module.resource.service.DenResourceReceiptService;
+import com.haoz.openwork.den.module.resource.service.DenScriptlessSkillService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -84,6 +86,8 @@ public class AdminOpenworkDenController {
     private final DenKnowledgeFacade knowledge;
     private final DenDesktopPolicyService desktopPolicyService;
     private final DenManagedResourceService managedResourceService;
+    private final DenManagedPromptService managedPromptService;
+    private final DenScriptlessSkillService scriptlessSkillService;
     private final DenResourceReceiptService receipts;
     private final DenAuditLogService auditLogService;
     private final KbTurnAuditService turnAudit;
@@ -345,6 +349,34 @@ public class AdminOpenworkDenController {
                 form.getPayload() != null ? form.getPayload() : Map.of(),
                 form.getSecret(), form.getEnabled(), currentAdminActor());
         return ResponseDTO.ok(managedResourceService.toSafeView(saved));
+    }
+
+    @Operation(summary = "表单保存企业提示词与模板（PRM-01/PRM-02/PRM-03）")
+    @PostMapping("/org/{orgId}/resources/prompts")
+    @SaCheckPermission("openwork:resource:save")
+    public ResponseDTO<Map<String, Object>> upsertManagedPrompt(
+            @PathVariable("orgId") String orgId,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(managedPromptService.upsertPrompt(orgId, body, currentAdminActor()));
+    }
+
+    @Operation(summary = "解析并校验无脚本 SKILL.md 预览（SKL-01）")
+    @PostMapping("/org/{orgId}/resources/skills/parse")
+    @SaCheckPermission("openwork:resource:save")
+    public ResponseDTO<Map<String, Object>> parseScriptlessSkill(
+            @PathVariable("orgId") String orgId,
+            @RequestBody Map<String, Object> body) {
+        String raw = body.get("rawMarkdown") == null ? "" : String.valueOf(body.get("rawMarkdown"));
+        return ResponseDTO.ok(scriptlessSkillService.parseAndValidateSkillMarkdown(raw));
+    }
+
+    @Operation(summary = "导入并保存无脚本企业技能（SKL-01）")
+    @PostMapping("/org/{orgId}/resources/skills")
+    @SaCheckPermission("openwork:resource:save")
+    public ResponseDTO<Map<String, Object>> upsertScriptlessSkill(
+            @PathVariable("orgId") String orgId,
+            @RequestBody Map<String, Object> body) {
+        return ResponseDTO.ok(scriptlessSkillService.upsertScriptlessSkill(orgId, body, currentAdminActor()));
     }
 
     /** 审计人员无须获取成员管理权限。 */

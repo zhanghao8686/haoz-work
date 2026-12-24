@@ -10,6 +10,7 @@ import { answerSchema, followUp, KnowledgeFailure, readAnswer, turnDetail, turnL
 type Identity = { org: string; user: string; workspace: string; session: string };
 export type Turn = {
   clientMessageId: string; createdAt: string; turnId?: string; question?: string; pick?: KnowledgePick;
+  templateId?: string; skillId?: string;
   phase: Progress["phase"] | "queued" | "completed" | "failed" | "cancelled" | "unknown" | "revoked" | "source_changed" | "expired";
   reason?: string; result?: Answer;
 };
@@ -174,7 +175,9 @@ export function createKnowledgeRoom(identity: Identity, refresh: () => Promise<v
       try { localStorage.setItem(key, id); } catch { /* 本次登录可用内存中的会话引用。 */ }
       const body = await api.askKnowledge(org, { workspaceId: workspace, sessionId: session,
         question: item.question, clientMessageId: id, inventoryRevision: revision, scope: item.pick.scope,
-        ...(parentTurnId ? { parentTurnId } : {}) }, controller.signal);
+        ...(parentTurnId ? { parentTurnId } : {}),
+        ...(item.templateId ? { templateId: item.templateId } : {}),
+        ...(item.skillId ? { skillId: item.skillId } : {}) }, controller.signal);
       const result = await readAnswer(body, progress => {
         update(id, progress);
         if (progress.phase === "accepted" && state.getState().stopping) void cancelAccepted(id, progress.turnId);
@@ -210,11 +213,14 @@ export function createKnowledgeRoom(identity: Identity, refresh: () => Promise<v
   }
 
   /** 排队只存编号，正文来自内存里的当前会话；双击或重复交接不重复入队。 */
-  function enqueue(id: string, text: string, pick: KnowledgePick) {
+  function enqueue(id: string, text: string, pick: KnowledgePick, extra?: { templateId?: string; skillId?: string }) {
     const { turns, queue } = state.getState();
     if (!current() || pick.revision !== snapshot?.revision || !text.trim() || text.length > 6000
       || find(id) || queue.length >= 3 || state.getState().stopping || state.getState().history === "loading") return false;
-    const item: Turn = { clientMessageId: id, createdAt: new Date().toISOString(), phase: "queued", pick, question: text };
+    const item: Turn = {
+      clientMessageId: id, createdAt: new Date().toISOString(), phase: "queued", pick, question: text,
+      templateId: extra?.templateId, skillId: extra?.skillId,
+    };
     state.setState({ turns: [...turns, item], queue: [...queue, id] });
     void drain();
     return true;

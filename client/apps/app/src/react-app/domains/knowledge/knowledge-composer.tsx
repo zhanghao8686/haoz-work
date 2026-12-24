@@ -2,6 +2,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, ChevronDown, X } from "lucide-react";
 import { readManagedInventory } from "@/app/cloud/desktop-cloud-sync";
+import { readDenSettings } from "@/app/lib/den";
 import type { useManagedInventory } from "../cloud/use-managed-inventory";
 import { useComposerStateStore } from "../session/surface/composer-state-store";
 import { TextComposer } from "../session/surface/composer/text-composer";
@@ -104,6 +105,16 @@ export function KnowledgeComposer(props: SlotProps) {
 /** 选中资料后仍用工作区原有 Lexical 编辑器和 ComposerFrame，隔离个人引擎的工具、历史与附件。 */
 function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; work: Workspace }) {
   const [picker, setPicker] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [skillOpen, setSkillOpen] = useState(false);
+  const [orgPrompts, setOrgPrompts] = useState<Array<Record<string, any>>>([]);
+  const [orgSkills, setOrgSkills] = useState<Array<Record<string, any>>>([]);
+  const [activeTemplate, setActiveTemplate] = useState<Record<string, any> | null>(null);
+  const [templateVars, setTemplateVars] = useState<Record<string, string>>({});
+  const [templatePreview, setTemplatePreview] = useState<string>("");
+  const [templateError, setTemplateError] = useState<string>("");
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>(undefined);
+  const [selectedSkill, setSelectedSkill] = useState<Record<string, any> | null>(null);
   const { room, turns, busy, stopping, queue, picking, history, cursor } = useKnowledgeRoom();
   useLayoutEffect(() => {
     if (!room || !picking) return;
@@ -135,8 +146,10 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
     const id = crypto.randomUUID();
     setNotice("");
     if (room) {
-      if (room.enqueue(id, draft.text, selected)) update(owner, { selected, text: "" });
-      else setNotice("当前无法发送，请重新核验资料。");
+      if (room.enqueue(id, draft.text, selected, { templateId: selectedTemplateId, skillId: selectedSkill?.id })) {
+        update(owner, { selected, text: "" });
+        setSelectedTemplateId(undefined);
+      } else setNotice("当前无法发送，请重新核验资料。");
       return;
     }
     if (work.session) return;
@@ -162,8 +175,9 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
   }
   useLayoutEffect(() => {
     if (!room || !draft?.submitted || !selected || disabled || useComposerStateStore.getState().knowledgeDrafts[owner] !== draft) return;
-    const sent = room.enqueue(draft.submitted, draft.text, selected);
+    const sent = room.enqueue(draft.submitted, draft.text, selected, { templateId: selectedTemplateId, skillId: selectedSkill?.id });
     update(owner, { text: sent ? "" : draft.text, selected });
+    if (sent) setSelectedTemplateId(undefined);
     if (!sent) setNotice("未提交，请重新核验资料。");
   }, [room, draft, selected, disabled, owner, update]);
   function apply() {
@@ -177,6 +191,72 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
   useLayoutEffect(() => {
     if (!picker && !pending) root.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
   }, [selected, picker, pending]);
+  async function openTemplateDialog() {
+    setTemplateOpen(true);
+    setActiveTemplate(null);
+    setTemplatePreview("");
+    setTemplateError("");
+    const s = readDenSettings();
+    const base = (s.apiBaseUrl || s.baseUrl || "").replace(/\/+$/, "");
+    if (!base || !s.authToken) return;
+    try {
+      const resp = await fetch(`${base}/v1/me/prompts`, { headers: { Authorization: `Bearer ${s.authToken}` } });
+      if (resp.ok) {
+        const data = (await resp.json()) as { prompts?: Array<Record<string, any>> };
+        setOrgPrompts((data.prompts || []).filter(p => p.promptMode === "template"));
+      }
+    } catch { setOrgPrompts([]); }
+  }
+
+  async function openSkillDialog() {
+    setSkillOpen(true);
+    const s = readDenSettings();
+    const base = (s.apiBaseUrl || s.baseUrl || "").replace(/\/+$/, "");
+    if (!base || !s.authToken) return;
+    try {
+      const resp = await fetch(`${base}/v1/me/skills`, { headers: { Authorization: `Bearer ${s.authToken}` } });
+      if (resp.ok) {
+        const data = (await resp.json()) as { skills?: Array<Record<string, any>> };
+        setOrgSkills(data.skills || []);
+      }
+    } catch { setOrgSkills([]); }
+  }
+
+  async function previewSelectedTemplate() {
+    if (!activeTemplate) return;
+    setTemplateError("");
+    const s = readDenSettings();
+    const base = (s.apiBaseUrl || s.baseUrl || "").replace(/\/+$/, "");
+    if (!base || !s.authToken) return;
+    try {
+      const resp = await fetch(`${base}/v1/me/prompts/${activeTemplate.id}/render`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.authToken}` },
+        body: JSON.stringify({ variables: templateVars }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        setTemplateError(data?.message || "变量校验未通过");
+        setTemplatePreview("");
+        return;
+      }
+      setTemplatePreview(data.renderedContent || "");
+    } catch {
+      setTemplateError("预览失败，请检查网络连接");
+    }
+  }
+
+  function applyTemplateToComposer() {
+    if (!templatePreview.trim() || !activeTemplate) return;
+    setSelectedTemplateId(activeTemplate.id);
+    if (selected) {
+      update(owner, { selected, text: templatePreview });
+    } else {
+      props.change(templatePreview);
+    }
+    setTemplateOpen(false);
+  }
+
   const linked = !!work.session && hasKnowledgeReference({ ...work, session: work.session });
   if (!available && !draft && !picker && !linked) return props.children();
   const accessory = <div className="flex min-w-0 flex-wrap items-center gap-2 px-4 pt-3 text-sm">
@@ -188,12 +268,86 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
       </button>}
     <button type="button" disabled={!!busy || creating || !available} className="inline-flex items-center gap-1 text-blue-600 hover:underline dark:text-blue-400 disabled:opacity-50"
       onClick={() => setPicker(true)}><BookOpen className="size-4" />知识范围<ChevronDown className="size-3" /></button>
+    <button type="button" disabled={!!busy || creating || !available} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+      onClick={() => void openTemplateDialog()}>模板</button>
+    <button type="button" disabled={!!busy || creating || !available} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+      onClick={() => void openSkillDialog()}>技能</button>
     {selected && <span className="inline-flex max-w-full min-w-0 items-center gap-2 rounded-md bg-blue-50 px-2 py-1 text-xs text-blue-800 dark:bg-blue-950 dark:text-blue-200">
       <span className="truncate" title={valid ? selected.label : undefined}>{valid ? selected.label : "资料待核验"}</span>
       <button type="button" disabled={!!busy || creating} title="移除资料" aria-label="移除资料" onClick={() => update(owner, draft.text ? { text: draft.text } : undefined)}>
         <X className="size-3.5" />
       </button>
     </span>}
+    {selectedSkill && <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md bg-violet-50 px-2 py-1 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-200">
+      <span className="truncate">技能：{selectedSkill.name} v{selectedSkill.version}</span>
+      <button type="button" disabled={!!busy || creating} title="移除技能" aria-label="移除技能" onClick={() => setSelectedSkill(null)}>
+        <X className="size-3.5" />
+      </button>
+    </span>}
+    {templateOpen && <div role="dialog" className="w-full rounded-lg border border-border bg-card p-3 text-xs shadow-sm">
+      <div className="mb-2 flex items-center justify-between font-medium">
+        <span>企业提示词模板</span>
+        <button type="button" onClick={() => setTemplateOpen(false)}>关闭</button>
+      </div>
+      {orgPrompts.length === 0 ? <div className="text-muted-foreground">当前组织暂无可选模板</div> : (
+        <div className="space-y-2">
+          <div className="flex flex-wrap gap-1.5">
+            {orgPrompts.map(p => (
+              <button key={p.id} type="button" className={`rounded border px-2 py-1 ${activeTemplate?.id === p.id ? "border-blue-600 bg-blue-50 text-blue-700" : "border-border"}`}
+                onClick={() => {
+                  setActiveTemplate(p);
+                  setTemplatePreview("");
+                  setTemplateError("");
+                  const defaults: Record<string, string> = {};
+                  for (const v of (p.variables || [])) if (v.defaultValue) defaults[v.key] = v.defaultValue;
+                  setTemplateVars(defaults);
+                }}>{p.name}</button>
+            ))}
+          </div>
+          {activeTemplate && <div className="space-y-2 border-t border-border pt-2">
+            {activeTemplate.purpose && <div className="text-muted-foreground">{activeTemplate.purpose}</div>}
+            {(activeTemplate.variables || []).map((v: any) => (
+              <label key={v.key} className="block">
+                <span className="mb-0.5 block">{v.label}{v.required ? " *" : ""}</span>
+                {v.type === "select" ? (
+                  <select value={templateVars[v.key] || ""} onChange={e => setTemplateVars(prev => ({ ...prev, [v.key]: e.target.value }))} className="w-full rounded border border-border bg-background px-2 py-1">
+                    <option value="">请选择</option>
+                    {(v.options || []).map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}
+                  </select>
+                ) : (
+                  <input type={v.type === "date" ? "date" : "text"} value={templateVars[v.key] || ""} onChange={e => setTemplateVars(prev => ({ ...prev, [v.key]: e.target.value }))} className="w-full rounded border border-border bg-background px-2 py-1" />
+                )}
+              </label>
+            ))}
+            {templateError && <div className="text-red-600">{templateError}</div>}
+            <div className="flex gap-2">
+              <button type="button" className="rounded border border-border px-2.5 py-1" onClick={() => void previewSelectedTemplate()}>校验并预览</button>
+              {templatePreview && <button type="button" className="rounded bg-blue-600 px-2.5 py-1 text-white" onClick={applyTemplateToComposer}>填入输入框</button>}
+            </div>
+            {templatePreview && <div className="whitespace-pre-wrap rounded bg-muted/50 p-2 text-foreground">{templatePreview}</div>}
+          </div>}
+        </div>
+      )}
+    </div>}
+    {skillOpen && <div role="dialog" className="w-full rounded-lg border border-border bg-card p-3 text-xs shadow-sm">
+      <div className="mb-2 flex items-center justify-between font-medium">
+        <span>企业可用技能（无脚本规则）</span>
+        <button type="button" onClick={() => setSkillOpen(false)}>关闭</button>
+      </div>
+      {orgSkills.length === 0 ? <div className="text-muted-foreground">当前组织暂无可用的企业技能</div> : (
+        <div className="space-y-1.5">
+          {orgSkills.map(s => (
+            <div key={s.id} className="flex items-start justify-between gap-2 rounded border border-border/70 p-2">
+              <div className="min-w-0">
+                <div className="font-medium">{s.name} <span className="text-muted-foreground">v{s.version}</span></div>
+                <div className="text-muted-foreground">{s.description}</div>
+              </div>
+              <button type="button" className="shrink-0 rounded bg-blue-600 px-2 py-1 text-white" onClick={() => { setSelectedSkill(s); setSkillOpen(false); }}>选用</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>}
     {confirm && <div role="alert" className="flex w-full flex-wrap items-center gap-3 text-sm">
       <span>{stale ? "资料已变化，请重新选择。" : incompatible || busy ? "请先结束当前操作，移除附件、工具或自定义助手。" : "输入区已有草稿，是否带入所选资料？"}</span>
       <button type="button" onClick={() => update(owner, selected || draft.text || draft.locked ? { ...draft, pending: undefined } : undefined)}>保留草稿</button>

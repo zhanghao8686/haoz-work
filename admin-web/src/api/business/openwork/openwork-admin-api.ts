@@ -25,6 +25,12 @@ export const openworkAdminApi = {
   listResources: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/resources`),
   upsertResource: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/resources/upsert`, form),
+  saveManagedPrompt: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/resources/prompts`, form),
+  parseScriptlessSkill: (orgId: string, rawMarkdown: string) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/resources/skills/parse`, { rawMarkdown }),
+  saveScriptlessSkill: (orgId: string, form: Record<string, any>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/resources/skills`, form),
   auditContext: () => getRequest('/admin/openwork/den/audit-logs/context'),
   listAuditLogs: (orgId: string, limit = 50, filter?: Record<string, string>) =>
     getRequest(`/admin/openwork/den/org/${orgId}/audit-logs`, { ...filter, limit }),

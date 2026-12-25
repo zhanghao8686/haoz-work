@@ -85,7 +85,7 @@ public class DenRelayHandshakeInterceptor implements HandshakeInterceptor {
                 return false;
             }
             DenRequestContext ctx = ctxOpt.get();
-            if (organizations.managedWork(ctx.getOrganizationId()) != DenOrganizationFacade.ManagedWork.LEGACY) {
+            if (organizations.managedWork(ctx.getOrganizationId()) == DenOrganizationFacade.ManagedWork.DISABLED) {
                 response.setStatusCode(HttpStatus.FORBIDDEN);
                 return false;
             }

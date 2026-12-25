@@ -32,9 +32,20 @@ public class ManagedWorkInterceptor implements HandlerInterceptor {
         var mode = organizations.managedWork(ctx.getOrganizationId());
         String route = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
         boolean knowledge = route.startsWith("/v1/kb/");
-        boolean connections = "/v1/mcp-connections".equals(route) && "GET".equals(request.getMethod());
-        if (knowledge ? mode != ManagedWork.KNOWLEDGE
-                : !connections && mode != ManagedWork.LEGACY) {
+        boolean isGet = "GET".equals(request.getMethod());
+        boolean deviceOrLibrary = route.startsWith("/v1/computers")
+                || route.startsWith("/v1/remote-devices")
+                || route.startsWith("/v1/me/library");
+        boolean readOnlyCatalog = isGet && ("/v1/mcp-connections".equals(route)
+                || route.startsWith("/v1/plugins")
+                || "/v1/resolved-plugins".equals(route)
+                || route.startsWith("/v1/marketplaces"));
+        boolean allowed = knowledge
+                ? mode == ManagedWork.KNOWLEDGE
+                : (deviceOrLibrary || readOnlyCatalog)
+                    ? mode != ManagedWork.DISABLED
+                    : mode == ManagedWork.LEGACY;
+        if (!allowed) {
             throw new DenApiException(403, "feature_disabled", "当前组织未开放此功能");
         }
         response.setHeader("Cache-Control", "no-store");

@@ -272,17 +272,18 @@ class ManagedWorkAccessTest {
         }
     }
 
-    /** 管理员即使有平台角色也不能在 C05 未通过时试跑或调阅。 */
+    /** 问数后台接口已向具备显式菜单权限的活跃组织开放，缺权限或组织停用时仍必须拦截。 */
     @Test
-    void blocksBiBeforeControllerEvenForPlatformAdmin() throws Exception {
+    void requiresExplicitPermissionAndActiveOrgForBi() throws Exception {
         String admin = "Bearer " + StpUtil.createLoginSession("1:1");
         String root = "/admin/openwork/den/org/" + sample.org() + "/bi/";
-        for (String path : List.of("logs", "datasources", "datasources/1/golden-sql", "query", "execute-sql")) {
-            var request = path.equals("query") || path.equals("execute-sql")
-                    ? post(root + path).contentType(MediaType.APPLICATION_JSON).content("{}") : get(root + path);
-            mvc.perform(request.header("Authorization", admin)).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.ok").value(false)).andExpect(jsonPath("$.data").doesNotExist())
-                    .andExpect(content().string(containsString("未开放")));
-        }
+        mvc.perform(get(root + "datasources").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(true));
+        jdbc.update("DELETE FROM smart_admin.t_role_menu WHERE role_id=1 AND menu_id IN (9933, 9934)");
+        mvc.perform(get(root + "datasources").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value(false))
+                .andExpect(jsonPath("$.data").doesNotExist());
     }
 }

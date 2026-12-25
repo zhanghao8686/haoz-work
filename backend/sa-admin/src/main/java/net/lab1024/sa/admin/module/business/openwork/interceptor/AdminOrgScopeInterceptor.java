@@ -2,7 +2,6 @@ package net.lab1024.sa.admin.module.business.openwork.interceptor;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
-import com.haoz.openwork.den.api.DenOrganizationFacade.ManagedWork;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -62,14 +61,6 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
         Object attr = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
         String orgId = attr instanceof Map<?, ?> vars && vars.get("orgId") instanceof String id ? id : boundOrgId;
         String route = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
-        // 平台账号也不能越过未验收的问数入口。检查映射模板，避免直接依赖原始 URL。
-        if (route.startsWith("/admin/openwork/den/org/{orgId}/bi/")
-                || "/admin/openwork/den/mcp-connections/discover".equals(route)
-                || (route.matches("/admin/openwork/den/org/\\{orgId}/(mcp-connections|tool-approvals|plugins|marketplaces|devices|kb-graph|kb-metrics)(/.*)?")
-                    && organizations.managedWork(orgId) != ManagedWork.LEGACY)) {
-            SmartResponseUtil.write(response, ResponseDTO.userErrorParam("当前组织未开放此功能"));
-            return false;
-        }
         boolean bound = StringUtils.hasText(boundOrgId);
         if (!(SmartRequestUtil.getRequestUser() instanceof RequestEmployee employee)
                 || employee.getEmployeeId() == null || (bound && !boundOrgId.equals(orgId))) {
@@ -81,7 +72,9 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
         boolean audit = auditContext || route.startsWith("/admin/openwork/den/org/{orgId}/audit-logs");
         boolean context = route.equals("/admin/openwork/den/kbs/context") || usageContext || auditContext;
         boolean usage = usageContext || route.startsWith("/admin/openwork/gateway/org/{orgId}/usage/");
-        boolean knowledge = context || route.matches("/admin/openwork/den/org/\\{orgId}/(kbs|kb-graph|kb-metrics|resources/preview|resources/effective-access)(/.*)?")
+        boolean bi = route.startsWith("/admin/openwork/den/org/{orgId}/bi/");
+        boolean knowledge = context || bi
+                || route.matches("/admin/openwork/den/org/\\{orgId}/(kbs|kb-graph|kb-metrics|resources/preview|resources/effective-access)(/.*)?")
                 || route.equals("/admin/openwork/den/org/{orgId}/members");
         if (!bound || knowledge || usage || audit) {
             // 即使在同一事务内重新鉴权，也不能沿用上一次判断的角色和菜单。

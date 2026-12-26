@@ -577,6 +577,26 @@ class KbInferenceTest {
         assertThat(detail.at("/checks/1/citationNumbers").size()).isZero();
     }
 
+    /** 只排除确定已过期的另一标准，不得排除日期不明但金额冲突的条款。 */
+    @Test
+    void comparesOnlyApplicableTravelRates() throws Exception {
+        enableResources();
+        String template = travelTemplate(), skill = travelSkill();
+        datedPolicy();
+        var previous = TRAVEL_POLICY.split("\n")[0].replace("2026-", "2025-").replace("400 元", "510 元");
+        documents.uploadAndProcessDocument(f.org(), f.library(), "上年度.txt", previous.getBytes(StandardCharsets.UTF_8),
+                "direct", 500, 0, null, false, "admin:1", "测试");
+        responseText = policyClaims(TRAVEL_POLICY);
+        var current = ask(trip(template, skill, "城市 A", "1", "460", "仅发票")).body();
+        assertThat(current).contains("超出 60 元").doesNotContain("510 元", "conflict");
+        assertThat(sent.get(0)).doesNotContain("510 元");
+        documents.uploadAndProcessDocument(f.org(), f.library(), "未知日期.txt",
+                ManagedKnowledgeFixture.CONFLICT.split("\n")[0].getBytes(StandardCharsets.UTF_8),
+                "direct", 500, 0, null, false, "admin:1", "测试");
+        var uncertain = ask(trip(template, skill, "城市 A", "1", "460", "仅发票")).body();
+        assertThat(uncertain).contains("conflict", "400 元", "550 元").doesNotContain("超出 60 元", "510 元");
+    }
+
     /** 按候选编号返回可核验原句。 */
     private String claim(int number, String quote, String conclusion) throws Exception {
         return json.writeValueAsString(Map.of("claims", List.of(Map.of("candidate", number, "quote", quote, "conclusion", conclusion))));

@@ -112,8 +112,13 @@ final class KbTravelCheck {
     /** 只给模型候选范围内的直接条款，重新编号，保留原件、偏移和原文。 */
     List<Sentence> relevant(List<Sentence> candidates) {
         var result = new ArrayList<Sentence>();
+        // 仅在找到明确适用标准时排除能证明日期不符的条款，未知日期仍参与冲突检测。
+        boolean hasCurrent = candidates.stream().map(this::limit)
+                .anyMatch(rule -> rule != null && rule.period() == Period.APPLIES);
         for (var item : candidates) {
-            if (limit(item) == null && materials(item).isEmpty()) continue;
+            var standard = limit(item);
+            if (standard == null && materials(item).isEmpty()) continue;
+            if (standard != null && hasCurrent && standard.period() == Period.OUTSIDE) continue;
             result.add(new Sentence(result.size() + 1, item.hit(), item.text(), item.start()));
         }
         return List.copyOf(result);
@@ -124,20 +129,23 @@ final class KbTravelCheck {
         if (!checkAmount || city.isEmpty()) return null;
         var match = LIMIT.matcher(item.text().replaceAll("\\s+", ""));
         if (!match.matches() || !city.equals(normalizeCity(match.group(3)))) return null;
-        return new Standard(new BigDecimal(match.group(4)), match.group(1), match.group(2));
+        return new Standard(new BigDecimal(match.group(4)), period(match.group(1), match.group(2)));
     }
 
+    private enum Period { APPLIES, OUTSIDE, UNKNOWN }
+
     /** 适用区间与金额必须来自同一条可打开的原文，不从文件名推断日期。 */
-    private record Standard(BigDecimal maximum, String start, String end) {
-        /** 以入住当天的自然日判断，起止日都计入。 */
-        boolean covers(String date) {
-            if (start == null || end == null) return false;
-            try {
-                LocalDate stay = LocalDate.parse(date);
-                return !stay.isBefore(LocalDate.parse(start)) && !stay.isAfter(LocalDate.parse(end));
-            } catch (DateTimeParseException invalid) {
-                return false;
-            }
+    private record Standard(BigDecimal maximum, Period period) {}
+
+    /** 以入住当天的自然日判断，起止日都计入。倒置日期与格式不明都不能证明条款过期。 */
+    private Period period(String start, String end) {
+        if (start == null || end == null) return Period.UNKNOWN;
+        try {
+            LocalDate from = LocalDate.parse(start), until = LocalDate.parse(end), stay = LocalDate.parse(date);
+            if (until.isBefore(from)) return Period.UNKNOWN;
+            return stay.isBefore(from) || stay.isAfter(until) ? Period.OUTSIDE : Period.APPLIES;
+        } catch (DateTimeParseException invalid) {
+            return Period.UNKNOWN;
         }
     }
 
@@ -185,7 +193,7 @@ final class KbTravelCheck {
         } catch (DateTimeParseException invalid) {
             return standard + "请补充有效入住日期后再核对。";
         }
-        if (!clause.covers(date)) return "未能核实入住当日适用的标准，请确认条款适用日期。";
+        if (clause.period() != Period.APPLIES) return "未能核实入住当日适用的标准，请确认条款适用日期。";
         if (!Set.of("1", "一").contains(nights)) return standard + "请确认晚数并提供逐晚实付明细，不能按合计均摊。";
         if (!amount.matches(MONEY)) return standard + "请提供一晚实付人民币金额，以元为单位，精确到分。";
         BigDecimal paid = new BigDecimal(amount);

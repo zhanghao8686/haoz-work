@@ -211,7 +211,7 @@ class KbInferenceTest {
         }
         release.countDown();
         var recovered = ask(input).body();
-        assertThat(recovered).contains("event:accepted").containsAnyOf("event:done", "event:error");
+        assertThat(recovered).contains("event:accepted", "event:done", "400 元").doesNotContain("event:error");
         assertThat(sent).hasSize(1);
     }
 
@@ -409,6 +409,172 @@ class KbInferenceTest {
         responseText = "报销标准 999 元";
         assertThat(ask(input).body()).contains("event:done", skill, "请选择", "not_called").doesNotContain("999 元");
         assertThat(sent).isEmpty();
+    }
+
+    private static final String TRAVEL_POLICY = ManagedKnowledgeFixture.POLICY.replace(
+            "城市 A 住宿每晚限额 ", "2026-01-01 至 2026-12-31，城市 A 住宿每晚限额人民币 ");
+    private static final String UPDATED_POLICY = TRAVEL_POLICY.replace("400 元", "450 元");
+
+    /** 用实际替换流程发布含明确适用日期、单位与币种的条款。 */
+    private long datedPolicy() {
+        var result = documents.submitDocumentAsync(f.org(), f.library(), "差旅规定.txt",
+                TRAVEL_POLICY.getBytes(StandardCharsets.UTF_8), "direct", 300, 0, null, false, "admin:1", "测试",
+                f.document(), Long.valueOf(libraries.revision(f.org(), f.library())));
+        long id = Long.parseLong(result.get("id").toString());
+        org.awaitility.Awaitility.await().atMost(5, TimeUnit.SECONDS).until(() -> "ready".equals(
+                db.queryForObject("select status from knowledge.kb_document where id=?", String.class, id)));
+        return id;
+    }
+
+    /** 只有原件适用期覆盖实际入住且金额单位一致时才可比较。 */
+    @Test
+    void needsValidDateAndCurrency() throws Exception {
+        enableResources();
+        String template = travelTemplate(), skill = travelSkill();
+        responseText = policyClaims(ManagedKnowledgeFixture.POLICY);
+        assertThat(ask(trip(template, skill, "城市 A", "1", "460", "仅发票")).body())
+                .contains("适用日期").doesNotContain("超出 60 元");
+        datedPolicy();
+        responseText = policyClaims(TRAVEL_POLICY);
+        String dollars = publish("different-currency", Map.of("schemaVersion", 1, "kind", "template",
+                "description", "住宿登记", "content", "核对{{城市}}住宿费。日期{{日期}}，住{{晚数}}晚，实付{{实付}}美元，票据为{{票据}}。",
+                "variables", List.of("城市", "日期", "晚数", "实付", "票据").stream().map(key ->
+                        Map.of("key", key, "type", "text", "required", true)).toList()));
+        assertThat(ask(trip(dollars, skill, "城市 A", "1", "460", "仅发票")).body())
+                .contains("人民币").doesNotContain("超出 60 元", "未超出");
+        for (String text : List.of("城市 A，住宿一晚，实付460元。", "城市 A，2027-01-01，住宿一晚，实付460元。",
+                "城市 A，2026-03-04，住宿一晚，未支付460元。", "城市 A，2026-03-04，住宿一晚，预算金额460元。")) {
+            var input = question(text);
+            input.put("skill", Map.of("id", skill, "revision", "1"));
+            assertThat(ask(input).body()).contains("400 元").doesNotContain("超出 60 元", "未超出");
+        }
+        String alt = publish("check-receipts", Map.of("schemaVersion", 1, "kind", "skill", "example", "核对",
+                "rawMarkdown", "---\nname: 住宿核对\ndescription: 住宿材料\n---\n1. 核对住宿每晚上限和票据"));
+        var none = question("请核对住宿");
+        none.put("skill", Map.of("id", alt, "revision", "1"));
+        none.put("scope", Map.of("mode", "none"));
+        assertThat(ask(none).body()).contains("请选择", "not_called");
+    }
+
+    /** 使用可变业务值，授权与解释步骤均来自后台发布的实际资源。 */
+    private String travelTemplate() {
+        return publish("travel", Map.of("schemaVersion", 1, "kind", "template", "description", "差旅核对",
+                "content", "核对{{城市}}住宿费。日期{{日期}}，住{{晚数}}晚，实付{{实付}}元，票据为{{票据}}。",
+                "variables", List.of("城市", "日期", "晚数", "实付", "票据").stream().map(key ->
+                        Map.of("key", key, "type", key.equals("日期") ? "date" : "text", "required", true)).toList()));
+    }
+
+    /** 员工只选用指定修订和填写数据，不从终端传入限额和结论。 */
+    private Map<String, Object> trip(String template, String skill, String city, String nights, String amount, String receipts) {
+        var input = question("仅做核对");
+        input.put("template", Map.of("id", template, "revision", "1", "values", Map.of("城市", city,
+                "日期", "2026-12-17", "晚数", nights, "实付", amount, "票据", receipts)));
+        input.put("skill", Map.of("id", skill, "revision", "1"));
+        return input;
+    }
+
+    /** 回环上游只选择原句，绝不直接返回差额或缺项。 */
+    private String policyClaims(String policy) throws Exception {
+        String[] clauses = policy.split("\n");
+        return json.writeValueAsString(Map.of("claims", List.of(
+                Map.of("candidate", 1, "quote", clauses[0], "conclusion", clauses[0]),
+                Map.of("candidate", 2, "quote", clauses[1], "conclusion", clauses[1]))));
+    }
+
+    /** A06 真实断流、逐句打开引文、修改金额和更正制度后重新计算。 */
+    @Test
+    void checksTripAgainstCurrentSources() throws Exception {
+        enableResources();
+        String template = travelTemplate(), skill = travelSkill();
+        long original = datedPolicy();
+        responseText = policyClaims(TRAVEL_POLICY);
+        var first = trip(template, skill, "城市 A", "1", "460", "仅住宿发票");
+        status = 202;
+        try (var in = http.send(askRequest(first), HttpResponse.BodyHandlers.ofInputStream()).body()) {
+            assertThat(new String(in.readNBytes(14), StandardCharsets.UTF_8)).isEqualTo("event:accepted");
+            release.countDown();
+        }
+        var stream = ask(first).body();
+        assertThat(stream).contains("event:done", "checks", "400 元", "460 元", "超出 60 元", "缺少行程单",
+                "\"citationNumbers\":[1]", "\"citationNumbers\":[2]").doesNotContain("900 元", "800 元", "批准");
+        assertThat(calls).hasSize(1);
+        String id = accepted(stream);
+        var detail = json.readTree(history("/" + id, login, "").body());
+        assertThat(detail.path("checks").toString()).contains("超出 60 元", "缺少行程单");
+        assertThat(detail.path("citations")).hasSize(2);
+        String link = null;
+        for (var source : detail.path("citations")) {
+            link = "/" + id + "/citations/" + source.path("citationId").asText();
+            assertThat(history(link, login, "").body()).contains(source.path("quote").asText());
+        }
+        status = 200;
+        assertThat(ask(trip(template, skill, "城市 A", "1", "380", "住宿发票和行程单")).body())
+                .contains("未超", "已提供").doesNotContain("超出 60 元", "缺少行程单");
+        assertThat(ask(trip(template, skill, "城市 A", "2", "760", "住宿发票")).body())
+                .contains("逐晚").doesNotContain("未超", "超出 360", "380 元");
+        var replacement = documents.submitDocumentAsync(f.org(), f.library(), "新标准.txt",
+                UPDATED_POLICY.getBytes(StandardCharsets.UTF_8),
+                "direct", 300, 0, null, false, "admin:1", "测试", original, Long.valueOf(libraries.revision(f.org(), f.library())));
+        long newId = Long.parseLong(replacement.get("id").toString());
+        org.awaitility.Awaitility.await().atMost(5, TimeUnit.SECONDS).until(() -> "ready".equals(
+                db.queryForObject("select status from knowledge.kb_document where id=?", String.class, newId)));
+        assertThat(history(link, login, "").statusCode()).isEqualTo(409);
+        responseText = policyClaims(UPDATED_POLICY);
+        var fresh = ask(trip(template, skill, "城市 A", "1", "460", "仅住宿发票")).body();
+        assertThat(fresh).contains("450 元", "超出 10 元").doesNotContain("超出 60 元");
+        grants(List.of(f.other()), List.of(), "active");
+        assertThat(history("/" + accepted(fresh), login, "").statusCode()).isEqualTo(404);
+    }
+
+    /** 只选技能时可用明确的分项输入，数字或凭证不明、跨城市、冲突时都不可猜。 */
+    @Test
+    void refusesUnverifiedTripConclusions() throws Exception {
+        enableResources();
+        String template = travelTemplate(), skill = travelSkill();
+        datedPolicy();
+        responseText = policyClaims(TRAVEL_POLICY);
+        var manual = question("城市 A，日期2026-12-17，住宿一晚，实付460.30元，只有住宿发票。");
+        manual.put("skill", Map.of("id", skill, "revision", "1"));
+        assertThat(ask(manual).body()).contains("超出 60.3 元", "缺少行程单");
+        var claims = json.readTree(responseText).path("claims");
+        responseText = json.writeValueAsString(Map.of("claims", List.of(claims.get(1), claims.get(0))));
+        String reverse = ask(trip(template, skill, "城市 A", "1", "460", "住宿发票，未提供行程单")).body();
+        assertThat(reverse).contains("缺少行程单").doesNotContain("已提供行程单");
+        var reversed = json.readTree(history("/" + accepted(reverse), login, "").body());
+        assertThat(reversed.at("/citations/0/quote").asText()).contains("行程单");
+        assertThat(reversed.at("/citations/1/quote").asText()).contains("400 元");
+        assertThat(reversed.path("checks")).hasSize(2);
+        for (var check : reversed.path("checks")) {
+            int source = check.at("/citationNumbers/0").asInt();
+            assertThat(source).isEqualTo(check.path("text").asText().contains("超出") ? 2 : 1);
+        }
+        assertThat(ask(trip(template, skill, "城市 B", "1", "460", "未知")).body())
+                .doesNotContain("400 元", "超出", "未超", "缺少行程单");
+        responseText = claim(1, TRAVEL_POLICY.split("\n")[0], "400 元");
+        assertThat(ask(trip(template, skill, "城市 A", "1", "460", "仅发票")).body())
+                .contains("超出 60 元").doesNotContain("缺少行程单");
+        documents.uploadAndProcessDocument(f.org(), f.library(), "冲突规定.txt",
+                TRAVEL_POLICY.replace("400 元", "550 元").getBytes(StandardCharsets.UTF_8), "direct", 500, 0, null, false, "admin:1", "测试");
+        var shortList = trip(template, skill, "城市 A", "1", "460", "仅发票");
+        shortList.put("topK", 1);
+        assertThat(ask(shortList).body())
+                .contains("conflict", "400 元", "550 元").doesNotContain("checks", "超出", "未超");
+    }
+
+    /** 自定义非差旅技能的步骤要可核对，不能把缺乏依据的部分当成已自动通过。 */
+    @Test
+    void showsUnresolvedStepsForCustomSkills() throws Exception {
+        enableResources();
+        var skill = publish("material-review", Map.of("schemaVersion", 1, "kind", "skill", "example", "检查材料",
+                "rawMarkdown", "---\nname: 材料核对\ndescription: 阅读材料清单\n---\n1. 核实行程单要求\n2. 核实参会名单"));
+        var input = question("报销行程单");
+        input.put("skill", Map.of("id", skill, "revision", "1"));
+        responseText = claim(1, "第 5 条 报销须提供行程单。", "行程单");
+        String body = ask(input).body();
+        assertThat(body).contains("event:done", "核实行程单要求", "核实参会名单", "人工核实");
+        var detail = json.readTree(history("/" + accepted(body), login, "").body());
+        assertThat(detail.at("/checks/0/citationNumbers/0").asInt()).isOne();
+        assertThat(detail.at("/checks/1/citationNumbers").size()).isZero();
     }
 
     /** 按候选编号返回可核验原句。 */

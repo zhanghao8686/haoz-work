@@ -80,6 +80,24 @@ class KbEvidenceVerifier {
         return !hasTerm && matchesId;
     }
 
+    /** 普通自定义步骤仅列出原文线索，不把相似词当作核对通过的依据。 */
+    List<Map<String, Object>> reviewSteps(List<?> steps, List<Sentence> verified) {
+        if (steps.size() > 50 || steps.stream().anyMatch(step -> step.toString().length() > 1900)) {
+            return List.of(Map.of("text", "核对清单过长，请打开技能原文逐项人工核实。", "citationNumbers", List.of()));
+        }
+        var checks = new ArrayList<Map<String, Object>>();
+        for (Object step : steps) {
+            String text = step.toString();
+            var references = new ArrayList<Integer>();
+            for (int i = 0; i < verified.size(); i++) {
+                if (related(text, verified.get(i).text())) references.add(i + 1);
+            }
+            String message = references.isEmpty() ? "无匹配原文，请人工核实。" : "请对照所引原文人工核实。";
+            checks.add(Map.of("text", text + "　" + message, "citationNumbers", references));
+        }
+        return checks;
+    }
+
     /** 同条款同条件出现不同数值时不让模型自行挑选。 */
     List<Sentence> conflict(List<Sentence> candidates) {
         var seen = new HashMap<String, Sentence>();

@@ -139,7 +139,7 @@ public class KbAskService {
                     turns.start(owner, id);
                     answer(row);
                 }
-                release();
+                if (!detached) release();
             } catch (DenApiException ex) {
                 error(switch (ex.getCode()) {
                     case "cancelled", "timeout", "quota_exceeded", "upstream_unavailable", "source_changed" -> ex.getCode();
@@ -190,10 +190,15 @@ public class KbAskService {
             Instant searchDeadline = Instant.now().plusSeconds(5);
             var searchContext = new KbEmbeddingClient.Context(owner.org(), owner.user(), scope.kbIds(), id,
                     searchDeadline.isBefore(deadline) ? searchDeadline : deadline, this::current);
-            var search = retrieval.search(owner.org(), owner.user(), query, scope, input.topK(), false, searchContext);
+            var trip = KbTravelCheck.from(selection);
+            String searchQuery = trip == null ? query : trip.searchQuery();
+            // 核对不能让调用方用 topK=1 排除另一份冲突标准。达到召回上限时仅给原文，不自动作判断。
+            int depth = trip == null ? input.topK() : 20;
+            var search = retrieval.search(owner.org(), owner.user(), searchQuery, scope, depth, false, searchContext);
             if (Instant.now().isAfter(searchDeadline)) throw new DenApiException(504, "timeout", "检索超时");
-            var candidates = verifier.candidates(query, json.valueToTree(search.get("hits")));
-            List<KbEvidenceVerifier.Sentence> selected = verifier.conflict(candidates);
+            var raw = verifier.candidates(trip == null ? query : KbTravelCheck.TERMS, json.valueToTree(search.get("hits")));
+            var candidates = trip == null ? raw : trip.relevant(raw);
+            List<KbEvidenceVerifier.Sentence> selected = trip == null ? verifier.conflict(candidates) : trip.conflict(candidates);
             Optional<KbEmbeddingClient.Answer> generated = Optional.empty();
             String outcome;
             String effectiveInstructions = buildEffectiveInstructions(KbEvidenceVerifier.INSTRUCTIONS);
@@ -217,6 +222,17 @@ public class KbAskService {
             var result = json.createObjectNode().put("answer", proof.answer()).put("outcome", outcome)
                     .put("retrievalMode", search.get("retrievalMode").toString());
             result.set("citations", proof.citations());
+            if (trip != null && "answered".equals(outcome)) {
+                if (((List<?>) search.get("hits")).size() >= depth || raw.size() >= 40) {
+                    result.putArray("checks").addObject().put("text", "候选条款过多，请限定制度文件后重试或人工核对。")
+                            .putArray("citationNumbers");
+                } else {
+                    result.set("checks", json.valueToTree(trip.checks(selected)));
+                }
+            } else if ("answered".equals(outcome) && selection.skill() != null
+                    && selection.skill().get("steps") instanceof List<?> steps) {
+                result.set("checks", json.valueToTree(verifier.reviewSteps(steps, selected)));
+            }
             if ("retrieval_only".equals(outcome)) {
                 var clues = result.putArray("clues");
                 candidates.stream().limit(3).forEach(item -> clues.addObject().put("text", item.text())
@@ -228,7 +244,8 @@ public class KbAskService {
 
         /** 仅使用授权企业资源时走独立核准的空库路由，不扩大为全库检索。 */
         private void withoutKnowledge(KbEmbeddingClient.Context context, String query) throws IOException {
-            if (selection.skill() != null && selection.skill().get("steps") instanceof List<?> steps
+            if (KbTravelCheck.from(selection) != null
+                    || selection.skill() != null && selection.skill().get("steps") instanceof List<?> steps
                     && steps.stream().map(Object::toString).anyMatch(step -> step.matches(".*(对照原文|制度|条款|限额|报销标准).*"))) {
                 // 明确依赖企业制度的核对不能从模型记忆生成依据，直接告诉员工下一步。
                 status("checking");
@@ -339,7 +356,11 @@ public class KbAskService {
             current();
             audit.record(owner.org(), owner.user(), "kb.turn." + phase, "kb_turn", id,
                     Map.of("traceId", id, "result", phase));
-            send("status", Map.of("phase", phase));
+            // 已受理的工作只因取消、撤权、超时等业务状态中止。断线后仍按原号落库，重连不重算。
+            if (!detached) {
+                try { send("status", Map.of("phase", phase)); }
+                catch (IOException | IllegalStateException closed) { detached = true; }
+            }
         }
 
         /** 单一事件出口，终态互斥且带连续序号。 */

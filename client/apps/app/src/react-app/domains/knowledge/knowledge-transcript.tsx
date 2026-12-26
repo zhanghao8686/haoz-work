@@ -152,10 +152,7 @@ function KnowledgeTurn({ turn }: { turn: Turn }) {
   const running = ["queued", "accepted", "retrieving", "generating", "checking"].includes(turn.phase);
   const retry = ["failed", "revoked", "expired", "source_changed"].includes(turn.phase) || turn.result?.outcome === "no_evidence";
   return <article data-knowledge-turn className="mx-auto w-full max-w-3xl px-2 py-4 text-sm [overflow-wrap:anywhere] md:px-10">
-    {(turn.question || turn.pick?.template) && <div className="mb-4 ml-auto w-fit max-w-[90%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5">
-      {turn.pick?.template && <p>{turn.pick.template.preview}</p>}
-      {turn.question && <p>{turn.question}</p>}
-    </div>}
+    {turn.question && <div className="mb-4 ml-auto w-fit max-w-[90%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5">{turn.question}</div>}
     <div className="mb-2 flex flex-wrap items-center gap-2">
       <span className="inline-flex items-center gap-1.5 font-semibold"><PanelsTopLeft className="size-5" />Haoz Work</span>
       {turn.pick && <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { knowledgeSelection, knowledgeOwner, mergeQuestion, safeDraft } from "../src/react-app/domains/knowledge/knowledge-selection";
+import { editableTemplate, questionText, knowledgeSelection, knowledgeOwner, mergeQuestion, safeDraft } from "../src/react-app/domains/knowledge/knowledge-selection";
 
 test("按真实库和文件编号带入，搜索内容不是自动生成的用户问题", () => {
   const kb = "9223372036854775805";
@@ -31,4 +31,14 @@ test("离线和版本变化只保留未提交输入，不能保留题名、排�
   expect(safeDraft({ ...draft, submitted: "id" })).toEqual({ text: "", locked: true });
   expect(safeDraft({ text: "", pending: selected })).toBeUndefined();
   expect(safeDraft({ text: "", selected })).toEqual({ text: "", locked: true });
+});
+
+test("模板修改只恢复本轮同一修订的输入，断线核对优先展示服务端文本", () => {
+  const template = { id: "res_t", name: "核对", revision: "1", version: "1", values: { 城市: "甲" }, preview: "核对甲" };
+  const pick = { ...knowledgeSelection("1"), label: "制度", revision: "inv_a", template };
+  expect(editableTemplate(pick, "inv_a")).toBe(template);
+  expect(editableTemplate(pick, "inv_b")).toBeUndefined();
+  expect(editableTemplate(pick, undefined)).toBeUndefined();
+  expect(questionText("补充说明", template)).toBe("核对甲\n补充说明");
+  expect(questionText("核对甲\n补充说明")).toBe("核对甲\n补充说明");
 });

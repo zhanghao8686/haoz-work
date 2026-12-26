@@ -7,7 +7,7 @@ import type { useManagedInventory } from "../cloud/use-managed-inventory";
 import { useComposerStateStore } from "../session/surface/composer-state-store";
 import { TextComposer } from "../session/surface/composer/text-composer";
 import { KnowledgeBaseView } from "./knowledge-base-view";
-import { knowledgeOwner, mergeQuestion, noKnowledge, safeDraft, type KnowledgePick, type KnowledgeSelection } from "./knowledge-selection";
+import { editableTemplate, knowledgeOwner, mergeQuestion, noKnowledge, safeDraft, type KnowledgePick, type KnowledgeSelection } from "./knowledge-selection";
 import { createKnowledgeRoom, hasKnowledgeReference, RoomContext, useKnowledgeRoom } from "./knowledge-room";
 
 type Workspace = ReturnType<typeof useManagedInventory> & {
@@ -129,12 +129,13 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
   const linked = !!work.session && hasKnowledgeReference({ ...work, session: work.session });
   const valid = available && selected?.revision === snapshot.revision;
   const original = draft?.text || props.draft;
+  const editorText = draft?.text ?? (mandatory ? props.draft : "");
   const canContinue = selected && (selected.scope.mode !== "none" || selected.skill || selected.template || mandatory);
   const incompatible = props.unsupported || props.blocked || creating;
   const stale = pending && (!available || pending.revision !== snapshot.revision);
   const confirm = pending && (original || incompatible || stale || busy);
   const uncertain = !busy && turns.find(t => t.phase === "unknown" || t.phase === "accepted");
-  const disabled = !!(incompatible || !canContinue || !valid || pending || history === "loading" || uncertain || stopping || queue.length >= 3 || (draft?.text.length ?? 0) > 6000);
+  const disabled = !!(incompatible || !canContinue || !valid || pending || history === "loading" || uncertain || stopping || queue.length >= 3 || editorText.length > 6000);
 
   /** 只保留连续提问所需的范围。已用模板的实参必须经本人再次确认。 */
   function afterSend(pick: KnowledgePick) {
@@ -144,17 +145,20 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
 
   /** 首次只建空壳；由实际会话的编辑器核验并领取一次性交接。 */
   async function submit() {
-    if (disabled || !draft || !selected || (!draft.text.trim() && !selected.template) || useComposerStateStore.getState().knowledgeDrafts[owner] !== draft) return;
+    if (disabled || !selected || (!editorText.trim() && !selected.template) || useComposerStateStore.getState().knowledgeDrafts[owner] !== draft) return;
     const id = crypto.randomUUID();
     setNotice("");
     if (room) {
-      if (room.enqueue(id, draft.text, selected)) {
+      if (room.enqueue(id, editorText, selected)) {
+        if (!draft && props.draft) props.change("");
         update(owner, afterSend(selected));
       } else setNotice("当前无法发送，请重新核验资料。");
       return;
     }
     if (work.session) return;
-    const held = { ...draft, selected, submitted: id };
+    if (!draft && props.draft) props.change("");
+    const restore = draft ?? { selected, text: editorText };
+    const held = { ...restore, selected, submitted: id };
     update(owner, held);
     setCreating(true);
     try {
@@ -163,14 +167,14 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
       const drafts = useComposerStateStore.getState().knowledgeDrafts;
       if (drafts[owner] !== held) return;
       if (!target || drafts[target] || readManagedInventory().snapshot !== snapshot) {
-        update(owner, draft);
+        update(owner, restore);
         setNotice("会话或资料已变化，请核验后再发送。");
         return;
       }
       update(target, held);
       update(owner);
     } catch {
-      if (useComposerStateStore.getState().knowledgeDrafts[owner] === held) update(owner, draft);
+      if (useComposerStateStore.getState().knowledgeDrafts[owner] === held) update(owner, restore);
       setNotice("会话创建失败，请重试。");
     } finally { setCreating(false); }
   }
@@ -233,6 +237,7 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
     {available && (["template", "skill"] as const).map(kind =>
       <ManagedResourcePicker key={`${snapshot.revision}-${kind}`} kind={kind} snapshot={snapshot}
         disabled={!!busy || !!pending || incompatible} refresh={work.refresh} current={selectedTemplate}
+        previous={kind === "template" && !selectedTemplate ? editableTemplate(last?.pick, snapshot.revision) : undefined}
         supplement={original} merge={!!props.draft && !draft?.text} apply={applyResource} />)}
     {mandatory && <span className="text-xs text-muted-foreground">企业指令 · {instructions.length} 条</span>}
     {incompatible && (mandatory || selected) && <p role="status" className="text-xs text-muted-foreground">
@@ -292,7 +297,6 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
   if ((!selected && !locked && !draft?.text) || (props.unsupported && !draft?.selected && !draft?.text)) {
     return props.children(accessory, !!pending || mandatory || waiting || !!locked);
   }
-  const editorText = draft?.text ?? (mandatory ? props.draft : "");
   return <div ref={root} data-knowledge-composer>
     <TextComposer draft={editorText} hasStructuredInput={!!selectedTemplate}
       label={selectedTemplate ? "补充说明（可选）" : selected?.scope.mode === "none" ? "输入企业问题" : "基于所选资料提问"} topAccessory={accessory} sendLabel={busy ? "加入队列" : "发送"}

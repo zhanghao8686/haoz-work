@@ -119,7 +119,8 @@ const changes = computed(() => {
 /** 冲突时不重放写请求，其他失败保留输入供修正。 */
 function fail(error: unknown) {
   const response = (error as { data?: { code?: number; msg?: string } }).data;
-  if (response?.code === 30902) conflict.value = true;
+  if (response?.code === 30902 && !props.item) issue.value = '唯一标识已被占用，请更换后重试。';
+  else if (response?.code === 30902) conflict.value = true;
   else issue.value = response?.msg || (error instanceof Error ? error.message : '操作未完成，请核对权限和资源版本。');
 }
 
@@ -160,7 +161,7 @@ async function preview() {
   busy.value = true;
   issue.value = '';
   try {
-    const content = props.action === 'edit' ? await fields.value!.preview() : '';
+    const content = props.action === 'edit' && fields.value ? await fields.value.preview() : '';
     const form = draft.value;
     const request = writeRequest(form, props.action, props.directory);
     const { data } = await api.previewResource(props.orgId, {
@@ -190,7 +191,7 @@ async function save() {
     message.success(managed.value ? '已保存，终端应用情况请查看回执' : '已保存');
     emit('close', true);
   } catch (error) {
-    review.value = undefined;
+    if (props.action === 'edit' || props.action === 'setAccess') review.value = undefined;
     fail(error);
   } finally {
     busy.value = false;

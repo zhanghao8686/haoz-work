@@ -180,19 +180,16 @@ public class KbAskService {
         private void answer(KbTurnEntity row) throws IOException {
             KbScope scope = turns.scope(row);
             var context = new KbEmbeddingClient.Context(owner.org(), owner.user(), scope.kbIds(), id, deadline, this::current);
+            String query = row.getParentTurnId() == null ? input.question()
+                    : turns.content(owner, row.getParentTurnId()).path("question").asText() + "\n" + input.question();
             if ("none".equals(scope.mode())) {
-                withoutKnowledge(context);
+                withoutKnowledge(context, query);
                 return;
             }
             status("retrieving");
             Instant searchDeadline = Instant.now().plusSeconds(5);
             var searchContext = new KbEmbeddingClient.Context(owner.org(), owner.user(), scope.kbIds(), id,
                     searchDeadline.isBefore(deadline) ? searchDeadline : deadline, this::current);
-            String query = input.question();
-            if (row.getParentTurnId() != null) {
-                String prior = turns.content(owner, row.getParentTurnId()).path("question").asText();
-                if (prior.length() + query.length() < 6000) query = prior + "\n" + query;
-            }
             var search = retrieval.search(owner.org(), owner.user(), query, scope, input.topK(), false, searchContext);
             if (Instant.now().isAfter(searchDeadline)) throw new DenApiException(504, "timeout", "检索超时");
             var candidates = verifier.candidates(query, json.valueToTree(search.get("hits")));
@@ -230,13 +227,13 @@ public class KbAskService {
         }
 
         /** 仅使用授权企业资源时走独立核准的空库路由，不扩大为全库检索。 */
-        private void withoutKnowledge(KbEmbeddingClient.Context context) throws IOException {
+        private void withoutKnowledge(KbEmbeddingClient.Context context, String query) throws IOException {
             status("generating");
             String instructions = buildEffectiveInstructions("""
                     按员工给出的材料和企业要求整理内容，不执行工具，不访问外部系统。
                     未选择知识资料，不得声称已核对企业制度、虚构依据或作出审批结论。仅以纯文本返回。
                     """);
-            var answer = models.answer(context, instructions, input.question())
+            var answer = models.answer(context, instructions, query)
                     .orElseThrow(() -> new DenApiException(503, "upstream_unavailable", "未配置可用的企业文本模型"));
             status("checking");
             if (answer.content().length() > 16000) throw DenApiException.badRequest("invalid_answer", "回答超过长度限制");

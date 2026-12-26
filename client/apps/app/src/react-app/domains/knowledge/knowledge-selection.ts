@@ -30,6 +30,16 @@ export function noKnowledge(revision: string): KnowledgePick {
 }
 export type KnowledgeDraft = { text: string; selected?: KnowledgePick; pending?: KnowledgePick; submitted?: string; locked?: boolean };
 
+/** 只有当前仍在同一份已核验清单上才允许修改上轮输入，修改后仍需重新预览。 */
+export function editableTemplate(pick?: KnowledgePick, currentRevision?: string) {
+  return currentRevision && pick?.revision === currentRevision ? pick.template : undefined;
+}
+
+/** 本地气泡与服务端渲染规则一致，恢复的历史轮次直接使用服务端已合成的正文。 */
+export function questionText(supplement: string, template?: TemplateSelection) {
+  return template ? mergeQuestion(template.preview, supplement.trim() ? supplement : "") : supplement;
+}
+
 /** 核验失败时不保留选择或已提交的正文，空编辑器也不能静默切回个人发送。 */
 export function safeDraft(draft: KnowledgeDraft, revision?: string): KnowledgeDraft | undefined {
   if ((!draft.selected && !draft.pending && !draft.submitted)

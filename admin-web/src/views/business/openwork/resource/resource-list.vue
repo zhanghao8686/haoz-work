@@ -24,15 +24,15 @@
         </div>
         <article v-for="row in rows" :key="row.id" class="resource-row">
           <span class="name"><strong>{{ row.name }}</strong><small>{{ row.resourceKey }}</small></span>
-          <span>{{ typeNames[row.kind || row.resourceType] || typeNames[row.resourceType] }}</span>
+          <span>{{ row.kind === 'prompt' ? '提示词' : typeNames[row.kind || row.resourceType] || typeNames[row.resourceType] }}</span>
           <span>{{ row.version }}<small v-if="row.revision">修订 {{ row.revision }}</small></span>
-          <span>{{ row.scopeSummary || (row.hasSecret ? '凭据已托管' : '—') }}</span>
+          <span>{{ row.scopeSummary || '—' }}<small v-if="row.hasSecret">凭据已托管</small></span>
           <span>
             <a-tag v-if="row.legacyState === 'pending_review'" color="orange">待核准</a-tag>
             <a-tag v-else :color="row.enabled ? 'green' : 'default'">{{ row.enabled ? '已启用' : '已停用' }}</a-tag>
           </span>
           <div v-if="rights.manage" class="line actions">
-            <span v-if="row.legacyState === 'pending_review'">历史配置待核准，暂不可下发</span>
+            <span v-if="row.legacyState === 'pending_review'">请核对旧配置后用新标识创建</span>
             <template v-else>
               <a-button type="link" size="small" @click="open('edit', row)">编辑</a-button>
               <template v-if="row.resourceType === 'prompt' || row.resourceType === 'skill'">

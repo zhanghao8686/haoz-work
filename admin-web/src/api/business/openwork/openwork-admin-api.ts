@@ -22,11 +22,11 @@ export const openworkAdminApi = {
   listPolicyVersions: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/policy/versions`),
   publishPolicy: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/policy/publish`, form),
-  resourceContext: () => getRequest('/admin/openwork/den/resources/context'),
+  resourceContext: () => getRequest('/admin/openwork/den/resources/context', undefined),
   listResources: (orgId: string, query: Record<string, string | number>) =>
     getRequest(`/admin/openwork/den/org/${orgId}/resources`, { ...query, view: 'manage' }),
   resourceDetail: (orgId: string, id: string) =>
-    getRequest(`/admin/openwork/den/org/${orgId}/resources/${encodeURIComponent(id)}`),
+    getRequest(`/admin/openwork/den/org/${orgId}/resources/${encodeURIComponent(id)}`, undefined),
   upsertResource: (orgId: string, form: Record<string, unknown>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/resources/upsert`, form),
   previewResource: (orgId: string, form: Record<string, unknown>) =>

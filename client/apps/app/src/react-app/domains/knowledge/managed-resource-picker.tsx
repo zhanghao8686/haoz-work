@@ -19,6 +19,7 @@ type PickerProps = {
   refresh: () => Promise<void>;
   disabled: boolean;
   current?: TemplateSelection;
+  previous?: TemplateSelection;
   supplement: string;
   merge: boolean;
   apply: (choice: ResourceChoice) => void;
@@ -98,8 +99,9 @@ function TemplateForm({ detail, current, supplement, merge, apply, back }: Pick<
 }
 
 /** 只读企业授权清单，不读取个人技能，不在设备解包或执行任何步骤。 */
-export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, current, supplement, merge, apply }: PickerProps) {
+export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, current, previous, supplement, merge, apply }: PickerProps) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
   const [detail, setDetail] = useState<ManagedDetail>();
   const [error, setError] = useState("");
@@ -111,7 +113,7 @@ export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, curre
   const clearOnClose = useCallback(() => () => request.current?.abort(), []);
 
   /** 打开时强制核验当前组织和修订，身份变化不得显示迟到的详情。 */
-  async function load(item?: ManagedSummary) {
+  async function load(item?: ManagedSummary, resume = false) {
     request.current?.abort();
     const active = new AbortController();
     request.current = active;
@@ -122,10 +124,8 @@ export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, curre
     setDetail(undefined);
     setError("");
     try {
-      if (!item) {
-        await refresh();
-        return;
-      }
+      if (!item || resume) await refresh();
+      if (!item) return;
       if (!valid()) return;
       const api = createDenClient({ ...settings, token: settings.authToken });
       const data = await api.getManagedResource(snapshot.organizationId, item, active.signal);
@@ -143,9 +143,20 @@ export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, curre
     }
   }
 
+  /** 只从当前授权清单重新加载相同版本，不自动带上上一轮的技能或资料。 */
+  function editPrevious() {
+    if (!previous) return;
+    const item = items.find(row => row.id === previous.id && row.revision === previous.revision);
+    if (!item) return;
+    setOpen(true);
+    setEditing(true);
+    void load(item, true);
+  }
+
   /** 关闭即销毁未应用的表单和详情，恢复焦点交给工作区对话框。 */
   function toggle(next: boolean) {
     setOpen(next);
+    setEditing(false);
     if (next) void load();
     else {
       request.current?.abort();
@@ -164,6 +175,7 @@ export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, curre
     <DialogTrigger render={<Button variant="ghost" size="sm" className="px-1 text-muted-foreground" disabled={disabled} />}>
       {isTemplate ? <FilePenLine /> : <ListChecks />}{label}
     </DialogTrigger>
+    {previous && <Button size="sm" variant="ghost" disabled={disabled} onClick={editPrevious}>修改信息</Button>}
     <DialogContent ref={clearOnClose} className="max-h-[85dvh] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto p-5 [overflow-wrap:anywhere] lg:max-w-lg">
       <DialogTitle className="pe-8">{detail ? `${detail.name} · v${detail.version}` : `企业可用${label}`}</DialogTitle>
       {pending ? <div role="status" aria-label="正在核验企业资源" className="grid gap-3">
@@ -174,7 +186,8 @@ export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, curre
           {detail.example && <p className="whitespace-pre-wrap">示例　{detail.example}</p>}
         </div>
         {detail.kind === "template"
-          ? <TemplateForm detail={detail} current={current} supplement={supplement} merge={merge} apply={choose} back={() => setDetail(undefined)} />
+          ? <TemplateForm detail={detail} current={editing ? previous : current} supplement={supplement} merge={merge} apply={choose}
+              back={() => { setEditing(false); setDetail(undefined); }} />
           : <>
               <ol className="grid list-decimal gap-2 ps-5">{detail.steps.map((step, index) =>
                 <li key={index} className="whitespace-pre-wrap">{step}</li>)}</ol>

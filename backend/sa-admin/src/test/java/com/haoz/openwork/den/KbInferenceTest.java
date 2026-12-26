@@ -324,6 +324,44 @@ class KbInferenceTest {
         assertThat(history("/" + accepted(stream), login, "").statusCode()).isEqualTo(404);
     }
 
+    /** A03 以实际发给回环模型的内容核对指令顺序、模板变量、本人修改和未选择的下一轮。 */
+    @Test
+    void rendersOnceAndKeepsInstructionsSeparate() throws Exception {
+        enableResources();
+        for (int order : List.of(9, 2)) {
+            publish("rule" + order, Map.of("schemaVersion", 1, "kind", "instruction", "priority", order,
+                    "description", "统一格式", "content", "合成指令" + order));
+        }
+        var template = publish("schedule", Map.of("schemaVersion", 1, "kind", "template", "description", "行程核对",
+                "content", "模板输入{{出发日}}，{{交通}}", "example", "合成行程", "variables", List.of(
+                        Map.of("key", "出发日", "type", "date", "required", true),
+                        Map.of("key", "交通", "type", "select", "options", List.of("火车", "飞机"), "defaultValue", "火车"))));
+        var input = question("员工补充");
+        input.put("scope", Map.of("mode", "none"));
+        for (var bad : List.of(Map.of(), Map.of("出发日", "2025-02-29"), Map.of("出发日", "2024-02-29", "多余", "值"))) {
+            input.put("template", Map.of("id", template, "revision", "1", "values", bad));
+            assertThat(ask(input).statusCode()).isEqualTo(400);
+        }
+        assertThat(sent).isEmpty();
+        input.put("template", Map.of("id", template, "revision", "1", "values", Map.of("出发日", "2024-02-29")));
+        String first = ask(input).body();
+        assertThat(first).contains("event:done", template, "instructions");
+        var messages = json.readTree(sent.get(0)).path("messages");
+        assertThat(messages.get(0).path("content").asText()).containsSubsequence("合成指令2", "合成指令9")
+                .containsOnlyOnce("合成指令2").containsOnlyOnce("合成指令9").doesNotContain("模板输入", "员工补充");
+        assertThat(messages.get(1).path("content").asText()).isEqualTo("模板输入2024-02-29，火车\n员工补充");
+        var next = question("整理会议记录");
+        next.put("scope", Map.of("mode", "none"));
+        String second = ask(next).body();
+        assertThat(second).contains("event:done").doesNotContain(template);
+        assertThat(sent.get(1)).containsOnlyOnce("合成指令2").doesNotContain("模板输入", "员工补充");
+        var follow = question("按时间排序");
+        follow.put("scope", Map.of("mode", "none"));
+        follow.put("parentTurnId", accepted(second));
+        assertThat(ask(follow).body()).contains("event:done");
+        assertThat(sent.get(2)).contains("整理会议记录", "按时间排序").doesNotContain("模板输入", "员工补充");
+    }
+
     /** 按候选编号返回可核验原句。 */
     private String claim(int number, String quote, String conclusion) throws Exception {
         return json.writeValueAsString(Map.of("claims", List.of(Map.of("candidate", number, "quote", quote, "conclusion", conclusion))));

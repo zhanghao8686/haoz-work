@@ -108,6 +108,10 @@ public class KbTurnService {
             if (!"completed".equals(previous.getState()) || !"answered".equals(previous.getOutcome())
                     || !scope.equals(scope(previous)) || !(previousBindings.equals(dependencies)
                     || previousBindings.isMissingNode() && bindings.isEmpty())) throw changed();
+            int maximum = "none".equals(scope.mode()) ? 16000 : 6000;
+            if (decrypt(previous).path("question").asText().length() + 1 + input.question().length() > maximum) {
+                throw DenApiException.badRequest("invalid_scope", "追问与上轮问题合计过长，请缩短内容或重新提问");
+            }
         }
         var kbIds = scope.kbIds();
         var grants = auth.grants().stream().filter(g -> kbIds.contains(Long.parseLong(g.id())))

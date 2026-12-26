@@ -4,12 +4,14 @@ import { invalidateManagedInventory, readManagedInventory } from "@/app/cloud/de
 import { createDenClient, DenApiError, isDenSessionSnapshotCurrent, readDenSettings } from "@/app/lib/den";
 import { getVerifiedDenIdentity } from "@/react-app/kernel/den-auth-context";
 import { claimKnowledgeSlot } from "../session/sync/global-queue-drainer";
-import { knowledgeOwner, resourceBindings, type KnowledgePick } from "./knowledge-selection";
+import { knowledgeOwner, questionText, resourceBindings, type KnowledgePick } from "./knowledge-selection";
 import { answerSchema, followUp, KnowledgeFailure, readAnswer, turnDetail, turnList, type Answer, type Progress } from "./knowledge-stream";
 
 type Identity = { org: string; user: string; workspace: string; session: string };
 export type Turn = {
   clientMessageId: string; createdAt: string; turnId?: string; question?: string; pick?: KnowledgePick;
+  /** 模板只有补充说明由员工输入。正文由服务端按版本渲染。 */
+  supplement?: string;
   phase: Progress["phase"] | "queued" | "completed" | "failed" | "cancelled" | "unknown" | "revoked" | "source_changed" | "expired";
   reason?: string; result?: Answer;
 };
@@ -146,7 +148,7 @@ export function createKnowledgeRoom(identity: Identity, refresh: () => Promise<v
       }
       if (!current() || signal.aborted) return;
       const fresh = await restore(found, signal, item.pick);
-      if (!signal.aborted) update(id, { result: undefined, question: undefined, pick: undefined, ...fresh });
+      if (!signal.aborted) update(id, { result: undefined, question: undefined, supplement: undefined, pick: undefined, ...fresh });
     } catch {
       if (!signal.aborted) update(id, { phase: "unknown", result: undefined });
     }
@@ -175,14 +177,17 @@ export function createKnowledgeRoom(identity: Identity, refresh: () => Promise<v
       sessions.add(key);
       try { localStorage.setItem(key, id); } catch { /* 本次登录可用内存中的会话引用。 */ }
       const body = await api.askKnowledge(org, { workspaceId: workspace, sessionId: session,
-        question: item.question, clientMessageId: id, inventoryRevision: revision, scope: item.pick.scope,
+        question: item.supplement ?? item.question, clientMessageId: id, inventoryRevision: revision, scope: item.pick.scope,
         ...(parentTurnId ? { parentTurnId } : {}),
         ...resourceBindings(item.pick) }, controller.signal);
       const result = await readAnswer(body, progress => {
         update(id, progress);
         if (progress.phase === "accepted" && state.getState().stopping) void cancelAccepted(id, progress.turnId);
       });
-      if ((item.pick.scope.mode === "none") !== (result.retrievalMode === "none") ||
+      const instructions = snapshot?.resources.prompts.filter(p => p.kind === "instruction") ?? [];
+      if (instructions.length !== result.applied.instructions.length ||
+        !instructions.every(item => result.applied.instructions.some(ref => ref.id === item.id && ref.revision === item.revision)) ||
+        (item.pick.scope.mode === "none") !== (result.retrievalMode === "none") ||
         item.pick.skill?.id !== result.applied.skill?.id || item.pick.skill?.revision !== result.applied.skill?.revision ||
         item.pick.template?.id !== result.applied.template?.id || item.pick.template?.revision !== result.applied.template?.revision) {
         throw new KnowledgeFailure("revision_conflict");
@@ -230,7 +235,8 @@ export function createKnowledgeRoom(identity: Identity, refresh: () => Promise<v
       || (pick.template && !groups.prompts.some(p => p.kind === "template" &&
         p.id === pick.template?.id && p.revision === pick.template.revision))) return false;
     const item: Turn = {
-      clientMessageId: id, createdAt: new Date().toISOString(), phase: "queued", pick, question: text,
+      clientMessageId: id, createdAt: new Date().toISOString(), phase: "queued", pick,
+      question: questionText(text, pick.template), supplement: pick.template ? text : undefined,
     };
     state.setState({ turns: [...turns, item], queue: [...queue, id] });
     void drain();

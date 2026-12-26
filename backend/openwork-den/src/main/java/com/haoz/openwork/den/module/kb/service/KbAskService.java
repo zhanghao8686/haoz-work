@@ -228,6 +228,16 @@ public class KbAskService {
 
         /** 仅使用授权企业资源时走独立核准的空库路由，不扩大为全库检索。 */
         private void withoutKnowledge(KbEmbeddingClient.Context context, String query) throws IOException {
+            if (selection.skill() != null && selection.skill().get("steps") instanceof List<?> steps
+                    && steps.stream().map(Object::toString).anyMatch(step -> step.matches(".*(对照原文|制度|条款|限额|报销标准).*"))) {
+                // 明确依赖企业制度的核对不能从模型记忆生成依据，直接告诉员工下一步。
+                status("checking");
+                var guidance = json.createObjectNode().put("outcome", "answered").put("retrievalMode", "none")
+                        .put("answer", "此技能需要核对制度原文。请选择有权访问的知识库或文件后重新发送。");
+                guidance.putArray("citations");
+                saveResult(guidance, json.createArrayNode(), Optional.empty(), current());
+                return;
+            }
             status("generating");
             String instructions = buildEffectiveInstructions("""
                     按员工给出的材料和企业要求整理内容，不执行工具，不访问外部系统。

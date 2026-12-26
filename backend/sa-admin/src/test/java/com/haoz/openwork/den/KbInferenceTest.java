@@ -362,6 +362,55 @@ class KbInferenceTest {
         assertThat(sent.get(2)).contains("整理会议记录", "按时间排序").doesNotContain("模板输入", "员工补充");
     }
 
+    /** 发布无工具依赖的住宿核对步骤，不让客户端自带正文。 */
+    private String travelSkill() {
+        return publish("travel-skill", Map.of("schemaVersion", 1, "kind", "skill", "rawMarkdown", """
+                ---
+                name: 差旅材料核对
+                description: 核对住宿费与行程单
+                ---
+                1. 对照原文逐晚核对住宿费限额与实付差额。
+                2. 检查住宿发票与行程单并列出缺项及依据。
+                """, "example", "核对一晚住宿"));
+    }
+
+    /** A05 直接选择和移除都由实际发出的模型请求证明，停用后旧结果必须撤回。 */
+    @Test
+    void loadsOnlyTheSelectedSkill() throws Exception {
+        enableResources();
+        String skill = travelSkill();
+        var input = question("城市 A 住宿限额是多少？");
+        input.put("skill", Map.of("id", skill, "revision", "1"));
+        responseText = claim(1, QUOTE, "400 元");
+        var stream = ask(input).body();
+        assertThat(stream).contains("event:done", skill, "\"version\":\"1.2\"", "400 元");
+        assertThat(sent.get(0)).containsOnlyOnce("对照原文逐晚核对").containsOnlyOnce("检查住宿发票与行程单");
+        input.remove("skill");
+        assertThat(ask(input).statusCode()).isEqualTo(409);
+        assertThat(ask(question("城市 A 住宿限额是多少？")).body()).contains("event:done").doesNotContain(skill);
+        assertThat(sent.get(1)).doesNotContain("逐晚核对", "检查住宿发票", "travel-skill");
+        managed.save(f.org(), Map.of("id", skill, "resourceType", "skill", "action", "disable",
+                "expectedRevision", "1"), true, "admin:1");
+        var stale = question("住宿");
+        stale.put("skill", Map.of("id", skill, "revision", "1"));
+        assertThat(ask(stale).statusCode()).isEqualTo(404);
+        assertThat(history("/" + accepted(stream), login, "").statusCode()).isEqualTo(404);
+        assertThat(sent).hasSize(2);
+    }
+
+    /** 需要核对原文的技能没有选库时，先提示选择制度，不能让模型猜出限额。 */
+    @Test
+    void asksForPolicyBeforeMakingChecks() throws Exception {
+        enableResources();
+        String skill = travelSkill();
+        var input = question("核对住宿费");
+        input.put("skill", Map.of("id", skill, "revision", "1"));
+        input.put("scope", Map.of("mode", "none"));
+        responseText = "报销标准 999 元";
+        assertThat(ask(input).body()).contains("event:done", skill, "请选择", "not_called").doesNotContain("999 元");
+        assertThat(sent).isEmpty();
+    }
+
     /** 按候选编号返回可核验原句。 */
     private String claim(int number, String quote, String conclusion) throws Exception {
         return json.writeValueAsString(Map.of("claims", List.of(Map.of("candidate", number, "quote", quote, "conclusion", conclusion))));
@@ -791,5 +840,60 @@ class KbInferenceTest {
             release.countDown();
             pool.shutdownNow();
         }
+    }
+
+    /** 只改变他人权限或撤去重复来源，不中止仍有权员工已经提交的本轮请求。 */
+    @Test
+    void keepRunningAcrossResourceAccessOnlyChanges() throws Exception {
+        enableResources();
+        String template = publish("retained", Map.of("schemaVersion", 1, "kind", "template", "description", "核对",
+                "content", "请整理材料", "variables", List.of()));
+        String instruction = publish("retained-policy", Map.of("schemaVersion", 1, "kind", "instruction",
+                "description", "格式", "content", "按清单回复", "priority", 10));
+        changeAccess(template, "1", List.of(f.employee(), f.other()), List.of());
+        var input = question("");
+        input.put("scope", Map.of("mode", "none"));
+        input.put("template", Map.of("id", template, "revision", "2"));
+        status = 202;
+        responseText = "仍有权查看的结果";
+        var pending = http.sendAsync(askRequest(input), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(received.await(5, TimeUnit.SECONDS)).isTrue();
+        changeAccess(template, "2", List.of(f.employee()), List.of());
+        changeAccess(template, "3", List.of(f.employee()), List.of("member"));
+        changeAccess(template, "4", List.of(), List.of("member"));
+        changeAccess(instruction, "1", List.of(f.employee(), f.other()), List.of());
+        release.countDown();
+        var stream = pending.get(8, TimeUnit.SECONDS).body();
+        assertThat(stream).contains("event:done", responseText).doesNotContain("event:error");
+        var detail = json.readTree(history("/" + accepted(stream), login, "").body());
+        assertThat(detail.at("/applied/template/revision").asText()).isEqualTo("2");
+        assertThat(detail.at("/applied/instructions/0/revision").asText()).isEqualTo("1");
+        input.put("clientMessageId", UUID.randomUUID().toString());
+        input.put("inventoryRevision", inventory.authorize(f.org(), f.employee()).revision());
+        assertThat(ask(input).statusCode()).isEqualTo(409);
+        assertThat(calls).hasSize(1);
+    }
+
+    /** 中间修订只要改过正文，随后追加授权也不能让旧答案越过内容校验。 */
+    @Test
+    void accessUpdateCannotBridgeAResourceContentChange() throws Exception {
+        enableResources();
+        String template = publish("changed", Map.of("schemaVersion", 1, "kind", "template", "description", "核对",
+                "content", "原始要求", "variables", List.of()));
+        var input = question("");
+        input.put("scope", Map.of("mode", "none"));
+        input.put("template", Map.of("id", template, "revision", "1"));
+        status = 202;
+        responseText = "旧版回答不得展示";
+        var pending = http.sendAsync(askRequest(input), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(received.await(5, TimeUnit.SECONDS)).isTrue();
+        managed.save(f.org(), Map.of("resourceType", "prompt", "id", template, "resourceKey", "changed",
+                "name", "changed", "version", "1.2", "enabled", true, "expectedRevision", "1",
+                "payload", Map.of("schemaVersion", 1, "kind", "template", "description", "核对",
+                        "content", "更新后的要求", "variables", List.of())), true, "admin:1");
+        changeAccess(template, "2", List.of(f.employee(), f.other()), List.of());
+        release.countDown();
+        assertThat(pending.get(8, TimeUnit.SECONDS).body()).contains("event:error")
+                .doesNotContain("event:done", "event:delta", responseText);
     }
 }

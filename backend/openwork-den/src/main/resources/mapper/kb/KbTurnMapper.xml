@@ -47,6 +47,16 @@
               WHERE g->>'id'=#{kb} AND coalesce(t.bindings_json->'accessRevisions'->>#{kb}::text,
                   g->>'revision')=(#{revision} - 1)::text)
     </update>
+    <update id="retainResourceAccess">
+        UPDATE den.den_managed_turn t
+        SET bindings_json=jsonb_set(bindings_json,'{resourceAccessRevisions}',
+            coalesce(bindings_json->'resourceAccessRevisions','{}') || jsonb_build_object(#{resource}::text,#{revision}::text))
+        WHERE organization_id=#{org} AND expires_at > now() AND content_enc IS NOT NULL
+          AND bindings_json->>'revokedAt' IS NULL AND state IN ('accepted','running')
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(t.bindings_json->'resources') r
+              WHERE r->>'id'=#{resource} AND coalesce(t.bindings_json->'resourceAccessRevisions'->>#{resource}::text,
+                  r->>'revision')=(#{revision} - 1)::text)
+    </update>
     <update id="purgeExpired">
         WITH batch AS (
             SELECT id FROM den.den_managed_turn WHERE expires_at &lt;= now() AND content_enc IS NOT NULL

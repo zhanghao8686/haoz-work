@@ -197,7 +197,8 @@ public class KbTurnService {
             throw DenApiException.notFound("消息不可用");
         }
         var scope = scope(row);
-        resources.check(owner, meta.path("resources"), Set.of("accepted", "running").contains(row.getState()));
+        resources.check(owner, meta.path("resources"), Set.of("accepted", "running").contains(row.getState()),
+                meta.path("resourceAccessRevisions"));
         if ("none".equals(scope.mode())) {
             if (meta.path("resources").isEmpty() || !meta.path("anchors").isEmpty()
                     || !meta.path("grants").isEmpty()) throw changed();

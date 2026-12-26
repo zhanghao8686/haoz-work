@@ -19,6 +19,9 @@ public interface KbTurnDao extends BaseMapper<KbTurnEntity> {
     /** 只延续相邻的纯权限变更，不跨越内容或配置更新。 */
     int retain(@Param("org") String org, @Param("kb") String kb, @Param("revision") long revision);
 
+    /** 仅为仍在处理且依赖上一相邻修订的受管轮次续记资源权限版本。 */
+    int retainResourceAccess(@Param("org") String org, @Param("resource") String resource, @Param("revision") long revision);
+
     /** 多实例清理跳过其他事务持有的行。 */
     int purgeExpired();
 

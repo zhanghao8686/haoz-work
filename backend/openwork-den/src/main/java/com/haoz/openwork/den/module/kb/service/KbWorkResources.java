@@ -1,6 +1,7 @@
 package com.haoz.openwork.den.module.kb.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.api.DenWorkResourceFacade;
@@ -103,12 +104,18 @@ class KbWorkResources {
         return item;
     }
 
-    /** 受理到完成期间要求实际版本和指令集合不变。已完成历史只核权限，沿用当时的版本。 */
+    /** 新请求使用员工选定的精确修订，禁止借用其他轮次的权限版本。 */
     void check(Owner owner, JsonNode bindings, boolean pending) {
+        check(owner, bindings, pending, MissingNode.getInstance());
+    }
+
+    /** 在途复验允许连续的纯授权修订，历史仍保留使用时的原始修订。 */
+    void check(Owner owner, JsonNode bindings, boolean pending, JsonNode accessRevisions) {
         var instructions = new ArrayList<Binding>();
         for (var ref : bindings) {
-            var item = new Binding(ref.path("id").asText(), ref.path("kind").asText(),
-                    ref.path("revision").asText(), ref.path("version").asText());
+            String id = ref.path("id").asText();
+            var item = new Binding(id, ref.path("kind").asText(),
+                    accessRevisions.path(id).asText(ref.path("revision").asText()), ref.path("version").asText());
             if (!pending) {
                 if (!resources.authorized(owner.org(), owner.user(), item.id(), item.kind())) {
                     throw DenApiException.notFound("消息不可用");

@@ -9,6 +9,7 @@ import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade.AccessChange;
+import com.haoz.openwork.den.api.WorkResourceAccessChanged;
 import com.haoz.openwork.den.api.WorkResourceRevoked;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.resource.dao.DenManagedResourceDao;
@@ -214,14 +215,17 @@ public class WorkResourceManagementService {
         var payload = full ? normalize(type,form) : before.payload();
         String name = full ? text(form,"name",128) : row.getName();
         String version = full ? text(form,"version",32) : row.getVersion();
+        boolean accessOnly = false;
         if (before != null) {
             if (full && !row.getResourceKey().equals(text(form,"resourceKey",128))) throw invalid();
             if (!payload.get("kind").equals(before.kind())) {
                 throw DenApiException.badRequest("invalid_resource","更换用途请新建资源并重新核准授权");
             }
             if ("skill".equals(type) && sameSkill(before.payload(),payload)) payload = before.payload();
-            if (old.equals(access) && row.getEnabledFlag()==enabled && row.getName().equals(name)
-                    && row.getVersion().equals(version) && before.payload().equals(payload)) return summary(row);
+            boolean unchangedContent = row.getEnabledFlag()==enabled && row.getName().equals(name)
+                    && row.getVersion().equals(version) && before.payload().equals(payload);
+            if (unchangedContent && old.equals(access)) return summary(row);
+            accessOnly = enabled && unchangedContent;
         }
         row.setName(name);
         row.setVersion(version);
@@ -232,6 +236,8 @@ public class WorkResourceManagementService {
         if (before == null) dao.insert(row);
         else update(row);
         if (!impact.removed().isEmpty()) events.publishEvent(new WorkResourceRevoked(org,row.getId(),impact.removed()));
+        // 已失权轮次先取消；剩余轮次只延续纯权限变更，不跨越正文、名称、版本或启停。
+        if (accessOnly) events.publishEvent(new WorkResourceAccessChanged(org,row.getId(),row.getRevision()));
         audit.record(org,actor,before == null ? "resource.create" : "resource.update",type,row.getId(),
                 Map.of("revision",row.getRevision().toString(),"enabled",enabled,"scopeDelta",impact.counts(),
                         "traceId",UlidGenerator.nextId("req"),"result","saved","changedFields",action));
@@ -257,6 +263,7 @@ public class WorkResourceManagementService {
                 row.setAccessScope(encode(next.view(true)));
                 row.setUpdateTime(LocalDateTime.now());
                 update(row);
+                if (row.getEnabledFlag()) events.publishEvent(new WorkResourceAccessChanged(org,row.getId(),row.getRevision()));
                 audit.record(org,"system","resource.revoke",row.getResourceType(),row.getId(),
                         Map.of("revision",row.getRevision().toString(),"traceId",UlidGenerator.nextId("req"),"result","revoked"));
             } else if (row.getEnabledFlag() && !rules.sources(user,change.previousRole()).isEmpty()

@@ -3,6 +3,7 @@ package com.haoz.openwork.den.module.kb.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.haoz.openwork.den.api.DenAuditFacade;
+import com.haoz.openwork.den.api.WorkResourceAccessChanged;
 import com.haoz.openwork.den.api.WorkResourceRevoked;
 import com.haoz.openwork.den.api.DenOrganizationFacade.AccessChange;
 import com.haoz.openwork.den.module.kb.dao.KbAccessDao;
@@ -48,6 +49,12 @@ public class KbRevocationService {
     @EventListener
     public void resourceLost(WorkResourceRevoked event) {
         revoke(event.org(), null, event.resourceId(), List.copyOf(event.users()), "system");
+    }
+
+    /** 纯授权修订沿用当轮正文，复验仍须通过当前用户、角色、组织及资源状态检查。 */
+    @EventListener
+    public void resourceAccessChanged(WorkResourceAccessChanged event) {
+        turns.retainResourceAccess(event.org(), event.resourceId(), event.revision());
     }
 
     /** 只为实际失效的轮次和其后续引用写入脱敏审计。 */

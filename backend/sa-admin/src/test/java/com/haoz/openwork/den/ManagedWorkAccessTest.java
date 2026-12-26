@@ -254,8 +254,11 @@ class ManagedWorkAccessTest {
     @Test
     void limitsPilotToReadOnlyKnowledge() throws Exception {
         policy("{\"knowledgeChat\":true,\"skills\":true,\"bi\":true}");
-        resources.upsertResource(sample.org(), "skill", "test", "hidden-skill", "1",
-                Map.of("content", "synthetic-private"), null, true, "test");
+        // 模拟迁移前尚未核准的技能，不以新服务伪造历史资源。
+        jdbc.update("""
+                INSERT INTO den.den_managed_resource(id,organization_id,resource_type,resource_key,name,payload_json)
+                VALUES (?,?,'skill','test','hidden-skill','{"visibility":"all_members","scriptlessVerified":true,"content":"synthetic-private"}')
+                """, "res_" + java.util.UUID.randomUUID(), sample.org());
         mvc.perform(get("/v1/resources").header("Authorization", bearer))
                 .andExpect(status().isOk()).andExpect(content().string(not(containsString("hidden-skill"))))
                 .andExpect(jsonPath("$.items").isEmpty());

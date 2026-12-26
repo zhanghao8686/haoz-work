@@ -40,6 +40,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminOrgScopeInterceptor implements HandlerInterceptor {
 
+    public static final String RESOURCE_MANAGE = "openwork.resourceManage";
     public static final String DIRECTORY_ACCESS = "openwork.directoryAccess";
     public static final String KNOWLEDGE_MANAGE = "openwork.knowledgeManage";
     public static final String PROVIDER_ACCESS = "openwork.providerAccess";
@@ -70,11 +71,12 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
         boolean usageContext = route.equals("/admin/openwork/gateway/usage/context");
         boolean auditContext = route.equals("/admin/openwork/den/audit-logs/context");
         boolean audit = auditContext || route.startsWith("/admin/openwork/den/org/{orgId}/audit-logs");
-        boolean context = route.equals("/admin/openwork/den/kbs/context") || usageContext || auditContext;
+        boolean resourceContext = route.equals("/admin/openwork/den/resources/context");
+        boolean context = route.equals("/admin/openwork/den/kbs/context") || resourceContext || usageContext || auditContext;
         boolean usage = usageContext || route.startsWith("/admin/openwork/gateway/org/{orgId}/usage/");
         boolean bi = route.startsWith("/admin/openwork/den/org/{orgId}/bi/");
         boolean knowledge = context || bi
-                || route.matches("/admin/openwork/den/org/\\{orgId}/(kbs|kb-graph|kb-metrics|resources/preview|resources/effective-access)(/.*)?")
+                || route.matches("/admin/openwork/den/org/\\{orgId}/(kbs|kb-graph|kb-metrics|resources)(/.*)?")
                 || route.equals("/admin/openwork/den/org/{orgId}/members");
         if (!bound || knowledge || usage || audit) {
             // 即使在同一事务内重新鉴权，也不能沿用上一次判断的角色和菜单。
@@ -131,9 +133,18 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
         request.setAttribute(USAGE_ACCESS, permissions.contains("openwork:usage:query"));
         request.setAttribute(QUOTA_MANAGE, permissions.contains("openwork:quota:manage"));
         request.setAttribute(KNOWLEDGE_MANAGE, manage);
+        boolean resourceManager = permissions.contains("openwork:resource:save");
+        request.setAttribute(RESOURCE_MANAGE,resourceManager);
         boolean usage = "/admin/openwork/gateway/usage/context".equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
-        request.setAttribute(DIRECTORY_ACCESS, (manage || usage) && permissions.contains("openwork:org:query"));
+        String route = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
+        boolean resource = route.contains("/resources");
+        request.setAttribute(DIRECTORY_ACCESS, (manage || usage || resource && resourceManager)
+                && permissions.contains("openwork:org:query"));
         request.setAttribute(PROVIDER_ACCESS, manage && permissions.contains("openwork:gateway:query"));
+        // 两个预览和回执入口复用路径，控制器还会按实际对象验证对应管理权。
+        if (required.mode() == cn.dev33.satoken.annotation.SaMode.OR) {
+            return Arrays.stream(required.value()).anyMatch(permissions::contains);
+        }
         return permissions.containsAll(Arrays.asList(required.value()));
     }
 

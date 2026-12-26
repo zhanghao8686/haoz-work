@@ -1,18 +1,21 @@
 package com.haoz.openwork.den;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.api.DenWorkResourceFacade;
 import com.haoz.openwork.den.module.auth.service.DenAuthService;
 import com.haoz.openwork.den.module.kb.service.KbBaseService;
 import com.haoz.openwork.den.module.kb.service.KbIngestionService;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import com.haoz.openwork.den.module.resource.service.DenManagedPromptService;
 import com.haoz.openwork.den.module.resource.service.DenScriptlessSkillService;
+import com.haoz.openwork.den.module.resource.service.WorkResourceManagementService;
 import net.lab1024.sa.admin.AdminApplication;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,229 +25,120 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/**
- * 第二批（企业提示词模板 PRM-01~03 / A03）与第三批（无脚本企业 Skill SKL-01~02 / A05~06）综合集成测试。
- *
- * @author haoz
- * @date 2026-12-24
- */
+/** 第二、三批只通过受管资源入口发布，组织和登录态由真实业务服务产生。 */
 @SpringBootTest(classes = AdminApplication.class)
 @AutoConfigureMockMvc
 @Transactional
 class ManagedPromptAndSkillTest {
+    @Autowired private MockMvc mvc;
+    @Autowired private DenOrganizationService orgs;
+    @Autowired private DenAuthService auth;
+    @Autowired private KbBaseService libraries;
+    @Autowired private KbIngestionService documents;
+    @Autowired private DenManagedPromptService prompts;
+    @Autowired private DenScriptlessSkillService skills;
+    @Autowired private WorkResourceManagementService management;
+    @Autowired private DenWorkResourceFacade work;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private ObjectMapper json;
 
-    @Autowired
-    private MockMvc mvc;
-
-    @Autowired
-    private DenOrganizationService orgs;
-
-    @Autowired
-    private DenAuthService auth;
-
-    @Autowired
-    private KbBaseService libraries;
-
-    @Autowired
-    private KbIngestionService documents;
-
-    @Autowired
-    private DenManagedPromptService promptService;
-
-    @Autowired
-    private DenScriptlessSkillService skillService;
-
+    /** 结构和类型严格匹配，填入的变量内容不再被当作下一条占位符。 */
     @Test
-    void batch2_promptsForm_mandatoryAndTemplateVariables_andOrgIsolation() throws Exception {
-        var sample = ManagedKnowledgeFixture.create(orgs, auth, libraries, documents);
-        String empBearer = "Bearer " + auth.issueSession(sample.employee(), sample.org(), "desktop");
-        String otherBearer = "Bearer " + auth.issueSession(sample.other(), sample.org(), "desktop");
-        String orgBBearer = "Bearer " + auth.issueSession(sample.namesake(), sample.secondOrg(), "desktop");
-
-        // 1. 空白正文或重复变量键必须被拦截
-        assertThatThrownBy(() -> promptService.upsertPrompt(sample.org(), Map.of(
-                "name", "空白模板", "content", "   ", "promptMode", "template"), "admin:1"))
-                .isInstanceOf(DenApiException.class);
-
-        // 2. 创建一条全员强制指令 + 一条仅授权甲一的可选变量模板
-        Map<String, Object> mandatory = promptService.upsertPrompt(sample.org(), Map.of(
-                "resourceKey", "corp-tone",
-                "name", "企业合规答复规范",
-                "promptMode", "mandatory",
-                "sortOrder", 10,
-                "purpose", "所有回答必须标注依据条款",
-                "content", "请严格依据企业制度原文作答，并在结论末尾标出条款号。",
-                "visibility", "all_members"
-        ), "admin:1");
-        assertThat(mandatory.get("promptMode")).isEqualTo("mandatory");
-
-        Map<String, Object> template = promptService.upsertPrompt(sample.org(), Map.of(
-                "resourceKey", "travel-check",
-                "name", "差旅报销自查模板",
-                "promptMode", "template",
-                "sortOrder", 20,
-                "purpose", "员工填城市、日期、金额生成规范提问",
-                "content", "我在 {{tripDate}} 去 {{city}} 出差，酒店花费 {{amount}} 元，类别为 {{level}}，请按制度核对是否超标。",
-                "example", "城市=城市 A，日期=2026-12-20，金额=460",
-                "visibility", "restricted",
-                "userIds", List.of(sample.employee()),
-                "variables", List.of(
-                        Map.of("key", "city", "label", "出差城市", "type", "text", "required", true),
-                        Map.of("key", "tripDate", "label", "出差日期", "type", "date", "required", true),
-                        Map.of("key", "amount", "label", "住宿金额", "type", "text", "required", true),
-                        Map.of("key", "level", "label", "职级", "type", "select", "required", true,
-                                "defaultValue", "普通员工", "options", List.of("普通员工", "经理级"))
-                )
-        ), "admin:1");
-        String tplId = String.valueOf(template.get("id"));
-
-        // 3. 甲一可见 2 条（强制 + 模板）；甲二仅可见强制指令；乙组织 0 条（跨组织不残留）
-        mvc.perform(get("/v1/me/prompts").header("Authorization", empBearer))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.prompts.length()").value(2))
-                .andExpect(jsonPath("$.prompts[0].source").value("organization"))
-                .andExpect(jsonPath("$.prompts[0].promptMode").value("mandatory"))
-                .andExpect(jsonPath("$.prompts[1].promptMode").value("template"));
-
-        mvc.perform(get("/v1/me/prompts").header("Authorization", otherBearer))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.prompts.length()").value(1));
-
-        mvc.perform(get("/v1/me/prompts").header("Authorization", orgBBearer))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.prompts.length()").value(0));
-
-        // 4. 缺必填项或日期格式错误必须拦截；填完可预览渲染，且不改企业原件
-        mvc.perform(post("/v1/me/prompts/" + tplId + "/render")
-                        .header("Authorization", empBearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"variables\":{\"tripDate\":\"2026-12-20\",\"amount\":\"460\"}}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("missing_variable"));
-
-        mvc.perform(post("/v1/me/prompts/" + tplId + "/render")
-                        .header("Authorization", empBearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"variables\":{\"city\":\"城市 A\",\"tripDate\":\"2026/13/99\",\"amount\":\"460\"}}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("invalid_date_variable"));
-
-        mvc.perform(post("/v1/me/prompts/" + tplId + "/render")
-                        .header("Authorization", empBearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"variables\":{\"city\":\"城市 A\",\"tripDate\":\"2026-12-20\",\"amount\":\"460\"}}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.renderedContent").value("我在 2026-12-20 去 城市 A 出差，酒店花费 460 元，类别为 普通员工，请按制度核对是否超标。"));
-
-        // 甲二尝试渲染无权模板 -> 404
-        mvc.perform(post("/v1/me/prompts/" + tplId + "/render")
-                        .header("Authorization", otherBearer)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"variables\":{\"city\":\"城市 A\",\"tripDate\":\"2026-12-20\",\"amount\":\"460\"}}"))
-                .andExpect(status().isNotFound());
+    void validateAndRenderOnlyOnce() {
+        var input = Map.<String,Object>of("schemaVersion",1,"kind","template","description","生成规范提问",
+                "content","{{城市}} {{日期}} {{级别}} {{城市}}",
+                "variables",List.of(Map.of("key","城市","type","text","required",true),
+                        Map.of("key","日期","type","date","required",true),
+                        Map.of("key","级别","type","select","options",List.of("甲","乙"),"defaultValue","甲")));
+        var template = prompts.normalize(input);
+        assertThat(prompts.render(template, Map.of("城市","{{日期}}","日期","2024-02-29")))
+                .isEqualTo("{{日期}} 2024-02-29 甲 {{日期}}");
+        for (var bad : List.<Map<String,Object>>of(Map.of("城市","A","日期","2025-02-29"),
+                Map.of("日期","2026-12-20"),Map.of("城市","A","日期","2026-12-20","级别","未知"),
+                Map.of("城市","A","日期","2026-12-20","extra","x"),Map.of("城市","A".repeat(2001),"日期","2026-12-20"))) {
+            assertThatThrownBy(() -> prompts.render(template,bad)).isInstanceOf(DenApiException.class);
+        }
+        for (String bad : List.of("","{{城市.属性}}","{{日期}}","{{a+b}}","{{城市}}".repeat(2000))) {
+            var changed = new java.util.HashMap<>(input);
+            changed.put("content",bad);
+            assertThatThrownBy(() -> prompts.normalize(changed)).isInstanceOf(DenApiException.class);
+        }
     }
 
+    /** 默认关闭且不继承其他租户的指令，单人和角色重叠只送一次。 */
     @Test
-    void batch3_scriptlessSkill_validation_authorization_andDisable() throws Exception {
-        var sample = ManagedKnowledgeFixture.create(orgs, auth, libraries, documents);
-        String empBearer = "Bearer " + auth.issueSession(sample.employee(), sample.org(), "desktop");
-        String otherBearer = "Bearer " + auth.issueSession(sample.other(), sample.org(), "desktop");
+    void mandatoryInstructionsStaySeparate() throws Exception {
+        var f = fixture();
+        var restricted = Map.of("mode","restricted","roles",List.of("member"),"userIds",List.of(f.employee()));
+        for (int i : List.of(10,5)) {
+            var access = i==5 ? Map.of("mode","all_members","roles",List.of(),"userIds",List.of()) : restricted;
+            management.save(f.org(),Map.of("resourceKey","tone"+i,"name","指令"+i,"resourceType","prompt",
+                    "version","1","enabled",true,"expectedRevision","0","access",access,"payload",
+                    Map.of("schemaVersion",1,"kind","instruction","description","保持文风","content","规则"+i,"priority",i)),
+                    true,"admin:1");
+        }
+        assertThat(work.instructions(f.org(),f.employee())).extracting(p -> p.get("content")).containsExactly("规则5","规则10");
+        assertThat(work.instructions(f.secondOrg(),f.namesake())).isEmpty();
+        String token = "Bearer " + auth.issueSession(f.employee(),f.org(),"desktop");
+        mvc.perform(get("/v1/me/prompts").header("Authorization",token)).andExpect(jsonPath("$.prompts").isEmpty());
+        mvc.perform(get("/v1/me/prompts").header("Authorization",token).header("X-Work-Contract","managed-v1"))
+                .andExpect(jsonPath("$.prompts.length()").value(2))
+                .andExpect(jsonPath("$.prompts[0].source").value("organization"))
+                .andExpect(jsonPath("$.prompts[1].source").value("member"))
+                .andExpect(jsonPath("$.prompts[1].content").value("规则10"))
+                .andExpect(jsonPath("$.prompts[1].payload").doesNotExist());
+        jdbc.update("UPDATE den.den_organization SET feature_flags_json='{\"managedWork\":{\"knowledgeChat\":true}}' WHERE id=?",f.org());
+        assertThatThrownBy(() -> work.instructions(f.org(),f.employee())).isInstanceOf(DenApiException.class);
+    }
 
-        // 1. 拒绝含脚本代码块、命令行或未开放外部工具的 SKILL.md
-        String scriptSkill = """
-                ---
-                name: 危险脚本技能
-                description: 试图执行 bash
-                ---
-                1. 运行下面脚本检查
-                ```bash
-                rm -rf /tmp/test
-                ```
-                """;
-        assertThatThrownBy(() -> skillService.parseAndValidateSkillMarkdown(scriptSkill))
-                .isInstanceOf(DenApiException.class)
-                .hasMessageContaining("可执行脚本");
+    /** 逐一验证脚本、依赖、重复键、别名、显式标签及文件大小边界。 */
+    @Test
+    void rejectsUnsafeSkillDocuments() {
+        String header = "---\nname: 核对\ndescription: 核对材料\n";
+        for (var extra : List.of("tools: [http_request]","name: 重复名称","run: echo","other: 1",
+                "tools: &a [kb_search]","version: !!str v1","tools: null","tools: [null]")) {
+            assertThatThrownBy(() -> skills.parseAndValidateSkillMarkdown(header+extra+"\n---\n1. 核实票据"))
+                    .isInstanceOf(DenApiException.class);
+        }
+        for (var body : List.of("无步骤","1. 读取 ../说明.md","1. curl http://example.test",
+                "1. scripts/run.sh","1. \u0060\u0060\u0060bash\n执行","1. "+"大".repeat(22000))) {
+            assertThatThrownBy(() -> skills.parseAndValidateSkillMarkdown(header+"---\n"+body))
+                    .isInstanceOf(DenApiException.class);
+        }
+    }
 
-        String unsupportedToolSkill = """
-                ---
-                name: 越权工具技能
-                description: 声明了未开放工具
-                tools: [kb_search, http_request]
-                ---
-                1. 读取制度
-                2. 自动提交审批
-                """;
-        assertThatThrownBy(() -> skillService.parseAndValidateSkillMarkdown(unsupportedToolSkill))
-                .isInstanceOf(DenApiException.class)
-                .hasMessageContaining("未开放或受限工具");
+    /** 技能只在有权时按版本加载，角色和个人权限相互独立。 */
+    @Test
+    void authorizesAndDisablesScriptlessSkill() throws Exception {
+        var f = fixture();
+        String raw = "---\nname: 差旅检查\nversion: 1.2.0\ndescription: 核对材料\ntools: [kb_search]\n---\n1. 核对住宿费用\n2. 检查行程单";
+        var parsed = skills.parseAndValidateSkillMarkdown(raw);
+        assertThat((List<?>)parsed.get("steps")).hasSize(2);
+        var created = management.save(f.org(),Map.of("resourceKey","travel","resourceType","skill",
+                "name","差旅检查","version","1.2.0","enabled",true,"expectedRevision","0",
+                "payload",Map.of("schemaVersion",1,"kind","skill","rawMarkdown",raw,"example","核对一晚住宿"),
+                "access",Map.of("mode","restricted","userIds",List.of(f.employee()),"roles",List.of())),true,"admin:1");
+        String id = created.get("id").toString();
+        var details = work.resolve(f.org(),f.employee(),id,"1");
+        assertThat(details).containsEntry("version","1.2.0").containsEntry("steps",parsed.get("steps"));
+        assertThat(json.writeValueAsString(details)).doesNotContain("userIds","rawMarkdown","roles","payload");
+        assertThatThrownBy(() -> work.resolve(f.org(),f.other(),id,"1")).isInstanceOf(DenApiException.class);
+        assertThatThrownBy(() -> work.resolve(f.org(),f.admin(),id,"1")).isInstanceOf(DenApiException.class);
+        assertThatThrownBy(() -> work.resolve(f.org(),f.employee(),id,"0")).isInstanceOf(DenApiException.class);
+        management.save(f.org(),Map.of("resourceType","skill","action","disable","id",id,"expectedRevision","1"),true,"admin:1");
+        assertThat(work.authorized(f.org(),f.employee(),id,"skill")).isFalse();
+        assertThatThrownBy(() -> work.resolve(f.org(),f.employee(),id,"1")).isInstanceOf(DenApiException.class);
+    }
 
-        String missingStepsSkill = """
-                ---
-                name: 缺步骤技能
-                description: 没有任何核对步骤
-                ---
-                这是一段普通说明文字。
-                """;
-        assertThatThrownBy(() -> skillService.parseAndValidateSkillMarkdown(missingStepsSkill))
-                .isInstanceOf(DenApiException.class)
-                .hasMessageContaining("核对步骤");
-
-        // 2. 合格的无脚本差旅核对技能：解析预览通过并定向授权给甲一
-        String validSkillMd = """
-                ---
-                name: 差旅报销合规核对
-                version: 1.2.0
-                description: 按公司差旅制度逐项核对住宿费限额与必备凭证，标出超标金额与缺项
-                tools: [kb_search]
-                ---
-                ## 核对步骤
-                1. 检索目标城市的住宿每晚限额，并与报销金额逐项比对，明确写出超出金额。
-                2. 核对是否提供行程单与合规发票，缺失则单独列为缺项。
-                3. 在每条结论旁附带制度原文出处，不自动提交或审批。
-                """;
-        Map<String, Object> parsed = skillService.parseAndValidateSkillMarkdown(validSkillMd);
-        assertThat(parsed.get("valid")).isEqualTo(true);
-        assertThat((List<?>) parsed.get("steps")).hasSize(3);
-
-        Map<String, Object> saved = skillService.upsertScriptlessSkill(sample.org(), Map.of(
-                "rawMarkdown", validSkillMd,
-                "visibility", "restricted",
-                "userIds", List.of(sample.employee()),
-                "enabled", true
-        ), "admin:1");
-        String skillId = String.valueOf(saved.get("id"));
-        assertThat(saved.get("version")).isEqualTo("1.2.0");
-
-        // 3. 甲一可在「企业可用」技能清单看到该技能与版本；甲二看不到
-        mvc.perform(get("/v1/me/skills").header("Authorization", empBearer))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.skills.length()").value(1))
-                .andExpect(jsonPath("$.skills[0].name").value("差旅报销合规核对"))
-                .andExpect(jsonPath("$.skills[0].version").value("1.2.0"))
-                .andExpect(jsonPath("$.skills[0].steps.length()").value(3));
-
-        mvc.perform(get("/v1/me/skills").header("Authorization", otherBearer))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.skills.length()").value(0));
-
-        // 4. 停用后甲一立即不可再选且服务端强校验拒绝
-        skillService.upsertScriptlessSkill(sample.org(), Map.of(
-                "resourceKey", saved.get("resourceKey"),
-                "rawMarkdown", validSkillMd,
-                "visibility", "restricted",
-                "userIds", List.of(sample.employee()),
-                "enabled", false
-        ), "admin:1");
-
-        mvc.perform(get("/v1/me/skills").header("Authorization", empBearer))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.skills.length()").value(0));
-
-        assertThatThrownBy(() -> skillService.requireAuthorizedSkill(sample.org(), sample.employee(), "member", skillId))
-                .isInstanceOf(DenApiException.class);
+    /** 显式开通当前样例组织的两批资源。 */
+    private ManagedKnowledgeFixture fixture() {
+        var f = ManagedKnowledgeFixture.create(orgs,auth,libraries,documents);
+        jdbc.update("""
+                UPDATE den.den_organization SET feature_flags_json=
+                '{"managedWork":{"knowledgeChat":true,"templates":true,"skills":true}}'::jsonb WHERE id=?
+                """,f.org());
+        return f;
     }
 }

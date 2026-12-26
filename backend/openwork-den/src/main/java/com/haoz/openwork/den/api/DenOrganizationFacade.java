@@ -29,6 +29,17 @@ public interface DenOrganizationFacade {
     /** 按当前有效组织读取首批服务端策略，不使用客户端传入的功能声明。 */
     ManagedWork managedWork(String organizationId);
 
+    /** 后续批次须由组织分别显式开启。 */
+    record ResourceFeatures(ManagedWork mode, boolean templates, boolean skills) {
+        /** 按资源类型核对对应批次，未知类型拒绝。 */
+        public boolean allows(String type) {
+            return mode == ManagedWork.KNOWLEDGE && ("prompt".equals(type) && templates || "skill".equals(type) && skills);
+        }
+    }
+
+    /** 同一次组织读取同时得到总开关和具体批次的权限。 */
+    ResourceFeatures resourceFeatures(String organizationId);
+
     /** 供后台核对绑定组织状态，不返回组织持久化对象。 */
     boolean isActiveOrganization(String organizationId);
 

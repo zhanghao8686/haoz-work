@@ -18,6 +18,9 @@
             <if test="kb != null">
               AND bindings_json->'grants' @> jsonb_build_array(jsonb_build_object('id', #{kb}::text))
             </if>
+            <if test="resource != null">
+              AND bindings_json->'resources' @> jsonb_build_array(jsonb_build_object('id', #{resource}::text))
+            </if>
             <if test="users != null">
               AND user_id IN <foreach collection="users" item="uid" open="(" separator="," close=")">#{uid}</foreach>
             </if>

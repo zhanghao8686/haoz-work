@@ -59,6 +59,12 @@ public class KbTurnAuditService {
                 current.set("versions", json.valueToTree(versions));
             }
             data.put("grants", grants);
+            var selected = json.createArrayNode();
+            for (var item : meta.path("resources")) {
+                selected.addObject().put("kind", item.path("kind").asText()).put("id", item.path("id").asText())
+                        .put("revision", item.path("revision").asText()).put("version", item.path("version").asText());
+            }
+            data.put("resources", selected);
             if (usageAllowed) data.put("attempts", usage.turnAttempts(org, row.getUserId(), id));
             return data;
         } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {

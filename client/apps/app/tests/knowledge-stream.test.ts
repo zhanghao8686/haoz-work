@@ -41,3 +41,25 @@ test("断流、乱序、重复终态、无依据正文都不能伪装成功", as
   }
   await expect(readAnswer(stream([0, 1, 2, 3, 4, 5], "另一个数值 [1]"), () => {})).rejects.toThrow();
 });
+
+test("受管未选库回答与核对结果的证据契约分开校验", async () => {
+  const receipt = { id: "res_1", revision: "4", version: "1.2", name: "差旅核对" };
+  const usage = { ...applied, skill: receipt, instructions: [{ ...receipt, id: "res_2" }] };
+  const checks = [{ text: "超出 60 元", citationNumbers: [1] }];
+  const streamOf = (hits: object[], retrievalMode: string, content: string, review?: typeof checks) => {
+    const raw = [
+      ["accepted", { turnId, requestId }],
+      ["citations", { hits, retrievalMode, checks: review }],
+      ["delta", { content }],
+      ["done", { ok: true, outcome: "answered", turnId, applied: { ...usage, knowledgeSources: hits.length ? applied.knowledgeSources : [] } }],
+    ].map(([event, data], i) => `event:${event}\ndata:${JSON.stringify({ ...Object(data), seq: i + 1 })}\n\n`).join("");
+    return new Response(raw).body!;
+  };
+  const read = (checks: Array<{ text: string; citationNumbers: number[] }>) =>
+    readAnswer(streamOf([hit], "keyword", hit.quote + " [1]", checks), () => {});
+  expect(await read(checks)).toMatchObject({ checks, applied: { skill: receipt } });
+  await expect(read([{ text: "错误引用", citationNumbers: [2] }])).rejects.toThrow();
+  const noKnowledge = await readAnswer(streamOf([], "none", "纯文本答复"), () => {});
+  expect(noKnowledge.answer).toBe("纯文本答复");
+  await expect(readAnswer(streamOf([], "keyword", "无依据回答"), () => {})).rejects.toThrow();
+});

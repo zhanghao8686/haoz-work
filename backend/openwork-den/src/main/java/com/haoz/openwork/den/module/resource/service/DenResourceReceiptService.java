@@ -45,6 +45,7 @@ public class DenResourceReceiptService {
     private final DenOrganizationFacade organizations;
     private final DenKnowledgeFacade knowledge;
     private final DenManagedResourceService resources;
+    private final WorkResourceService work;
     private final DenAuditLogService audit;
 
     @Value("${openwork.managed-work.offline-after-minutes:15}")
@@ -130,11 +131,24 @@ public class DenResourceReceiptService {
 
     /** 同一数据库视图内批量关联当前成员、授权、活跃会话和各自应收的快照。 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public Access effectiveAccess(String org, String kind, long kbId, String userId, int page, int size) {
-        if (!"kb".equals(kind) || kbId <= 0 || page < 1 || size < 1 || size > 100) {
+    public Access effectiveAccess(String org, String kind, String id, String userId, int page, int size) {
+        if (page < 1 || size < 1 || size > 100) {
             throw DenApiException.badRequest("invalid_page", "请检查知识库和分页范围");
         }
-        String revision = knowledge.revision(org, kbId);
+        String revision;
+        if ("kb".equals(kind)) {
+            try {
+                revision = knowledge.revision(org, Long.parseLong(id));
+            } catch (NumberFormatException invalid) {
+                throw DenApiException.badRequest("invalid_resource","请检查知识库标识");
+            }
+        } else {
+            var row = work.get(org,id);
+            if (!WorkResourceService.TYPES.contains(kind) || !kind.equals(row.getResourceType())) {
+                throw DenApiException.notFound("资源不可用");
+            }
+            revision = row.getRevision().toString();
+        }
         var members = organizations.listOrganizationMembers(org).stream()
                 .filter(m -> "active".equals(m.status()) && (userId == null || userId.equals(m.userId())))
                 .sorted(Comparator.comparing(DenOrganizationFacade.MemberDetail::memberId)).toList();
@@ -151,8 +165,9 @@ public class DenResourceReceiptService {
         for (int i = 0; i < members.size(); i++) {
             var m = members.get(i);
             var inventory = inventories.get(m.memberId());
-            var sources = inventory.grants().stream().filter(g -> g.id().equals(String.valueOf(kbId)))
-                    .findFirst().map(DenKnowledgeFacade.Grant::sources).orElse(List.of());
+            var sources = "kb".equals(kind) ? inventory.grants().stream().filter(g -> g.id().equals(id))
+                    .findFirst().map(DenKnowledgeFacade.Grant::sources).orElse(List.of())
+                    : inventory.resourceSources().getOrDefault(id,List.of());
             var byLogin = received.getOrDefault(m.memberId(), Map.of());
             List<Terminal> terminals = new ArrayList<>();
             for (var login : logins.getOrDefault(m.userId(), List.of())) {

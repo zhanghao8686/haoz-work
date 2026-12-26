@@ -29,6 +29,8 @@ export type TextComposerConversationMentions = {
 export type TextComposerProps = {
   label: string;
   draft: string;
+  /** 已校验的企业表单本身可作为问题，补充说明可以留空。 */
+  hasStructuredInput?: boolean;
   onDraftChange: (draft: string) => void;
   onSend: () => void | Promise<void>;
   disabled: boolean;

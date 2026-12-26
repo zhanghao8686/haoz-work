@@ -149,7 +149,8 @@ public class KbEmbeddingClient {
         }
         String role = organizations.requireActiveMembership(org, user).getRole();
         if (ingest ? !"member".equals(role)
-                : !libraries.resolveAuthorizedKbIds(org, user, role, context.kbIds(), false).containsAll(context.kbIds())) {
+                : !context.kbIds().isEmpty()
+                    && !libraries.resolveAuthorizedKbIds(org, user, role, context.kbIds(), false).containsAll(context.kbIds())) {
             throw DenApiException.forbidden("资料权限已变更");
         }
         return role;

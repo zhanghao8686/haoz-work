@@ -1,6 +1,8 @@
 package net.lab1024.sa.admin.module.business.openwork.controller;
 
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
+import com.haoz.openwork.den.module.resource.service.WorkResourceManagementService;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.api.DenKnowledgeFacade;
 import com.haoz.openwork.den.api.DenOrganizationFacade;
@@ -33,13 +35,7 @@ import com.haoz.openwork.den.module.policy.domain.entity.DenDesktopPolicyEntity;
 import com.haoz.openwork.den.module.policy.domain.form.DenPublishPolicyForm;
 import com.haoz.openwork.den.module.policy.domain.vo.DenDesktopPolicyVersionVO;
 import com.haoz.openwork.den.module.policy.service.DenDesktopPolicyService;
-import com.haoz.openwork.den.module.resource.domain.entity.DenManagedResourceEntity;
-import com.haoz.openwork.den.module.resource.domain.form.DenUpsertResourceForm;
-import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
-import com.haoz.openwork.den.module.resource.service.DenManagedPromptService;
-import com.haoz.openwork.den.module.resource.service.DenManagedResourceService;
 import com.haoz.openwork.den.module.resource.service.DenResourceReceiptService;
-import com.haoz.openwork.den.module.resource.service.DenScriptlessSkillService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -85,9 +81,7 @@ public class AdminOpenworkDenController {
     private final DenOrganizationFacade organizationFacade;
     private final DenKnowledgeFacade knowledge;
     private final DenDesktopPolicyService desktopPolicyService;
-    private final DenManagedResourceService managedResourceService;
-    private final DenManagedPromptService managedPromptService;
-    private final DenScriptlessSkillService scriptlessSkillService;
+    private final WorkResourceManagementService managedResources;
     private final DenResourceReceiptService receipts;
     private final DenAuditLogService auditLogService;
     private final KbTurnAuditService turnAudit;
@@ -102,6 +96,9 @@ public class AdminOpenworkDenController {
      */
     @ExceptionHandler(DenApiException.class)
     public ResponseDTO<Void> handleDenApiException(DenApiException ex) {
+        if ("resource_revision_conflict".equals(ex.getCode())) {
+            return ResponseDTO.error(UserErrorCode.RESOURCE_REVISION_CONFLICT);
+        }
         if ("revision_conflict".equals(ex.getCode())) {
             return ResponseDTO.error(UserErrorCode.KNOWLEDGE_REVISION_CONFLICT);
         }
@@ -124,29 +121,53 @@ public class AdminOpenworkDenController {
                 "directory", directory, "providers", providers));
     }
 
-    /** 第一批仅支持知识库授权影响预览，目录权限单独判断。 */
-    @Operation(summary = "预览知识库授权变更影响")
-    @PostMapping("/org/{orgId}/resources/preview")
-    @SaCheckPermission("openwork:kb:manage")
-    public ResponseDTO<Map<String, Object>> previewAccess(
-            @PathVariable("orgId") String orgId, @RequestBody Map<String, Object> body,
+    /** 资源查询不附赠组织目录及编辑权限。 */
+    @Operation(summary = "查询资源管理可用组织与权限")
+    @GetMapping("/resources/context")
+    @SaCheckPermission("openwork:resource:query")
+    public ResponseDTO<Map<String,Object>> resourceContext(
+            @RequestAttribute(AdminOrgScopeInterceptor.RESOURCE_MANAGE) boolean manage,
             @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory) {
-        if (!directory && (body.containsKey("userIds") || body.containsKey("memberIds"))) {
-            return ResponseDTO.error(UserErrorCode.NO_PERMISSION);
-        }
-        return ResponseDTO.ok(knowledge.previewAccess(orgId, body));
+        String bound = AdminOrgScopeInterceptor.resolveCurrentBoundOrgId();
+        var available = organizationFacade.listOrganizations(null).stream()
+                .filter(org -> (bound == null || bound.equals(org.getId())) && "active".equals(org.getStatus()))
+                .map(org -> Map.of("id",org.getId(),"name",org.getName(),"slug",org.getSlug())).toList();
+        return ResponseDTO.ok(Map.of("organizations",available,"manage",manage,"directory",manage && directory));
     }
 
-    /** 同时要求目录与知识管理权限，成员状态不受页大小影响。 */
-    @Operation(summary = "分页查询知识授权及登录终端应用结果")
+    /** 按对象分配管理权限，知识管理不能代替资源管理。 */
+    @Operation(summary = "预览内容或授权变更影响")
+    @PostMapping("/org/{orgId}/resources/preview")
+    @SaCheckPermission(value={"openwork:kb:manage","openwork:resource:save"}, mode=SaMode.OR)
+    public ResponseDTO<Map<String,Object>> previewAccess(
+            @PathVariable("orgId") String orgId, @RequestBody Map<String,Object> body,
+            @RequestAttribute(AdminOrgScopeInterceptor.KNOWLEDGE_MANAGE) boolean kb,
+            @RequestAttribute(AdminOrgScopeInterceptor.RESOURCE_MANAGE) boolean resources,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory) {
+        if ("kb".equals(body.get("kind"))) {
+            if (!kb || !directory && (body.containsKey("userIds") || body.containsKey("memberIds"))) {
+                return ResponseDTO.error(UserErrorCode.NO_PERMISSION);
+            }
+            return ResponseDTO.ok(knowledge.previewAccess(orgId,body));
+        }
+        if (!resources) return ResponseDTO.error(UserErrorCode.NO_PERMISSION);
+        return ResponseDTO.ok(managedResources.preview(orgId,body,directory));
+    }
+
+    /** 查看终端状态必须同时具备对象管理权及目录权限。 */
+    @Operation(summary = "分页查询授权及登录终端应用结果")
     @GetMapping("/org/{orgId}/resources/effective-access")
-    @SaCheckPermission({"openwork:kb:manage", "openwork:org:query"})
+    @SaCheckPermission(value={"openwork:kb:manage","openwork:resource:save"}, mode=SaMode.OR)
     public ResponseDTO<DenResourceReceiptService.Access> effectiveAccess(
-            @PathVariable("orgId") String orgId, @RequestParam("kind") String kind, @RequestParam("id") long id,
-            @RequestParam(value = "userId", required = false) String userId,
-            @RequestParam(value = "pageNum", defaultValue = "1") int page,
-            @RequestParam(value = "pageSize", defaultValue = "20") int size) {
-        return ResponseDTO.ok(receipts.effectiveAccess(orgId, kind, id, userId, page, size));
+            @PathVariable("orgId") String orgId, @RequestParam("kind") String kind, @RequestParam("id") String id,
+            @RequestParam(value="userId", required=false) String userId,
+            @RequestParam(value="pageNum", defaultValue="1") int page,
+            @RequestParam(value="pageSize", defaultValue="20") int size,
+            @RequestAttribute(AdminOrgScopeInterceptor.KNOWLEDGE_MANAGE) boolean kb,
+            @RequestAttribute(AdminOrgScopeInterceptor.RESOURCE_MANAGE) boolean resources,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory) {
+        if (!directory || !("kb".equals(kind) ? kb : resources)) return ResponseDTO.error(UserErrorCode.NO_PERMISSION);
+        return ResponseDTO.ok(receipts.effectiveAccess(orgId,kind,id,userId,page,size));
     }
 
     /**
@@ -328,55 +349,33 @@ public class AdminOpenworkDenController {
     @Operation(summary = "查询组织受管资源列表")
     @GetMapping("/org/{orgId}/resources")
     @SaCheckPermission("openwork:resource:query")
-    public ResponseDTO<List<DenManagedResourceVO>> listResources(@PathVariable("orgId") String orgId) {
-        List<DenManagedResourceVO> list = managedResourceService.listEnabledByOrg(orgId, null).stream()
-                .map(managedResourceService::toSafeView)
-                .toList();
-        return ResponseDTO.ok(list);
+    public ResponseDTO<Object> listResources(@PathVariable("orgId") String orgId,
+            @RequestParam(value="view",required=false) String view,
+            @RequestParam(value="status",defaultValue="all") String status,
+            @RequestParam(value="resourceType",required=false) String type,
+            @RequestParam(value="keyword",required=false) String keyword,
+            @RequestParam(value="pageNum",defaultValue="1") int page,
+            @RequestParam(value="pageSize",defaultValue="20") int size) {
+        return ResponseDTO.ok(managedResources.list(orgId,view,status,type,keyword,page,size));
     }
 
-    /**
-     * 新增或更新组织受管资源（Skills/Plugins/MCP/Prompts）。
-     */
-    @Operation(summary = "保存组织受管资源")
+    /** 有编辑权限时才允许读取规范化的资源正文。 */
+    @Operation(summary = "读取可编辑的受管资源")
+    @GetMapping("/org/{orgId}/resources/{id}")
+    @SaCheckPermission("openwork:resource:save")
+    public ResponseDTO<Map<String,Object>> resourceDetail(@PathVariable("orgId") String orgId, @PathVariable("id") String id,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory) {
+        return ResponseDTO.ok(managedResources.detail(orgId,id,directory));
+    }
+
+    /** 所有企业指令、模板和技能写入都要检查修订；旧表单不能覆盖正文。 */
+    @Operation(summary = "保存或调整组织受管资源")
     @PostMapping("/org/{orgId}/resources/upsert")
     @SaCheckPermission("openwork:resource:save")
-    public ResponseDTO<DenManagedResourceVO> upsertResource(
-            @PathVariable("orgId") String orgId,
-            @RequestBody DenUpsertResourceForm form) {
-        DenManagedResourceEntity saved = managedResourceService.upsertResource(
-                orgId, form.getResourceType(), form.getResourceKey(), form.getName(), form.getVersion(),
-                form.getPayload() != null ? form.getPayload() : Map.of(),
-                form.getSecret(), form.getEnabled(), currentAdminActor());
-        return ResponseDTO.ok(managedResourceService.toSafeView(saved));
-    }
-
-    @Operation(summary = "表单保存企业提示词与模板（PRM-01/PRM-02/PRM-03）")
-    @PostMapping("/org/{orgId}/resources/prompts")
-    @SaCheckPermission("openwork:resource:save")
-    public ResponseDTO<Map<String, Object>> upsertManagedPrompt(
-            @PathVariable("orgId") String orgId,
-            @RequestBody Map<String, Object> body) {
-        return ResponseDTO.ok(managedPromptService.upsertPrompt(orgId, body, currentAdminActor()));
-    }
-
-    @Operation(summary = "解析并校验无脚本 SKILL.md 预览（SKL-01）")
-    @PostMapping("/org/{orgId}/resources/skills/parse")
-    @SaCheckPermission("openwork:resource:save")
-    public ResponseDTO<Map<String, Object>> parseScriptlessSkill(
-            @PathVariable("orgId") String orgId,
-            @RequestBody Map<String, Object> body) {
-        String raw = body.get("rawMarkdown") == null ? "" : String.valueOf(body.get("rawMarkdown"));
-        return ResponseDTO.ok(scriptlessSkillService.parseAndValidateSkillMarkdown(raw));
-    }
-
-    @Operation(summary = "导入并保存无脚本企业技能（SKL-01）")
-    @PostMapping("/org/{orgId}/resources/skills")
-    @SaCheckPermission("openwork:resource:save")
-    public ResponseDTO<Map<String, Object>> upsertScriptlessSkill(
-            @PathVariable("orgId") String orgId,
-            @RequestBody Map<String, Object> body) {
-        return ResponseDTO.ok(scriptlessSkillService.upsertScriptlessSkill(orgId, body, currentAdminActor()));
+    public ResponseDTO<Map<String,Object>> upsertResource(@PathVariable("orgId") String orgId,
+            @RequestBody Map<String,Object> body,
+            @RequestAttribute(AdminOrgScopeInterceptor.DIRECTORY_ACCESS) boolean directory) {
+        return ResponseDTO.ok(managedResources.save(orgId,body,directory,currentAdminActor()));
     }
 
     /** 审计人员无须获取成员管理权限。 */

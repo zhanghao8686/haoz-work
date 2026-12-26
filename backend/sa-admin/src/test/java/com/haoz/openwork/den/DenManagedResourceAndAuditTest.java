@@ -104,7 +104,7 @@ class DenManagedResourceAndAuditTest {
             String tokenA = loginAndGetToken(emailA, "Pass123456!");
             String tokenB = loginAndGetToken(emailB, "Pass123456!");
 
-            // 1. 组织 A 创建启用中的 plugin（带凭据）、prompt 和停用中的 skill
+            // 1. 组织 A 创建启用中的 plugin（带凭据），员工旧入口不可新建模板或技能
             String pluginResp = mockMvc.perform(post("/v1/org/resources")
                             .header("Authorization", "Bearer " + tokenA)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -131,7 +131,7 @@ class DenManagedResourceAndAuditTest {
                                     "name", "周报模板",
                                     "payload", Map.of("content", "请按要点总结本周进展"),
                                     "enabled", true))))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden());
 
             mockMvc.perform(post("/v1/org/resources")
                             .header("Authorization", "Bearer " + tokenA)
@@ -141,7 +141,7 @@ class DenManagedResourceAndAuditTest {
                                     "resourceKey", "disabled-skill",
                                     "name", "已停用技能",
                                     "enabled", false))))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isForbidden());
 
             // 2. 组织 A 拉取 /v1/resources：只返回启用项，零明文，符合 normalizeDenResourceSnapshot
             String snapA = mockMvc.perform(get("/v1/resources")
@@ -150,7 +150,7 @@ class DenManagedResourceAndAuditTest {
                     .andExpect(jsonPath("$.organizationId").value(orgA.getId()))
                     .andExpect(jsonPath("$.orgMemberId").isNotEmpty())
                     .andExpect(jsonPath("$.resources.plugins.length()").value(1))
-                    .andExpect(jsonPath("$.resources.prompts.length()").value(1))
+                    .andExpect(jsonPath("$.resources.prompts.length()").value(0))
                     .andExpect(jsonPath("$.resources.skills.length()").value(0))
                     .andReturn().getResponse().getContentAsString();
             assertFalse(snapA.contains(secretPlain), "资源快照绝不能包含明文密钥");
@@ -168,8 +168,7 @@ class DenManagedResourceAndAuditTest {
             mockMvc.perform(get("/v1/me/prompts")
                             .header("Authorization", "Bearer " + tokenA))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.prompts.length()").value(1))
-                    .andExpect(jsonPath("$.prompts[0].resourceKey").value("weekly-report"));
+                    .andExpect(jsonPath("$.prompts.length()").value(0));
 
             // 4. 组织 B 完全隔离（看不到组织 A 的资源，且解析组织 A 的插件返回 404）
             mockMvc.perform(get("/v1/resources")
@@ -205,9 +204,9 @@ class DenManagedResourceAndAuditTest {
             McpJwtService.MintedToken expired = mcpJwtService.mint("usr_x", orgA.getId(), List.of("mcp:read"), -5);
             assertThrows(DenApiException.class, () -> mcpJwtService.verify(expired.token()));
 
-            // 6. 审计日志落库校验（3 次 resource.create）
+            // 6. 只有被允许的插件写入才能产生资源创建审计
             List<DenAuditLogEntity> logs = auditLogService.listRecent(orgA.getId(), 10);
-            assertTrue(logs.size() >= 3);
+            assertEquals(1, logs.stream().filter(l -> "resource.create".equals(l.getAction())).count());
             assertTrue(logs.stream().anyMatch(l -> "resource.create".equals(l.getAction()) && "plugin".equals(l.getTargetType())));
         } finally {
             jdbcTemplate.update("DELETE FROM den.den_audit_log WHERE organization_id IN (?, ?)", orgA.getId(), orgB.getId());

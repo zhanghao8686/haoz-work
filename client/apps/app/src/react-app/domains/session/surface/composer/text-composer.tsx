@@ -32,6 +32,7 @@ function emptyMentionReason(mentions: TextComposerConversationMentions, query: s
 export function TextComposer({
   label,
   draft,
+  hasStructuredInput = false,
   onDraftChange,
   onSend,
   disabled,
@@ -124,7 +125,7 @@ export function TextComposer({
     }
   };
 
-  const canSend = !disabled && !sending && !question && draft.trim().length > 0;
+  const canSend = !disabled && !sending && !question && (hasStructuredInput || draft.trim().length > 0);
   const submit = () => {
     if (!canSend) return;
     setMentionTrigger(null);

@@ -4,13 +4,12 @@ import { invalidateManagedInventory, readManagedInventory } from "@/app/cloud/de
 import { createDenClient, DenApiError, isDenSessionSnapshotCurrent, readDenSettings } from "@/app/lib/den";
 import { getVerifiedDenIdentity } from "@/react-app/kernel/den-auth-context";
 import { claimKnowledgeSlot } from "../session/sync/global-queue-drainer";
-import { knowledgeOwner, type KnowledgePick } from "./knowledge-selection";
+import { knowledgeOwner, resourceBindings, type KnowledgePick } from "./knowledge-selection";
 import { answerSchema, followUp, KnowledgeFailure, readAnswer, turnDetail, turnList, type Answer, type Progress } from "./knowledge-stream";
 
 type Identity = { org: string; user: string; workspace: string; session: string };
 export type Turn = {
   clientMessageId: string; createdAt: string; turnId?: string; question?: string; pick?: KnowledgePick;
-  templateId?: string; skillId?: string;
   phase: Progress["phase"] | "queued" | "completed" | "failed" | "cancelled" | "unknown" | "revoked" | "source_changed" | "expired";
   reason?: string; result?: Answer;
 };
@@ -44,8 +43,10 @@ function fromDetail(value: unknown, messageId: string, turnId: string, pick?: Kn
   const detail = turnDetail.parse(value);
   if (detail.turnId !== turnId || detail.clientMessageId !== messageId) throw new Error("轮次不符");
   const phase = detail.state === "running" ? "accepted" : detail.state;
+  const result = phase === "completed" ? answerSchema.parse(value) : undefined;
+  if (result && (detail.scope.mode === "none") !== (result.retrievalMode === "none")) throw new Error("资料范围不符");
   return { clientMessageId: messageId, turnId, phase, createdAt: detail.createdAt, question: detail.question, pick,
-    reason: detail.reasonCode, result: phase === "completed" ? answerSchema.parse(value) : undefined };
+    reason: detail.reasonCode, result };
 }
 
 /** 只在当前会话保留展示内容。切换后销毁，历史从服务端重新验权。 */
@@ -156,7 +157,7 @@ export function createKnowledgeRoom(identity: Identity, refresh: () => Promise<v
     const { queue, turns, busy } = state.getState();
     const [id, ...remaining] = queue;
     const item = find(id);
-    if (busy || !item?.pick || !item.question || !current()) return;
+    if (busy || !item?.pick || item.question === undefined || !current()) return;
     const previous = turns[turns.indexOf(item) - 1];
     const parentTurnId = followUp(previous && { ...previous, outcome: previous.result?.outcome }, item.pick);
     const release = claimKnowledgeSlot(session, id);
@@ -176,18 +177,24 @@ export function createKnowledgeRoom(identity: Identity, refresh: () => Promise<v
       const body = await api.askKnowledge(org, { workspaceId: workspace, sessionId: session,
         question: item.question, clientMessageId: id, inventoryRevision: revision, scope: item.pick.scope,
         ...(parentTurnId ? { parentTurnId } : {}),
-        ...(item.templateId ? { templateId: item.templateId } : {}),
-        ...(item.skillId ? { skillId: item.skillId } : {}) }, controller.signal);
+        ...resourceBindings(item.pick) }, controller.signal);
       const result = await readAnswer(body, progress => {
         update(id, progress);
         if (progress.phase === "accepted" && state.getState().stopping) void cancelAccepted(id, progress.turnId);
       });
+      if ((item.pick.scope.mode === "none") !== (result.retrievalMode === "none") ||
+        item.pick.skill?.id !== result.applied.skill?.id || item.pick.skill?.revision !== result.applied.skill?.revision ||
+        item.pick.template?.id !== result.applied.template?.id || item.pick.template?.revision !== result.applied.template?.revision) {
+        throw new KnowledgeFailure("revision_conflict");
+      }
       update(id, { turnId: result.turnId, result, phase: "completed" });
     } catch (error) {
       if (!current()) return;
       if (error instanceof KnowledgeFailure || (error instanceof DenApiError && error.status < 500)) {
-        const reason = error instanceof DenApiError ? String(error.status) : error.message;
-        if (["401", "403", "404", "409", "access_revoked", "source_changed"].includes(reason)) {
+        const reason = error instanceof DenApiError
+          ? error.status === 400 ? error.code : String(error.status)
+          : error.message;
+        if (["401", "403", "404", "409", "access_revoked", "source_changed", "revision_conflict", "feature_disabled", "not_found"].includes(reason)) {
           invalidate();
           return;
         }
@@ -213,13 +220,17 @@ export function createKnowledgeRoom(identity: Identity, refresh: () => Promise<v
   }
 
   /** 排队只存编号，正文来自内存里的当前会话；双击或重复交接不重复入队。 */
-  function enqueue(id: string, text: string, pick: KnowledgePick, extra?: { templateId?: string; skillId?: string }) {
+  function enqueue(id: string, text: string, pick: KnowledgePick) {
     const { turns, queue } = state.getState();
-    if (!current() || pick.revision !== snapshot?.revision || !text.trim() || text.length > 6000
+    if (!current() || pick.revision !== snapshot?.revision || (!text.trim() && !pick.template) || text.length > 6000
       || find(id) || queue.length >= 3 || state.getState().stopping || state.getState().history === "loading") return false;
+    const groups = snapshot?.resources;
+    if (!groups || (pick.scope.mode === "none" && !pick.template && !pick.skill && !groups.prompts.some(p => p.kind === "instruction"))
+      || (pick.skill && !groups.skills.some(s => s.id === pick.skill?.id && s.revision === pick.skill.revision))
+      || (pick.template && !groups.prompts.some(p => p.kind === "template" &&
+        p.id === pick.template?.id && p.revision === pick.template.revision))) return false;
     const item: Turn = {
       clientMessageId: id, createdAt: new Date().toISOString(), phase: "queued", pick, question: text,
-      templateId: extra?.templateId, skillId: extra?.skillId,
     };
     state.setState({ turns: [...turns, item], queue: [...queue, id] });
     void drain();

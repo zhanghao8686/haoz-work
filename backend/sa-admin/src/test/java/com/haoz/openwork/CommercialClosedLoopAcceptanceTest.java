@@ -115,7 +115,7 @@ class CommercialClosedLoopAcceptanceTest {
         try {
             // 管理员为组织 A 配置桌面安全策略、受管资源、上游模型商与每日 100 Token 限额
             policyService.publishPolicy(orgA.getId(), true, false, Map.of("brandAppName", "Haoz Work Corp A"), "sys");
-            resourceService.upsertResource(orgA.getId(), "prompt", "code-review", "代码审查模板", "1.0.0",
+            resourceService.upsertResource(orgA.getId(), "plugin", "code-review", "代码审查插件", "1.0.0",
                     Map.of("content", "请从安全与性能维度审查代码"), null, true, "sys");
 
             GwProviderCreateForm pFormA = new GwProviderCreateForm();
@@ -169,7 +169,8 @@ class CommercialClosedLoopAcceptanceTest {
 
             mockMvc.perform(get("/v1/resources").header("Authorization", "Bearer " + memberADesktopToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.resources.prompts.length()").value(1));
+                    .andExpect(jsonPath("$.resources.prompts.length()").value(0))
+                    .andExpect(jsonPath("$.resources.plugins.length()").value(1));
 
             mockMvc.perform(get("/v1/inference-providers?scope=usable").header("Authorization", "Bearer " + memberADesktopToken))
                     .andExpect(status().isOk())
@@ -261,7 +262,8 @@ class CommercialClosedLoopAcceptanceTest {
 
             mockMvc.perform(get("/v1/resources").header("Authorization", "Bearer " + ownerBToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.resources.prompts.length()").value(0));
+                    .andExpect(jsonPath("$.resources.prompts.length()").value(0))
+                    .andExpect(jsonPath("$.resources.plugins.length()").value(0));
 
             mockMvc.perform(get("/v1/inference-providers?scope=usable").header("Authorization", "Bearer " + ownerBToken))
                     .andExpect(status().isOk())

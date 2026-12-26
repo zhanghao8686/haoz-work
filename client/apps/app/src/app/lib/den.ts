@@ -1,3 +1,4 @@
+import { managedDetail, promptSummary, skillSummary, type ManagedSummary } from "@openwork/types/den/managed-resources";
 import { z } from "zod";
 import {
   boundRemoteSessionsResponseSchema,
@@ -651,9 +652,14 @@ const inventorySnapshot = z.object({
           .refine(items => new Set(items.map(item => item.configItemId)).size === items.length),
       })).refine(items => new Set(items.map(item => item.pluginId)).size === items.length),
     })),
+    prompts: z.array(promptSummary),
+    skills: z.array(skillSummary),
     knowledgeBases: z.array(z.object({
       id: inventoryNumber, kind: z.literal("kb"), name: inventoryText, revision: inventoryNumber,
     })).refine(items => new Set(items.map(item => item.id)).size === items.length),
+  }).refine(groups => {
+    const ids = [...groups.prompts, ...groups.skills].map(item => item.id);
+    return new Set(ids).size === ids.length;
   }),
 });
 
@@ -3090,11 +3096,32 @@ export function createDenClient(options: {
         },
         body: JSON.stringify(body),
       });
-      if (!response.ok) throw new DenApiError(response.status, "ask_failed", "企业问答暂不可用");
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        const code = isRecord(payload) && typeof payload.code === "string" ? payload.code : "ask_failed";
+        throw new DenApiError(response.status, code, "企业问答暂不可用");
+      }
       if (!response.body || !response.headers.get("content-type")?.startsWith("text/event-stream")) {
         throw new DenApiError(426, "unsupported_contract", "请升级企业服务或客户端");
       }
       return response.body;
+    },
+
+    /** 按当前登录和指定修订读取原件；任何元数据不符都不能沿用旧表单。 */
+    async getManagedResource(organizationId: string, item: ManagedSummary, signal: AbortSignal) {
+      const path = `/v1/resources/${encodeURIComponent(item.id)}?revision=${encodeURIComponent(item.revision)}`;
+      const payload = await requestJson<unknown>(baseUrls, path, {
+        token, organizationId, signal, managedContract: true, cache: "no-store",
+      });
+      const parsed = managedDetail.safeParse(payload);
+      if (!parsed.success) throw new DenApiError(422, "invalid_resource", "企业资源格式不兼容");
+      const detail = parsed.data;
+      if (detail.id !== item.id || detail.kind !== item.kind || detail.revision !== item.revision
+        || detail.version !== item.version || detail.name !== item.name ||
+        (item.kind === "template" && detail.kind === "template" && JSON.stringify(item.variables) !== JSON.stringify(detail.variables))) {
+        throw new DenApiError(409, "revision_conflict", "企业资源已变化，请重新选择");
+      }
+      return detail;
     },
 
     /** 下载完整清单，不从浏览器缓存恢复权限。 */

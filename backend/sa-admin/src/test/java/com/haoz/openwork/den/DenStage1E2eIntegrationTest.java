@@ -60,7 +60,7 @@ class DenStage1E2eIntegrationTest {
         String email = "e2e-" + suffix + "@haoz.test";
         DenOrganizationEntity org = orgService.createOrganization("e2e-" + suffix, "端到端组织-" + suffix, 10, email, "E2E User", "Pass123456!", 1L);
         policyService.publishPolicy(org.getId(), true, false, Map.of("brandAppName", "Haoz Work"), "sys");
-        resourceService.upsertResource(org.getId(), "prompt", "daily-standup", "站会模板", "1.0.0",
+        resourceService.upsertResource(org.getId(), "plugin", "daily-standup", "站会插件", "1.0.0",
                 Map.of("content", "昨日/今日/阻塞"), null, true, "sys");
 
         try {
@@ -122,7 +122,8 @@ class DenStage1E2eIntegrationTest {
 
             mockMvc.perform(get("/v1/resources").header("Authorization", "Bearer " + desktopToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.resources.prompts.length()").value(1));
+                    .andExpect(jsonPath("$.resources.prompts.length()").value(0))
+                    .andExpect(jsonPath("$.resources.plugins.length()").value(1));
 
             mockMvc.perform(get("/v1/features").header("Authorization", "Bearer " + desktopToken))
                     .andExpect(status().isOk());

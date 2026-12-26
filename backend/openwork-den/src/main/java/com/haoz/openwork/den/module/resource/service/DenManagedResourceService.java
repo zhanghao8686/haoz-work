@@ -43,7 +43,7 @@ import java.util.Set;
 public class DenManagedResourceService implements DenInventoryFacade {
 
     public static final String CONTRACT = "managed-v1";
-    private static final Set<String> ALLOWED_TYPES = Set.of("skill", "plugin", "mcp", "prompt");
+    private static final Set<String> ALLOWED_TYPES = Set.of("plugin", "mcp");
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final DenManagedResourceDao resourceDao;
@@ -53,9 +53,10 @@ public class DenManagedResourceService implements DenInventoryFacade {
     private final DenOrganizationFacade organizations;
     private final DenKnowledgeFacade knowledge;
     private final DenDesktopPolicyService policies;
+    private final WorkResourceService work;
 
     /**
-     * 新增或更新组织受管资源（按 organization_id + resource_type + resource_key 唯一），并记录审计日志。
+     * 兼容原有插件和 MCP 配置；提示词和技能须经独立的受管入口（按 organization_id + resource_type + resource_key 唯一），并记录审计日志。
      */
     @Transactional(rollbackFor = Exception.class)
     public DenManagedResourceEntity upsertResource(
@@ -142,14 +143,16 @@ public class DenManagedResourceService implements DenInventoryFacade {
     }
 
     /** 授权来源供后台解释，和员工可见的清单分离。 */
-    record Inventory(DenResourceSnapshotVO snapshot, List<DenKnowledgeFacade.Grant> grants) {}
+    record Inventory(DenResourceSnapshotVO snapshot, List<DenKnowledgeFacade.Grant> grants, Map<String,List<String>> resourceSources) {}
 
     /** 一次读取同组织的共同输入，避免后台逐个成员重复查目录与策略。 */
     Map<String, Inventory> snapshots(String org, List<MemberDetail> members) {
-        var mode = organizations.managedWork(org);
+        var features = organizations.resourceFeatures(org);
+        var mode = features.mode();
+        var published = features.templates() || features.skills() ? work.published(org) : List.<WorkResourceService.Resource>of();
         var policy = policies.getEffectiveDesktopConfig(org);
         List<DenManagedResourceEntity> legacy = mode == ManagedWork.LEGACY ? listEnabledByOrg(org, null) : List.of();
-        var legacyItems = legacy.stream().map(this::metadata).toList();
+        var legacyItems = legacy.stream().filter(row -> !WorkResourceService.TYPES.contains(row.getResourceType())).map(this::metadata).toList();
         Map<String, List<DenKnowledgeFacade.Grant>> catalogs = mode == ManagedWork.KNOWLEDGE
                 ? knowledge.inventory(org, members) : Map.of();
         Map<String, Inventory> result = new LinkedHashMap<>();
@@ -158,19 +161,29 @@ public class DenManagedResourceService implements DenInventoryFacade {
                 continue;
             }
             var grants = catalogs.getOrDefault(member.memberId(), List.of());
+            var sources = new LinkedHashMap<String,List<String>>();
+            var items = new java.util.ArrayList<>(legacyItems);
+            for (var resource : published) {
+                if (!features.allows(resource.row().getResourceType())) continue;
+                var matches = resource.access().sources(member.userId(),member.role());
+                if (!matches.isEmpty()) {
+                    items.add(resource.metadata());
+                    sources.put(resource.row().getId(),matches);
+                }
+            }
             var groups = DenResourceSnapshotVO.ResourceGroupsVO.builder()
                     .llmProviders(Map.of()).marketplaces(Map.of())
                     .knowledgeBases(grants.stream().map(grant -> new DenResourceSnapshotVO.KnowledgeItem(
                             grant.id(), "kb", grant.name(), grant.revision())).toList())
-                    .skills(ofType(legacyItems, "skill")).plugins(ofType(legacyItems, "plugin"))
-                    .mcps(ofType(legacyItems, "mcp")).prompts(ofType(legacyItems, "prompt")).build();
+                    .skills(ofType(items, "skill")).plugins(ofType(items, "plugin"))
+                    .mcps(ofType(items, "mcp")).prompts(ofType(items, "prompt")).build();
             String revision = digest(List.of(CONTRACT, org, member.memberId(), member.userId(), member.role(),
-                    member.joinedAt().toString(), mode, policy, groups.getLlmProviders(), groups.getMarketplaces(),
-                    legacyItems, grants));
+                    member.joinedAt().toString(), features, policy, groups.getLlmProviders(), groups.getMarketplaces(),
+                    items, sources, grants));
             var snapshot = DenResourceSnapshotVO.builder().contract(CONTRACT).revision(revision)
                     .organizationId(org).orgMemberId(member.memberId()).teamIds(List.of())
-                    .resources(groups).items(legacyItems).build();
-            result.put(member.memberId(), new Inventory(snapshot, grants));
+                    .resources(groups).items(items).build();
+            result.put(member.memberId(), new Inventory(snapshot, grants, sources));
         }
         return result;
     }
@@ -201,16 +214,6 @@ public class DenManagedResourceService implements DenInventoryFacade {
             throw DenApiException.notFound("插件不存在或未启用");
         }
         return toSafeView(plugin);
-    }
-
-    /**
-     * 查询组织当前启用中的 Prompt 模板列表。
-     */
-    public List<DenManagedResourceVO> listEnabledPrompts(String organizationId) {
-        if (organizations.managedWork(organizationId) != ManagedWork.LEGACY) {
-            return List.of();
-        }
-        return listEnabledByOrg(organizationId, "prompt").stream().map(this::toSafeView).toList();
     }
 
     /**

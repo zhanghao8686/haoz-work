@@ -11,11 +11,13 @@ SET search_path = smart_admin, public;
 \i /bootstrap/migrations/smart_admin/V6__openwork_device_menus.sql
 \i /bootstrap/migrations/smart_admin/V7__openwork_kb_menus_and_serial.sql
 \i /bootstrap/migrations/smart_admin/V8__employee_bound_org_id.sql
+\i /bootstrap/migrations/smart_admin/V9__grant_super_admin_openwork_menus.sql
 SET search_path = den, public;
 \i /bootstrap/migrations/den/V1__den_core.sql
 \i /bootstrap/migrations/den/V2__den_full_parity.sql
 \i /bootstrap/migrations/den/V3__den_remote_devices.sql
 \i /bootstrap/migrations/den/V4__managed_receipts_and_turns.sql
+\i /bootstrap/migrations/den/V5__managed_resource_access.sql
 SET search_path = gateway, public;
 \i /bootstrap/migrations/gateway/V1__gateway_core.sql
 \i /bootstrap/migrations/gateway/V2__gateway_full_parity.sql

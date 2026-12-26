@@ -49,7 +49,8 @@ test('PG17 新卷和最小权限后端，只有 TLS 入口对外', () => {
   assert.equal(web.depends_on.backend.condition, 'service_healthy');
   assert.equal(backend.depends_on.postgres.condition, 'service_healthy');
   assert.equal(backend.depends_on.redis.condition, 'service_healthy');
-  for (const column of ['bound_org_id', 'den.den_managed_turn', 'attempt_state', 'replaces_document_id']) {
+  for (const column of ['bound_org_id', 'den.den_managed_turn', 'attempt_state', 'replaces_document_id',
+    'den.den_managed_resource', 'r.revision', 'r.access_scope']) {
     assert.ok(postgres.healthcheck.test.some(arg => arg.includes(column)), `就绪检查缺少 ${column}`);
   }
   assert.ok(backend.healthcheck?.test.some(arg => arg.includes('127.0.0.1:1024/login')));
@@ -125,6 +126,14 @@ test('隔离空卷首装四域、扩展、权限及重建后数据', { skip: !pr
     const probe = execFileSync('docker', ['inspect', '--format', '{{index .Config.Healthcheck.Test 1}}',
       compose('ps', '-q', 'postgres')], { cwd, env, encoding: 'utf8' }).trim();
     const checkReady = () => compose('exec', '-T', 'postgres', 'sh', '-c', probe);
+    checkReady();
+    assert.equal(sql(`select count(*) from pg_attribute where attrelid='den.den_managed_resource'::regclass
+      and col_description(attrelid,attnum) is not null and
+        ((attname='access_scope' and not attnotnull and atttypid='jsonb'::regtype)
+        or (attname='revision' and attnotnull and atttypid='bigint'::regtype))`), '2');
+    sql('alter table den.den_managed_resource rename column access_scope to pending_access');
+    assert.throws(checkReady, /执行 exec 失败/);
+    sql('alter table den.den_managed_resource rename column pending_access to access_scope');
     checkReady();
     sql('alter table knowledge.kb_document rename column replaces_document_id to pending_migration');
     assert.throws(checkReady, /执行 exec 失败/);

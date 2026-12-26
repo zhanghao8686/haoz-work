@@ -82,26 +82,27 @@ public class DenOrganizationService implements DenOrganizationFacade {
     /** 只接受 JSON 布尔值 true，缺组织、停用和异常配置都不得放行。 */
     @Override
     public ManagedWork managedWork(String organizationId) {
+        return resourceFeatures(organizationId).mode();
+    }
+
+    /** 旧组织保留原非受管功能，新能力必须同时通过总开关及单项布尔开关。 */
+    @Override
+    public ResourceFeatures resourceFeatures(String organizationId) {
+        var off = new ResourceFeatures(ManagedWork.DISABLED, false, false);
         sqlSession.clearCache();
-        if (StringUtils.isBlank(organizationId)) {
-            return ManagedWork.DISABLED;
-        }
+        if (StringUtils.isBlank(organizationId)) return off;
         var org = organizationDao.selectById(organizationId);
-        if (org == null || !"active".equals(org.getStatus()) || org.getFeatureFlagsJson() == null) {
-            return ManagedWork.DISABLED;
-        }
+        if (org == null || !"active".equals(org.getStatus()) || org.getFeatureFlagsJson() == null) return off;
         try {
             var flags = objectMapper.readTree(org.getFeatureFlagsJson());
-            if (!flags.isObject()) {
-                return ManagedWork.DISABLED;
-            }
-            if (!flags.has("managedWork")) {
-                return ManagedWork.LEGACY;
-            }
-            var knowledge = flags.path("managedWork").path("knowledgeChat");
-            return knowledge.isBoolean() && knowledge.booleanValue() ? ManagedWork.KNOWLEDGE : ManagedWork.DISABLED;
+            if (flags == null || !flags.isObject()) return off;
+            if (!flags.has("managedWork")) return new ResourceFeatures(ManagedWork.LEGACY, false, false);
+            var work = flags.path("managedWork");
+            if (!work.path("knowledgeChat").booleanValue()) return off;
+            return new ResourceFeatures(ManagedWork.KNOWLEDGE, work.path("templates").booleanValue(),
+                    work.path("skills").booleanValue());
         } catch (JsonProcessingException invalid) {
-            return ManagedWork.DISABLED;
+            return off;
         }
     }
 

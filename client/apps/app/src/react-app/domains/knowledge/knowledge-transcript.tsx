@@ -2,6 +2,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, BookMarked, Check, CheckCheck, Copy, FileText, ListChecks, LoaderCircle, PanelsTopLeft } from "lucide-react";
 import { turnPath, useKnowledgeRoom, type Turn } from "./knowledge-room";
+import type { UsedResource } from "@openwork/types/den/managed-resources";
 import type { Answer, Citation } from "./knowledge-stream";
 import { SourcePanel, useKnowledgeRead } from "./knowledge-base-view";
 import { citationPage, verifiedHighlight } from "./knowledge-source";
@@ -15,6 +16,9 @@ const status = {
 const failures: Record<string, string> = {
   "401": "登录已失效，请重新登录。", "403": status.revoked, "409": status.source_changed,
   "426": "请联系管理员升级企业服务或客户端。", "429": "请求受限，请稍后再试或联系管理员核对额度。",
+  invalid_template: "请重新选择模板并检查日期、必填项和选项。",
+  invalid_skill: "技能不可用，请重新选择。",
+  invalid_scope: "资料范围已变化，请重新选择。",
   quota_exceeded: "企业额度或调用频率受限，请稍后再试或联系管理员申请提额。",
   source_changed: status.source_changed, access_revoked: status.revoked,
   busy: "会话正忙，请稍后再试。", timeout: "本轮超时，请核对使用记录。",
@@ -22,6 +26,11 @@ const failures: Record<string, string> = {
 };
 const usage = { recorded: "用量已记录", pending: "用量待核实", not_called: "未调用模型" };
 const badge = "inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded bg-blue-50 px-1 text-xs font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-200";
+
+/** 使用本轮服务端核验的实际版本，不能用当前清单覆盖历史版本。 */
+function versionText(resource: UsedResource) {
+  return `${resource.name} · v${resource.version}（修订 ${resource.revision}）`;
+}
 
 /** 只允许主动复制运行号，不复制正文、模型请求或引文。 */
 function Usage({ turn }: { turn: Turn }) {
@@ -42,7 +51,10 @@ function Usage({ turn }: { turn: Turn }) {
         </button><span role="status">{copy === "ok" ? "已复制" : copy === "failed" ? "请手动复制运行号" : ""}</span></dd>
       <dt>处理状态</dt><dd>{status[turn.phase]}{applied && ` · ${usage[applied.usageState]}`}</dd>
       {applied?.model && <><dt>实际模型</dt><dd>{applied.model}</dd></>}
-      {applied && <><dt>知识库版本</dt><dd>{applied.knowledgeSources.map(k => `${k.id} · v${k.revision}`).join("，")}</dd></>}
+      {applied?.template && <><dt>企业模板</dt><dd>{versionText(applied.template)}</dd></>}
+      {applied?.skill && <><dt>企业技能</dt><dd>{versionText(applied.skill)}</dd></>}
+      {!!applied?.instructions.length && <><dt>企业指令</dt><dd>{applied.instructions.map(versionText).join("，")}</dd></>}
+      {!!applied?.knowledgeSources.length && <><dt>知识库版本</dt><dd>{applied.knowledgeSources.map(k => `${k.id} · v${k.revision}`).join("，")}</dd></>}
       {!!result?.citations.length && <><dt>企业文件</dt><dd>{Array.from(new Set(result.citations.map(h => `${h.fileName} · ${h.sourceVersion}`))).join("，")}</dd></>}
     </dl>
   </details>;
@@ -82,7 +94,7 @@ function CitationBody({ hit, turnId }: { hit: Citation; turnId: string }) {
   </div>;
 }
 
-/** 正文只展示协议已核验的原句，原句中的方括号不解析为引用。 */
+/** 核对结论仅使用服务端给出的编号关联原句，企业纯文本回答明确区分资料来源。 */
 function Evidence({ result }: { result: Answer }) {
   const [active, setActive] = useState<number>();
   const [opened, open] = useState<Citation>();
@@ -91,6 +103,10 @@ function Evidence({ result }: { result: Answer }) {
     setActive(hit.number);
     open(hit);
   }
+  if (result.retrievalMode === "none") return <>
+    <p className="mb-2 text-xs text-muted-foreground">未引用企业资料</p>
+    <p className="whitespace-pre-wrap leading-7">{result.answer}</p>
+  </>;
   if (result.outcome === "no_evidence") return <p>未找到可靠依据。请核对资料范围或向制度负责人确认。</p>;
   if (result.outcome === "retrieval_only") return <>
     <p className="font-medium">仅检索结果，模型暂不可用</p>
@@ -100,6 +116,14 @@ function Evidence({ result }: { result: Answer }) {
   </>;
   return <>
     {result.outcome === "conflict" && <p className="font-medium text-amber-700 dark:text-amber-300">资料存在冲突，请向制度负责人核实。</p>}
+    {!!result.checks?.length && <section className="mb-4 grid gap-2" aria-label="核对结果">
+      <h4 className="font-medium">核对结果</h4>
+      {result.checks.map((check, index) => <p className="whitespace-pre-wrap leading-6" key={index}>
+        {check.text}
+        {check.citationNumbers.map(n => <button type="button" key={n} aria-label={`核对依据 ${n}`}
+          className={`${badge} ml-1 align-middle hover:underline`} onClick={() => show(hits[n - 1])}>{n}</button>)}
+      </p>)}
+    </section>}
     {hits.map(h => <p key={h.citationId} className="whitespace-pre-wrap leading-7">{h.quote}
       <button type="button" aria-label={`引用 ${h.number}`} className={`${badge} ml-1 align-middle hover:underline`}
         onFocus={() => setActive(h.number)} onClick={() => show(h)}>{h.number}</button>
@@ -128,7 +152,10 @@ function KnowledgeTurn({ turn }: { turn: Turn }) {
   const running = ["queued", "accepted", "retrieving", "generating", "checking"].includes(turn.phase);
   const retry = ["failed", "revoked", "expired", "source_changed"].includes(turn.phase) || turn.result?.outcome === "no_evidence";
   return <article data-knowledge-turn className="mx-auto w-full max-w-3xl px-2 py-4 text-sm [overflow-wrap:anywhere] md:px-10">
-    {turn.question && <div className="mb-4 ml-auto w-fit max-w-[90%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5">{turn.question}</div>}
+    {(turn.question || turn.pick?.template) && <div className="mb-4 ml-auto w-fit max-w-[90%] whitespace-pre-wrap rounded-2xl bg-muted px-4 py-2.5">
+      {turn.pick?.template && <p>{turn.pick.template.preview}</p>}
+      {turn.question && <p>{turn.question}</p>}
+    </div>}
     <div className="mb-2 flex flex-wrap items-center gap-2">
       <span className="inline-flex items-center gap-1.5 font-semibold"><PanelsTopLeft className="size-5" />Haoz Work</span>
       {turn.pick && <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">

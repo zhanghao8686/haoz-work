@@ -18,7 +18,7 @@ public record KbScope(String mode, List<Long> kbIds, List<Long> documentIds) {
         kbIds = List.copyOf(kbIds);
         documentIds = List.copyOf(documentIds);
         boolean valid = switch (mode) {
-            case "allAuthorized" -> kbIds.isEmpty() && documentIds.isEmpty();
+            case "allAuthorized", "none" -> kbIds.isEmpty() && documentIds.isEmpty();
             case "kbs" -> !kbIds.isEmpty() && documentIds.isEmpty();
             case "documents" -> !kbIds.isEmpty() && !documentIds.isEmpty();
             default -> false;
@@ -28,6 +28,13 @@ public record KbScope(String mode, List<Long> kbIds, List<Long> documentIds) {
 
     /** 兼容原非空 kbIds；双传必须一致，绝不忽略位置错误的文件范围。 */
     public static KbScope parse(Map<String, Object> request) {
+        var scope = parseForAsk(request);
+        if ("none".equals(scope.mode())) throw invalid();
+        return scope;
+    }
+
+    /** 仅问答允许选择无知识来源，是否有模板、技能或指令另由问答服务判定。 */
+    static KbScope parseForAsk(Map<String, Object> request) {
         if (request.containsKey("documentIds")) throw invalid();
         var legacy = request.containsKey("kbIds") ? ids(request.get("kbIds")) : null;
         if (!request.containsKey("scope")) {

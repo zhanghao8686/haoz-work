@@ -13,6 +13,7 @@ import com.haoz.openwork.den.module.kb.service.KbTurnRetention;
 import com.haoz.openwork.den.module.kb.service.KbTurnService;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import com.haoz.openwork.den.api.DenInventoryFacade;
+import com.haoz.openwork.den.module.resource.service.WorkResourceManagementService;
 import com.haoz.openwork.gateway.api.GatewayInferenceFacade.Purpose;
 import com.haoz.openwork.gateway.module.access.domain.form.GwModelAccessRuleForm;
 import com.haoz.openwork.gateway.module.access.service.GwModelAccessService;
@@ -66,6 +67,7 @@ class KbInferenceTest {
     @Autowired private KbTurnService turns;
     @Autowired private com.haoz.openwork.den.module.kb.service.KbTurnAuditService turnAudit;
     @Autowired private DenInventoryFacade inventory;
+    @Autowired private WorkResourceManagementService managed;
     private final HttpClient http = HttpClient.newHttpClient();
     private String login;
     private volatile String responseText = "answer";
@@ -211,6 +213,115 @@ class KbInferenceTest {
         var recovered = ask(input).body();
         assertThat(recovered).contains("event:accepted").containsAnyOf("event:done", "event:error");
         assertThat(sent).hasSize(1);
+    }
+
+    /** 旧选择缺少修订，空范围不能变成全库检索，两种错误都应在受理之前拒绝。 */
+    @Test
+    void refusesUncheckedResourceReferences() throws Exception {
+        var input = question("城市 A 住宿标准");
+        input.put("templateId", "res_unknown");
+        assertThat(ask(input).statusCode()).isEqualTo(400);
+        input.remove("templateId");
+        input.put("scope", Map.of("mode", "none"));
+        assertThat(ask(input).statusCode()).isEqualTo(400);
+        input.put("template", Map.of("id", "res_unknown", "revision", "1", "values", Map.of()));
+        assertThat(ask(input).statusCode()).isEqualTo(404);
+        input.put("scope", Map.of("mode", "none", "kbIds", List.of("1")));
+        assertThat(ask(input).statusCode()).isEqualTo(400);
+        assertThat(calls).isEmpty();
+    }
+
+    /** 限定当前测试组织，空库出站和知识问答各自核准。 */
+    private void enableResources() {
+        db.update("""
+                UPDATE den.den_organization
+                SET feature_flags_json='{"managedWork":{"knowledgeChat":true,"templates":true,"skills":true}}'
+                WHERE id=?
+                """, f.org());
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null),
+                new KbInferencePolicy.Rule(f.org(), Set.of(), "knowledge", Purpose.ANSWER, primary,
+                        "gwm_primary", "primary", address + "/primary/v1", null, null, Set.of())));
+    }
+
+    /** 用受管后台同一业务入口发布，始终只给当前员工授权。 */
+    private String publish(String key, Map<String, Object> payload) {
+        return managed.save(f.org(), Map.of("resourceType", "skill".equals(payload.get("kind")) ? "skill" : "prompt",
+                "resourceKey", key, "name", key, "version", "1.2", "enabled", true, "expectedRevision", "0",
+                "payload", payload, "access", Map.of("mode", "restricted", "userIds", List.of(f.employee()),
+                        "roles", List.of())), true, "admin:1").get("id").toString();
+    }
+
+    /** 由服务端保存空集或叠加来源，保证事务内触发真正的撤回逻辑。 */
+    private void changeAccess(String id, String revision, List<String> users, List<String> roles) {
+        managed.save(f.org(), Map.of("id", id, "resourceType", "prompt", "expectedRevision", revision,
+                "action", "setAccess", "confirmEmpty", users.isEmpty() && roles.isEmpty(),
+                "access", Map.of("mode", "restricted", "roles", roles,
+                        "userIds", users)), true, "admin:1");
+    }
+
+    /** 即使已批准某个库的问答，企业文本也不能借用该库的外发规则。 */
+    @Test
+    void noKnowledgeRequiresSeparateApproval() throws Exception {
+        enableResources();
+        var template = publish("draft", Map.of("schemaVersion", 1, "kind", "template", "description", "起草",
+                "content", "起草通知", "variables", List.of()));
+        policy.setRules(List.of(rule("primary", Purpose.ANSWER, null)));
+        var input = question("");
+        input.put("scope", Map.of("mode", "none"));
+        input.put("template", Map.of("id", template, "revision", "1"));
+        assertThat(ask(input).body()).contains("event:error", "upstream_unavailable").doesNotContain("event:done");
+        assertThat(calls).isEmpty();
+    }
+
+    /** 同一模板只有最后授权消失才失效，恢复后也不能复活旧记录或冒用旧选择。 */
+    @Test
+    void bindsAndRevokesSelectedTemplate() throws Exception {
+        enableResources();
+        String template = publish("check", Map.of("schemaVersion", 1, "kind", "template", "description", "校对",
+                "content", "核对{{城市}}的材料", "example", "城市 A",
+                "variables", List.of(Map.of("key", "城市", "type", "text", "required", true))));
+        var input = question("");
+        input.put("scope", Map.of("mode", "none"));
+        input.put("template", Map.of("id", template, "revision", "1", "values", Map.of("城市", "合成地名")));
+        responseText = "请核对材料";
+        var first = ask(input);
+        assertThat(first.body()).contains("event:done", "请核对材料", template, "\"retrievalMode\":\"none\"");
+        String id = accepted(first.body());
+        assertThat(ask(input).body()).contains(id, "event:done");
+        assertThat(calls).hasSize(1);
+        assertThat(sent.get(0)).contains("核对合成地名的材料").doesNotContain("candidates", "900 元");
+        assertThat(db.queryForObject("SELECT bindings_json::text FROM den.den_managed_turn WHERE id=?", String.class, id))
+                .contains(template).doesNotContain("合成地名", "请核对材料");
+        changeAccess(template, "1", List.of(f.employee()), List.of("member"));
+        changeAccess(template, "2", List.of(), List.of("member"));
+        assertThat(history("/" + id, login, "").body()).contains("核对合成地名的材料");
+        assertThat(ask(input).statusCode()).isEqualTo(409);
+        changeAccess(template, "3", List.of(), List.of());
+        assertThat(history("/" + id, login, "").statusCode()).isEqualTo(404);
+        changeAccess(template, "4", List.of(f.employee()), List.of());
+        assertThat(history("/" + id, login, "").statusCode()).isEqualTo(404);
+        assertThat(turnAudit.inspect(f.org(), id, false)).containsEntry("revoked", true);
+        assertThat(calls).hasSize(1);
+    }
+
+    /** 在途撤回必须中止发布，重新授权也不能让迟到的模型结果落库。 */
+    @Test
+    void revokesTemplateWhileGenerating() throws Exception {
+        enableResources();
+        String template = publish("pending", Map.of("schemaVersion", 1, "kind", "template", "description", "摘要",
+                "content", "整理材料", "example", "合成数据", "variables", List.of()));
+        var input = question("");
+        input.put("scope", Map.of("mode", "none"));
+        input.put("template", Map.of("id", template, "revision", "1"));
+        status = 202;
+        responseText = "不应展示的材料";
+        var pending = http.sendAsync(askRequest(input), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(received.await(5, TimeUnit.SECONDS)).isTrue();
+        changeAccess(template, "1", List.of(), List.of());
+        release.countDown();
+        var stream = pending.get(8, TimeUnit.SECONDS).body();
+        assertThat(stream).contains("event:error", "access_revoked").doesNotContain("event:delta", responseText);
+        assertThat(history("/" + accepted(stream), login, "").statusCode()).isEqualTo(404);
     }
 
     /** 按候选编号返回可核验原句。 */

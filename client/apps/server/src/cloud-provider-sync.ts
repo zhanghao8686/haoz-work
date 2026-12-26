@@ -536,12 +536,13 @@ async function fetchProviders(
   return { llmProviders, inferenceProviders };
 }
 
+/** 此旧端接口只服务原桌面模式。核验失败必须移除过期文本，受管指令只在企业服务端拼装。 */
 async function fetchOrganizationPrompts(
   fetchImpl: typeof globalThis.fetch,
   session: CloudProviderDenSession,
   signal: AbortSignal,
   logger?: CloudProviderSyncLogger,
-): Promise<string | null> {
+): Promise<string> {
   try {
     const payload = await requestJson(fetchImpl, session, "/v1/me/prompts", signal, { allowUnavailableResource: true });
     if (payload === undefined) return "";
@@ -550,10 +551,10 @@ async function fetchOrganizationPrompts(
     return composeMemberPromptText(parsed.data.prompts);
   } catch (error) {
     if (signal.aborted) throw error;
-    logger?.warn("organization prompts could not be read; keeping the last known prompts", {
-      message: error instanceof Error ? error.message : "den_prompts_failed",
+    logger?.warn("organization prompts could not be verified; clearing cached instructions", {
+      message: "den_prompts_unavailable",
     });
-    return null;
+    return "";
   }
 }
 
@@ -1294,7 +1295,7 @@ export class CloudProviderSync {
   private async apply(
     prepared: PreparedMaterialization,
     liveProviderSync = false,
-    organizationPrompts: string | null = null,
+    organizationPrompts = "",
   ): Promise<{ changed: boolean; detail: CloudProviderSyncRunDetail; reloadError?: unknown }> {
     const contextHash = this.materializationContextKey === null ? null : hashString(this.materializationContextKey);
     const desiredProviders = desiredProviderMap(prepared);
@@ -1358,9 +1359,7 @@ export class CloudProviderSync {
       this.ownedEnvKeys.delete(key);
     }
 
-    const promptChanged = organizationPrompts === null
-      ? false
-      : (await writeManagedPrompt(this.config, organizationPrompts)).changed;
+    const promptChanged = (await writeManagedPrompt(this.config, organizationPrompts)).changed;
     const workspaceCleanup = await this.cleanupWorkspaceTakeovers();
     const engineAvailable = this.engineAvailable();
     const runtimeFileChanged = engineAvailable

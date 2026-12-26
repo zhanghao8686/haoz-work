@@ -38,6 +38,7 @@ public class KbTurnService {
     private final KbTurnDao turns;
     private final DenOrganizationFacade organizations;
     private final DenInventoryFacade inventories;
+    private final KbWorkResources resources;
     private final DenAuditFacade audit;
     private final KbRetrievalService retrieval;
     private final KbEvidenceVerifier evidence;
@@ -58,7 +59,7 @@ public class KbTurnService {
         public Submission {
             identifier(clientMessageId, 64);
             if (parentTurnId != null) identifier(parentTurnId, 40);
-            if (scope == null || question == null || question.isBlank() || question.length() > 6000 || topK < 1 || topK > 20
+            if (scope == null || question == null || question.isBlank() || question.length() > 16000 || topK < 1 || topK > 20
                     || inventoryRevision == null || !inventoryRevision.matches("inv_[0-9a-f]{64}")) {
                 throw DenApiException.badRequest("invalid_scope", "请检查问题、范围和资料版本");
             }
@@ -79,21 +80,37 @@ public class KbTurnService {
     /** 不持有网络调用事务；仅在本事务提交以后才允许发送受理事件。 */
     @Transactional(rollbackFor = Exception.class)
     public Receipt accept(Owner owner, Submission input) {
+        return accept(owner, input, List.of(), Map.of());
+    }
+
+    /** 依赖与变量参与幂等判断，明文元数据仅持有标识及版本。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Receipt accept(Owner owner, Submission input, List<KbWorkResources.Binding> bindings, Map<String, Object> values) {
         organizations.lockPolicy(owner.org(), false);
         var auth = authorization(owner);
         var filters = owned(owner, auth.memberId()).eq(KbTurnEntity::getClientMessageId, input.clientMessageId());
-        String canonical = encode(input);
+        String canonical = bindings.isEmpty() ? encode(input) : encode(List.of(input, bindings, values));
         var prior = turns.selectOne(filters);
         if (prior != null) return replay(owner, prior, auth, canonical);
         if (!auth.revision().equals(input.inventoryRevision())) throw changed();
-        var scope = retrieval.resolveScope(owner.org(), owner.user(), input.scope(), false);
+        var dependencies = json.valueToTree(bindings);
+        resources.check(owner, dependencies, true);
+        var scope = input.scope();
+        if ("none".equals(scope.mode())) {
+            if (bindings.isEmpty()) throw DenApiException.badRequest("invalid_scope", "请选择企业资源或资料");
+        } else {
+            scope = retrieval.resolveScope(owner.org(), owner.user(), scope, false);
+        }
         String parent = input.parentTurnId();
         if (parent != null) {
             var previous = require(owner, parent, auth);
+            var previousBindings = object(previous.getBindingsJson()).path("resources");
             if (!"completed".equals(previous.getState()) || !"answered".equals(previous.getOutcome())
-                    || !scope.equals(scope(previous))) throw changed();
+                    || !scope.equals(scope(previous)) || !(previousBindings.equals(dependencies)
+                    || previousBindings.isMissingNode() && bindings.isEmpty())) throw changed();
         }
-        var grants = auth.grants().stream().filter(g -> scope.kbIds().contains(Long.parseLong(g.id())))
+        var kbIds = scope.kbIds();
+        var grants = auth.grants().stream().filter(g -> kbIds.contains(Long.parseLong(g.id())))
                 .map(g -> Map.of("id", g.id(), "revision", g.revision(), "sources", g.sources())).toList();
         if (grants.size() != scope.kbIds().size()) throw changed();
         var row = new KbTurnEntity();
@@ -106,7 +123,7 @@ public class KbTurnService {
         row.setClientMessageId(input.clientMessageId());
         row.setParentTurnId(parent);
         row.setRequestDigest(crypto.turnDigest(canonical, null));
-        row.setBindingsJson(encode(Map.of("joinedAt", auth.joinedAt(), "scope", scope, "grants", grants,
+        row.setBindingsJson(encode(Map.of("joinedAt", auth.joinedAt(), "scope", scope, "grants", grants, "resources", bindings,
                 "requestId", UlidGenerator.nextId("req"), "inventoryRevision", auth.revision())));
         row.setContentEnc(crypto.encryptTurn(binding(row), encode(Map.of("question", input.question()))));
         row.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusDays(retention.forOrg(owner.org())));
@@ -168,7 +185,7 @@ public class KbTurnService {
     /** 先验证入职时间和实际授权，再比对锚点。权限来源变化不能把仍有效的原件误判为改版。 */
     private void checkOne(Owner owner, KbTurnEntity row, DenInventoryFacade.Authorization auth) {
         var meta = object(row.getBindingsJson());
-        if (meta.has("revokedAt")) throw DenApiException.notFound("消息不可用");
+        if (meta.has("revokedAt") || resources.unknownLegacySelection(meta)) throw DenApiException.notFound("消息不可用");
         if (row.getContentEnc() == null || !row.getExpiresAt().isAfter(OffsetDateTime.now(ZoneOffset.UTC))) {
             throw new DenApiException(410, "expired", "消息已过期或删除");
         }
@@ -176,6 +193,12 @@ public class KbTurnService {
             throw DenApiException.notFound("消息不可用");
         }
         var scope = scope(row);
+        resources.check(owner, meta.path("resources"), Set.of("accepted", "running").contains(row.getState()));
+        if ("none".equals(scope.mode())) {
+            if (meta.path("resources").isEmpty() || !meta.path("anchors").isEmpty()
+                    || !meta.path("grants").isEmpty()) throw changed();
+            return;
+        }
         if (meta.path("grants").size() != scope.kbIds().size()) throw changed();
         boolean anchored = !meta.path("anchors").isEmpty();
         for (var source : meta.path("grants")) {
@@ -248,8 +271,10 @@ public class KbTurnService {
         data.put("inventoryRevision", meta.path("inventoryRevision").asText());
         var scope = scope(row);
         var selection = data.putObject("scope").put("mode", scope.mode());
-        var ids = selection.putArray("kbIds");
-        scope.kbIds().forEach(kb -> ids.add(kb.toString()));
+        if (!scope.kbIds().isEmpty()) {
+            var ids = selection.putArray("kbIds");
+            scope.kbIds().forEach(kb -> ids.add(kb.toString()));
+        }
         if (!scope.documentIds().isEmpty()) {
             var files = selection.putArray("documentIds");
             scope.documentIds().forEach(doc -> files.add(doc.toString()));
@@ -316,7 +341,9 @@ public class KbTurnService {
         var row = current(owner, id);
         var metadata = object(row.getBindingsJson());
         metadata.set("anchors", anchors);
-        metadata.set("applied", result.path("applied"));
+        var applied = result.withObject("/applied").deepCopy();
+        applied.remove(List.of("template", "skill", "instructions"));
+        metadata.set("applied", applied);
         var content = decrypt(row);
         content.setAll(result);
         String outcome = result.path("outcome").asText();

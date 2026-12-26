@@ -13,7 +13,7 @@ public interface KbTurnDao extends BaseMapper<KbTurnEntity> {
     int reserve(KbTurnEntity turn);
 
     /** 失去授权的依赖及其后代同事务标记，返回实际变更编号用于审计。 */
-    List<String> revoke(@Param("org") String org, @Param("kb") String kb,
+    List<String> revoke(@Param("org") String org, @Param("kb") String kb, @Param("resource") String resource,
                         @Param("users") List<String> users, @Param("actor") String actor);
 
     /** 只延续相邻的纯权限变更，不跨越内容或配置更新。 */

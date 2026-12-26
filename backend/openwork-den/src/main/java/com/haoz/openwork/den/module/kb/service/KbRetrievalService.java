@@ -70,6 +70,7 @@ public class KbRetrievalService {
 
     /** 将“全部”冻结为本次有权集合；指定文件要求库和文件逐个对应，同名不参与判定。 */
     public KbScope resolveScope(String org, String user, KbScope requested, boolean mcp) {
+        if ("none".equals(requested.mode())) throw DenApiException.badRequest("invalid_scope", "未选择资料，不能检索");
         List<Long> allowed = kbBaseService.resolveAuthorizedKbIds(org, user, null,
                 "allAuthorized".equals(requested.mode()) ? null : requested.kbIds(), mcp);
         if (allowed.isEmpty()) throw DenApiException.notFound("资料不存在或无权访问");

@@ -3,6 +3,7 @@ package com.haoz.openwork.den.module.kb.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.haoz.openwork.den.api.DenAuditFacade;
+import com.haoz.openwork.den.api.WorkResourceRevoked;
 import com.haoz.openwork.den.api.DenOrganizationFacade.AccessChange;
 import com.haoz.openwork.den.module.kb.dao.KbAccessDao;
 import com.haoz.openwork.den.module.kb.dao.KbBaseDao;
@@ -40,8 +41,19 @@ public class KbRevocationService {
 
     /** 库级授权只处理明确失去最后一个来源的用户。 */
     public void lost(String org, Long kb, List<String> users, String actor) {
+        revoke(org, kb == null ? null : kb.toString(), null, users, actor);
+    }
+
+    /** 与资源保存共用事务，已撤回的模板或技能不能因重新授权而恢复旧消息。 */
+    @EventListener
+    public void resourceLost(WorkResourceRevoked event) {
+        revoke(event.org(), null, event.resourceId(), List.copyOf(event.users()), "system");
+    }
+
+    /** 只为实际失效的轮次和其后续引用写入脱敏审计。 */
+    private void revoke(String org, String kb, String resource, List<String> users, String actor) {
         if (users != null && users.isEmpty()) return;
-        for (var id : turns.revoke(org, kb == null ? null : kb.toString(), users, actor)) {
+        for (var id : turns.revoke(org, kb, resource, users, actor)) {
             audit.record(org, actor, "kb.turn.revoked", "kb_turn", id,
                     Map.of("traceId", id, "result", "revoked", "reason", "access_revoked"));
         }

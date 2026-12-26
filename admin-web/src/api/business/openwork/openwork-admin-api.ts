@@ -22,15 +22,17 @@ export const openworkAdminApi = {
   listPolicyVersions: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/policy/versions`),
   publishPolicy: (orgId: string, form: Record<string, any>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/policy/publish`, form),
-  listResources: (orgId: string) => getRequest(`/admin/openwork/den/org/${orgId}/resources`),
-  upsertResource: (orgId: string, form: Record<string, any>) =>
+  resourceContext: () => getRequest('/admin/openwork/den/resources/context'),
+  listResources: (orgId: string, query: Record<string, string | number>) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/resources`, { ...query, view: 'manage' }),
+  resourceDetail: (orgId: string, id: string) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/resources/${encodeURIComponent(id)}`),
+  upsertResource: (orgId: string, form: Record<string, unknown>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/resources/upsert`, form),
-  saveManagedPrompt: (orgId: string, form: Record<string, any>) =>
-    postRequest(`/admin/openwork/den/org/${orgId}/resources/prompts`, form),
-  parseScriptlessSkill: (orgId: string, rawMarkdown: string) =>
-    postRequest(`/admin/openwork/den/org/${orgId}/resources/skills/parse`, { rawMarkdown }),
-  saveScriptlessSkill: (orgId: string, form: Record<string, any>) =>
-    postRequest(`/admin/openwork/den/org/${orgId}/resources/skills`, form),
+  previewResource: (orgId: string, form: Record<string, unknown>) =>
+    postRequest(`/admin/openwork/den/org/${orgId}/resources/preview`, form),
+  effectiveAccess: (orgId: string, kind: string, id: string, pageNum: number, pageSize: number) =>
+    getRequest(`/admin/openwork/den/org/${orgId}/resources/effective-access`, { kind, id, pageNum, pageSize }),
   auditContext: () => getRequest('/admin/openwork/den/audit-logs/context'),
   listAuditLogs: (orgId: string, limit = 50, filter?: Record<string, string>) =>
     getRequest(`/admin/openwork/den/org/${orgId}/audit-logs`, { ...filter, limit }),
@@ -133,8 +135,6 @@ export const openworkAdminApi = {
   kbContext: () => getRequest('/admin/openwork/den/kbs/context'),
   previewKbAccess: (orgId: string, id: string, form: Record<string, unknown>) =>
     postRequest(`/admin/openwork/den/org/${orgId}/resources/preview`, { ...form, kind: 'kb', mode: 'access', id }),
-  effectiveKbAccess: (orgId: string, id: string, pageNum: number, pageSize: number) =>
-    getRequest(`/admin/openwork/den/org/${orgId}/resources/effective-access`, { kind: 'kb', id, pageNum, pageSize }),
   listKbs: (orgId: string, params?: { keyword?: string; visibility?: string }) =>
     getRequest(`/admin/openwork/den/org/${orgId}/kbs`, params),
   createKb: (orgId: string, form: Record<string, any>) =>

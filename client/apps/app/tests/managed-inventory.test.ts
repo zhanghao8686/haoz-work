@@ -12,7 +12,7 @@ const fixture = process.env.OPENWORK_TEST_SNAPSHOT
       snapshot: {
         organizationId: "org_a", orgMemberId: "mem_a", teamIds: [], contract: "managed-v1",
         revision: "inv_" + "a".repeat(64),
-        resources: { llmProviders: {}, marketplaces: {}, knowledgeBases: [{ id: "21", kind: "kb", revision: "1", name: "差旅" }] },
+        resources: { llmProviders: {}, marketplaces: {}, prompts: [], skills: [], knowledgeBases: [{ id: "21", kind: "kb", revision: "1", name: "差旅" }] },
       },
       organization: { organization: { id: "org_a" }, currentMember: { id: "mem_a", userId: "usr_a" } },
     };
@@ -22,7 +22,7 @@ const actions: string[] = [];
 const openworkClient = {
   async syncDesktopCloud(_id: string, snapshot: unknown) {
     actions.push("local");
-    expect(JSON.stringify(snapshot)).not.toContain("knowledgeBases");
+    expect(JSON.stringify(snapshot)).not.toMatch(/knowledgeBases|prompts|skills/);
     return { changes: [], state: { entries: {} } };
   },
 } as unknown as OpenworkServerClient;
@@ -151,4 +151,23 @@ describe("企业知识清单", () => {
       fetch.mockRestore();
     }
   });
+});
+
+test("受管快照保留指令、模板和技能，只允许逐项唯一且已校验的摘要", () => {
+  const base = { id: "res_A", name: "报销模板", version: "1.0", revision: "17", description: "核对差旅", example: "" };
+  const variable = { key: "日期", label: "出差日期", type: "date", required: true };
+  const template = { ...base, resourceType: "prompt", kind: "template", variables: [variable] };
+  const instruction = { ...base, id: "res_B", kind: "instruction" };
+  const skill = { ...base, id: "res_C", kind: "skill" };
+  const parse = (prompts: unknown, skills: unknown) => normalizeDenResourceSnapshot({
+    ...fixture.snapshot, resources: { ...resources, prompts, skills },
+  });
+  expect(parse([instruction, template], [skill])?.resources).toMatchObject({ prompts: [instruction, template], skills: [skill] });
+  for (const bad of [undefined, [skill], [template, template], [{ ...template, revision: 1 }],
+    [{ ...template, variables: [variable, variable] }], [{ ...template, variables: undefined }],
+    [{ ...template, variables: [{ ...variable, type: "file" }] }], [{ ...template, content: "不应下发" }]]) {
+    expect(parse(bad, [])).toBeNull();
+  }
+  expect(parse([], undefined)).toBeNull();
+  expect(parse([template], [{ ...skill, id: template.id }])).toBeNull();
 });

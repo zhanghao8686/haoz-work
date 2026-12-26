@@ -1,14 +1,33 @@
 import { z } from "zod";
+import type { TemplateSelection, UsedResource } from "@openwork/types/den/managed-resources";
 
 /** 不经 JS number 中转数据库 bigint。 */
 export const knowledgeId = z.string().regex(/^[1-9]\d{0,18}$/).refine(id =>
   id.length < 19 || id <= "9223372036854775807");
 export type KnowledgeScope =
+  | { mode: "none" }
   | { mode: "allAuthorized" }
   | { mode: "kbs"; kbIds: string[] }
   | { mode: "documents"; kbIds: string[]; documentIds: string[] };
 export type KnowledgeSelection = { scope: KnowledgeScope; draftText: string };
-export type KnowledgePick = KnowledgeSelection & { label: string; revision: string; context?: string };
+export type KnowledgePick = KnowledgeSelection & {
+  label: string; revision: string; context?: string;
+  template?: TemplateSelection;
+  skill?: UsedResource;
+};
+
+/** 除标识、修订与变量外，不向服务端提交任何企业正文、来源或执行内容。 */
+export function resourceBindings({ template, skill }: KnowledgePick) {
+  return {
+    ...(template && { template: { id: template.id, revision: template.revision, values: template.values } }),
+    ...(skill && { skill: { id: skill.id, revision: skill.revision } }),
+  };
+}
+
+/** 模板和技能各自独立，未选库绝不能默认成全部知识库。 */
+export function noKnowledge(revision: string): KnowledgePick {
+  return { label: "未选知识库", scope: { mode: "none" }, revision, draftText: "", context: crypto.randomUUID() };
+}
 export type KnowledgeDraft = { text: string; selected?: KnowledgePick; pending?: KnowledgePick; submitted?: string; locked?: boolean };
 
 /** 核验失败时不保留选择或已提交的正文，空编辑器也不能静默切回个人发送。 */

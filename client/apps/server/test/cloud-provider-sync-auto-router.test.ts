@@ -25,11 +25,12 @@ const connected = {
   apiKey: "ow_gw_member_key",
 };
 
-function denWithAutoRouter(reply: { current: AutoReply }) {
+function denWithAutoRouter(reply: { current: AutoReply; failPrompts?: boolean }) {
   return Object.assign(async (input: string | URL | Request) => {
     const path = new URL(typeof input === "string" ? input : input instanceof URL ? input : input.url).pathname;
     if (path.endsWith("/llm-providers")) return Response.json({ llmProviders: [] });
     if (path.endsWith("/inference-providers")) return Response.json({ inferenceProviders: [] });
+    if (path.endsWith("/me/prompts") && reply.failPrompts) throw new Error("offline");
     if (path.endsWith("/me/prompts")) return Response.json({ prompts: [] });
     if (path.endsWith("/v1/org/auto-router/connect")) {
       if (reply.current === "network_error") throw new Error("connection refused");
@@ -39,9 +40,9 @@ function denWithAutoRouter(reply: { current: AutoReply }) {
   }, { preconnect: fetch.preconnect });
 }
 
-async function withSync(run: (input: { sync: CloudProviderSync; dir: string; env: EnvService; reply: { current: AutoReply } }) => Promise<void>) {
+async function withSync(run: (input: { sync: CloudProviderSync; dir: string; env: EnvService; reply: { current: AutoReply; failPrompts?: boolean } }) => Promise<void>) {
   const dir = await mkdtemp(join(tmpdir(), "openwork-auto-router-"));
-  const reply: { current: AutoReply } = { current: { status: 404 } };
+  const reply: { current: AutoReply; failPrompts?: boolean } = { current: { status: 404 } };
   const env = new EnvService({ path: join(dir, "env.json") });
   const sync = new CloudProviderSync({
     config: config(dir), env,
@@ -166,5 +167,16 @@ test("signing out removes Smart", async () => {
     await sync.clearSession();
     assert.equal(await autoProvider(dir), undefined);
     assert.equal((await env.list()).some((entry) => entry.key === AUTO_ROUTER_API_KEY_ENV), false);
+  });
+});
+
+test("企业提示词同步失败时也应清除过期的本地指令", async () => {
+  await withSync(async ({ sync, dir, reply }) => {
+    const { writeManagedPrompt } = await import("../src/runtime-opencode-config-store.js");
+    await writeManagedPrompt(config(dir), "过期的企业指令");
+    reply.failPrompts = true;
+    await sync.setSession(session);
+    await sync.run("test");
+    assert.equal((await readGlobalRuntimeOpencodeConfig(config(dir))).managedPrompt, undefined);
   });
 });

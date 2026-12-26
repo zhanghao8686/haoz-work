@@ -1,3 +1,5 @@
+import type { z } from "zod";
+import type { promptSummary, skillSummary } from "@openwork/types/den/managed-resources";
 import type {
   OpenWorkExtensionManifest,
   OpenWorkExtensionSourceFormat,
@@ -154,6 +156,8 @@ export type DenManagedResourceSnapshot = DenResourceSnapshot & {
   contract: "managed-v1";
   revision: string;
   resources: DenResourceSnapshot["resources"] & {
+    prompts: Array<z.infer<typeof promptSummary>>;
+    skills: Array<z.infer<typeof skillSummary>>;
     knowledgeBases: Array<{ id: string; kind: "kb"; name: string; revision: string }>;
   };
 };

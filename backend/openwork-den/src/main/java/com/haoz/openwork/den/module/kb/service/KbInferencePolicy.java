@@ -22,10 +22,12 @@ public class KbInferencePolicy {
     public record Rule(String org, Set<Long> kbIds, String dataClass, Purpose purpose, String providerId,
                        String alias, String model, String baseUrl, String backupFor, String ingestionUserId,
                        Set<String> adminIds) {
-        /** 多库调用必须由同一规则覆盖全部来源；未知数据级别、目的地或操作者不匹配。 */
+        /** 多库调用须由同一规则覆盖。纯文本须显式核准空库集合，不能借用任一库的路由。 */
         boolean covers(KbEmbeddingClient.Context context, Purpose requested) {
             return purpose == requested && context.org().equals(org) && "knowledge".equals(dataClass)
-                    && kbIds != null && !context.kbIds().isEmpty() && kbIds.containsAll(context.kbIds())
+                    && kbIds != null && (context.kbIds().isEmpty()
+                        ? requested == Purpose.ANSWER && kbIds.isEmpty()
+                        : kbIds.containsAll(context.kbIds()))
                     && StringUtils.hasText(providerId) && StringUtils.hasText(alias)
                     && StringUtils.hasText(model) && StringUtils.hasText(baseUrl)
                     && (!context.admin() || adminIds != null && adminIds.contains(context.user()));

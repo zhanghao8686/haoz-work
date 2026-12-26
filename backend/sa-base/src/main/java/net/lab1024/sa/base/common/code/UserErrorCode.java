@@ -39,7 +39,9 @@ public enum UserErrorCode implements ErrorCode {
 
     LOGIN_ACTIVE_TIMEOUT(30012, "长时间未操作系统，需要重新登录"),
 
-    KNOWLEDGE_REVISION_CONFLICT(30901, "知识库已更新，请刷新后重新确认");
+    KNOWLEDGE_REVISION_CONFLICT(30901, "知识库已更新，请刷新后重新确认"),
+
+    RESOURCE_REVISION_CONFLICT(30902, "资源键重复或修订已变化，请刷新后重新确认");
 
     private final int code;
 

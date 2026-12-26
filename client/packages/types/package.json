@@ -512,6 +512,16 @@
       "browser": "./src/den/prompts.ts",
       "default": "./dist/den/prompts.js"
     },
+    "./den/managed-resources": {
+      "types": {
+        "openwork-build": "./dist/types/src/den/managed-resources.d.ts",
+        "default": "./src/den/managed-resources.ts"
+      },
+      "development": "./src/den/managed-resources.ts",
+      "bun": "./src/den/managed-resources.ts",
+      "browser": "./src/den/managed-resources.ts",
+      "default": "./dist/den/managed-resources.js"
+    },
     "./den/credential-prompt": {
       "types": {
         "openwork-build": "./dist/types/src/den/credential-prompt.d.ts",

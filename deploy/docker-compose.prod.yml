@@ -20,8 +20,8 @@ services:
         - CMD-SHELL
         - >-
           PGPASSWORD="$${DB_PASSWORD}" psql -XAtq -v ON_ERROR_STOP=1 -h 127.0.0.1 -U openwork_app -d "$${POSTGRES_DB}"
-          -c 'SELECT e.bound_org_id, t.request_digest, g.attempt_state, k.revision, d.replaces_document_id
-          FROM smart_admin.t_employee e, den.den_managed_turn t, gateway.gw_usage_log g,
+          -c 'SELECT e.bound_org_id, t.request_digest, g.attempt_state, k.revision, d.replaces_document_id, r.revision, r.access_scope
+          FROM smart_admin.t_employee e, den.den_managed_turn t, gateway.gw_usage_log g, den.den_managed_resource r,
           knowledge.kb_base k, knowledge.kb_document d LIMIT 0; SELECT 1' | grep -qx 1
       interval: 5s
       timeout: 5s

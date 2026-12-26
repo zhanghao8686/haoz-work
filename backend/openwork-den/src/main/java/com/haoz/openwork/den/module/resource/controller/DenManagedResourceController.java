@@ -13,10 +13,12 @@ import com.haoz.openwork.den.module.resource.domain.vo.DenManagedResourceVO;
 import com.haoz.openwork.den.module.resource.domain.vo.DenMcpTokenVO;
 import com.haoz.openwork.den.module.resource.domain.vo.DenPromptsVO;
 import com.haoz.openwork.den.module.resource.domain.vo.DenResourceSnapshotVO;
-import com.haoz.openwork.den.module.resource.service.DenManagedPromptService;
+import com.haoz.openwork.den.api.DenWorkResourceFacade;
 import com.haoz.openwork.den.module.resource.service.DenManagedResourceService;
 import com.haoz.openwork.den.module.resource.service.DenResourceReceiptService;
-import com.haoz.openwork.den.module.resource.service.DenScriptlessSkillService;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.bind.annotation.RequestMapping;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,8 +42,7 @@ import java.util.Map;
 public class DenManagedResourceController {
 
     private final DenManagedResourceService resourceService;
-    private final DenManagedPromptService promptService;
-    private final DenScriptlessSkillService skillService;
+    private final DenWorkResourceFacade work;
     private final DenResourceReceiptService receipts;
     private final McpJwtService mcpJwtService;
     private final DenOrganizationFacade organizations;
@@ -67,43 +68,47 @@ public class DenManagedResourceController {
         if (contract == null) {
             snapshot.setContract(null);
             snapshot.getResources().setKnowledgeBases(null);
+            snapshot.getResources().setPrompts(List.of());
+            snapshot.getResources().setSkills(List.of());
+            snapshot.setItems(snapshot.getItems().stream().filter(item -> item.getKind() == null).toList());
         }
         return snapshot;
     }
 
-    /**
-     * 拉取当前组织内当前员工有权使用的企业提示词与强制指令列表（PRM-01/PRM-02）。
-     */
+    /** 旧客户端不能持久化新企业正文，协商后也只返回强制指令。 */
+    @Operation(summary = "读取有权使用的企业指令")
     @GetMapping("/v1/me/prompts")
-    public Map<String, Object> listMyPrompts() {
-        DenRequestContext ctx = DenRequestContextHolder.require();
-        return Map.of("prompts", promptService.listAuthorizedPrompts(
-                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole()));
+    public Map<String,Object> listMyPrompts(@RequestHeader(value="X-Work-Contract",required=false) String contract) {
+        var ctx = DenRequestContextHolder.require();
+        if (contract == null) return Map.of("prompts",List.of());
+        requireContract(contract);
+        var instructions = work.instructions(ctx.getOrganizationId(),ctx.getUserId()).stream()
+                .map(item -> Map.of("id",item.get("id"),"source",item.get("source"),"content",item.get("content"))).toList();
+        return Map.of("prompts",instructions);
     }
 
-    /**
-     * 校验模板变量并渲染预览正文（PRM-03，变量值仅作数据填充）。
-     */
-    @PostMapping("/v1/me/prompts/{promptId}/render")
-    @SuppressWarnings("unchecked")
-    public Map<String, Object> renderMyPrompt(
-            @PathVariable("promptId") String promptId,
-            @RequestBody(required = false) Map<String, Object> body) {
-        DenRequestContext ctx = DenRequestContextHolder.require();
-        Map<String, Object> vars = body != null && body.get("variables") instanceof Map<?, ?> m
-                ? (Map<String, Object>) m : (body != null ? body : Map.of());
-        return promptService.renderTemplate(
-                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), promptId, vars);
+    /** 选择后按精确修订获取模板正文或技能步骤。 */
+    @Operation(summary = "查看受管资源的当前授权版本")
+    @GetMapping("/v1/resources/{id}")
+    public Map<String,Object> resource(@PathVariable("id") String id, @RequestParam("revision") String revision,
+            @RequestHeader(value="X-Work-Contract",required=false) String contract) {
+        requireContract(contract);
+        var ctx = DenRequestContextHolder.require();
+        return work.resolve(ctx.getOrganizationId(),ctx.getUserId(),id,revision);
     }
 
-    /**
-     * 拉取当前组织内当前员工有权使用的无脚本企业技能列表（SKL-02）。
-     */
-    @GetMapping("/v1/me/skills")
-    public Map<String, Object> listMySkills() {
-        DenRequestContext ctx = DenRequestContextHolder.require();
-        return Map.of("skills", skillService.listAuthorizedSkills(
-                ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole()));
+    /** 旧的无修订渲染与全量技能正文入口不能绕过新协议。 */
+    @Operation(summary = "提示旧客户端升级受管资源协议")
+    @RequestMapping(value={"/v1/me/prompts/{promptId}/render","/v1/me/skills"}, method={RequestMethod.GET,RequestMethod.POST})
+    public void obsoleteResourceRequest() {
+        requireContract(null);
+    }
+
+    /** 客户端协商只决定能否接收受管内容，不替代身份验证。 */
+    private void requireContract(String contract) {
+        if (!DenManagedResourceService.CONTRACT.equals(contract)) {
+            throw new DenApiException(426,"client_upgrade_required","请升级客户端后重新同步");
+        }
     }
 
     /**
@@ -137,6 +142,9 @@ public class DenManagedResourceController {
         DenRequestContext ctx = DenRequestContextHolder.require();
         if (!"owner".equals(ctx.getRole()) && !"admin".equals(ctx.getRole())) {
             throw DenApiException.forbidden("仅组织管理员可管理受管资源");
+        }
+        if (!"plugin".equalsIgnoreCase(form.getResourceType()) && !"mcp".equalsIgnoreCase(form.getResourceType())) {
+            throw DenApiException.forbidden("企业指令、模板和技能只能由授权后台维护");
         }
         DenManagedResourceEntity saved = resourceService.upsertResource(
                 ctx.getOrganizationId(),

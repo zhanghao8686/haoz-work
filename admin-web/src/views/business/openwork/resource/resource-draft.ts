@@ -38,7 +38,7 @@ export type Draft = ReturnType<typeof createDraft>;
 
 /** 新建默认停用且无人获权；编辑只以服务端最新详情为基线。 */
 export function createDraft(record?: Detail, resourceType: ResourceType = 'prompt') {
-  const payload = record?.payload;
+  const payload = record?.resourceType === 'prompt' || record?.resourceType === 'skill' ? record.payload : undefined;
   return {
     id: record?.id,
     resourceType: record?.resourceType ?? resourceType,

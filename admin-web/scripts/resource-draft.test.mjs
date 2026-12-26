@@ -39,6 +39,15 @@ test('模板保留中文变量与选项默认值，空变量须明确修正', ()
   assert.throws(() => writeRequest(draft, 'edit', true), /变量/);
 });
 
+test('插件和 MCP 的自定义配置原样保存，不按模板变量解析', () => {
+  const payload = { kind: 'instruction', variables: { stage: 'demo' } };
+  for (const resourceType of ['plugin', 'mcp']) {
+    const draft = createDraft({ resourceType, resourceKey: 'demo', name: '示例', payload });
+    assert.deepEqual(draft.variables, []);
+    assert.deepEqual(writeRequest(draft, 'edit', false).payload, payload);
+  }
+});
+
 test('文件导入只读单个合法 UTF-8 SKILL.md，拒绝压缩包与超限字节', async () => {
   assert.equal(await decodeSkill(new File(['规则'], 'SKILL.md')), '规则');
   await assert.rejects(decodeSkill(new File(['规则'], 'skill.zip')), /SKILL.md/);

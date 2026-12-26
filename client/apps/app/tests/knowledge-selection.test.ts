@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { editableTemplate, questionText, knowledgeSelection, knowledgeOwner, mergeQuestion, safeDraft } from "../src/react-app/domains/knowledge/knowledge-selection";
+import { editableTemplate, knowledgeEditorText, questionText, knowledgeSelection, knowledgeOwner, mergeQuestion, safeDraft } from "../src/react-app/domains/knowledge/knowledge-selection";
+
+test("首轮创建会话时只交接发送内容，新编辑器不能回填已发送的提问", () => {
+  const held = { text: "员工问题", submitted: "message-1" };
+  expect(knowledgeEditorText(held, null, "")).toBe("员工问题");
+  expect(knowledgeEditorText(held, "session-1", "旧草稿")).toBe("");
+  expect(knowledgeEditorText({ text: "员工问题" }, "session-1", "")).toBe("员工问题");
+  expect(knowledgeEditorText(undefined, "session-1", "待合并")).toBe("待合并");
+  expect(knowledgeEditorText({ text: "" }, "session-1", "旧草稿")).toBe("");
+});
 
 test("按真实库和文件编号带入，搜索内容不是自动生成的用户问题", () => {
   const kb = "9223372036854775805";

@@ -17,6 +17,7 @@ import org.yaml.snakeyaml.events.CollectionStartEvent;
 
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,11 +29,30 @@ import java.util.regex.Pattern;
 public class DenScriptlessSkillService {
     private static final int MAX_BYTES = 64 * 1024;
     private static final Set<String> FIELDS = Set.of("name","description","version","tools");
+    private static final Set<String> READ_ONLY_TOOLS = Set.of("kb_search", "knowledge_search");
     private static final Pattern STEPS = Pattern.compile("^\\s*(?:\\d+[.)、]|[-*])\\s+(.+)$");
     private static final Pattern EXECUTABLE = Pattern.compile(
             "(?im)~~~|#{1}!/|<script\\b|\\$\\(|\\b(?:python[23]?|node|bash|zsh|sh|cmd|powershell|pwsh|curl|wget|npm|npx|pip|ssh)\\s+\\S+"
             + "|\\b(?:subprocess|os\\.system|Runtime\\.getRuntime|eval\\s*\\(|exec\\s*\\()"
-            + "|(?:scripts|references|assets)[/\\\\]|\\.{1,2}[/\\\\]|\\]\\(|(?:file|https?)://|[A-Za-z]:\\\\|\\S+\\.(?:py|sh|ps1|exe|bat|js|zip|tar|gz)\\b");
+            + "|(?:scripts|references|assets)[/\\\\]|\\.{1,2}[/\\\\]|\\]\\(|(?:file|https?)://|[A-Za-z]:\\\\|\\.(?:py|sh|ps1|exe|bat|js|zip|tar|gz)\\b");
+    private static final Pattern EXTERNAL_FILE = Pattern.compile(
+            "(?im)(?:^|[\\s\"'(「【:])(?:~?[/\\\\]|[a-z]:[/\\\\])\\S"
+            + "|[/\\\\][^\\s/\\\\]+\\.[a-z][a-z0-9]{0,9}(?![a-z0-9])"
+            + "|(?:读取|加载|导入|引用|依赖)\\h*[^\\s,。;:]+\\.(?:md|txt|csv|docx?|xlsx?|json|pdf|ya?ml)(?![a-z0-9])");
+    private static final Pattern DECLARATION = Pattern.compile(
+            "(?im)^\\h*(?:(?:#{1,6}|\\d+[.)、]|[-*])\\h*)?(?:依赖(?:项)?|(?:外部)?工具|脚本|命令|插件"
+            + "|(?:allowed[-_ ])?tools?|requires?|dependencies|scripts?|commands?|run|exec)\\h*[:=]\\h*"
+            + "(?!(?:无|无依赖|none|\\[\\])\\h*$)\\S");
+    private static final Pattern ACTION = Pattern.compile(
+            "(?i)(?:调用|运行|执行|使用|依赖|需要|安装|加载|访问|连接|读取)\\h*"
+            + "(?:(?:外部|第三方|本地|未开放|指定|系统|网络|以下|其他)\\h*)?"
+            + "(?:工具|脚本|命令|插件|接口|MCP|API|外部文件|外部服务|文件系统)"
+            + "|\\b(?:use|call|invoke|run|execute|requires?|install|load|access)\\h+"
+            + "(?:(?:an?|the)\\h+)?(?:(?:external|local|third-party)\\h+)?"
+            + "(?:tools?|scripts?|commands?|plugins?|apis?|mcp|external files?)\\b"
+            + "|(?:调用\\h*|\\b(?:invoke|call)\\h+)(?<tool>[a-z][a-z0-9]*[._:-][a-z0-9_.:-]*[a-z0-9])");
+    private static final Pattern NEGATION = Pattern.compile(
+            "(?i)(?:不|勿|不要|禁止|避免|不可|不得|不应|不能|不必|无需|无须|不需要|不允许|\\bnot|\\bnever|\\bdon't)\\h*$");
     private final ObjectMapper json;
 
     /** 导入与提交都检查原文大小、格式、依赖和核对步骤，绝不采信客户端验证标志。 */
@@ -75,7 +95,7 @@ public class DenScriptlessSkillService {
                 throw invalid("只允许 name、description、version 和只读知识工具声明");
             }
             if (fields.containsKey("tools") && (!(fields.get("tools") instanceof List<?> tools)
-                    || !Set.of("kb_search","knowledge_search").containsAll(tools))) {
+                    || !READ_ONLY_TOOLS.containsAll(tools))) {
                 throw invalid("技能包含未开放或受限工具");
             }
             return fields;
@@ -108,17 +128,38 @@ public class DenScriptlessSkillService {
         }
     }
 
-    /** 步骤列表只用于预览和组装受限指示。 */
+    /** 检查所有说明段和标题，再提取实际核对步骤。旧内容在加载时同样复验。 */
     List<String> steps(String body) {
+        validateText(body);
         return body.lines().map(STEPS::matcher).filter(java.util.regex.Matcher::matches)
                 .map(m -> m.group(1).strip()).filter(s -> !s.isEmpty()).toList();
     }
 
+    /** 仅用规范化副本检查中英文依赖声明，保留原文。否定词只作用于紧随其后的动作。 */
+    private void validateText(String value) {
+        String text = Normalizer.normalize(value, Normalizer.Form.NFKC);
+        if (text.indexOf('\u0060') >= 0 || EXECUTABLE.matcher(text).find() || EXTERNAL_FILE.matcher(text).find()) {
+            throw invalid("拒绝代码、命令和外部文件引用，请只填写文字说明与核对步骤");
+        }
+        if (DECLARATION.matcher(text).find()) throw invalid("不支持在技能正文中声明工具、脚本或外部依赖");
+        var actions = ACTION.matcher(text);
+        var negation = NEGATION.matcher(text);
+        while (actions.find()) {
+            String tool = actions.group("tool");
+            if (tool != null && READ_ONLY_TOOLS.contains(tool)) continue;
+            if (!negation.region(Math.max(0, actions.start() - 32), actions.start()).find()) {
+                throw invalid("技能不得要求执行脚本、调用工具或访问外部依赖");
+            }
+        }
+    }
+
     /** 未知类型不允许隐式转换为技能字段。 */
     private String field(Object value, int limit) {
-        if (!(value instanceof String text) || text.isBlank() || text.length()>limit || text.indexOf(0)>=0) {
+        if (!(value instanceof String text) || text.isBlank() || text.length()>limit || text.indexOf(0)>=0
+                || text.indexOf('\uFFFD')>=0) {
             throw invalid("请核对 name、description 和 version 的文本内容与长度");
         }
+        validateText(text);
         return text.strip();
     }
 

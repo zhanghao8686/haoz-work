@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -334,8 +335,9 @@ public class KbTurnService {
         }
     }
 
-    /** 重验在途或已经写回且待释放的结果。 */
-    KbTurnEntity current(Owner owner, String id) {
+    /** 独立复验在同一快照中读取轮次和资源，避免读到授权变更前后的不同修订。交付时沿用已有组织锁。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public KbTurnEntity current(Owner owner, String id) {
         return require(owner, id, authorization(owner));
     }
 

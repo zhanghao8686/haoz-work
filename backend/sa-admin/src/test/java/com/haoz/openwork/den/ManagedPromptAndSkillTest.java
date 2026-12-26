@@ -109,6 +109,56 @@ class ManagedPromptAndSkillTest {
         }
     }
 
+    /** 标题、说明和禁止调用工具的文字可以保留，只有列表项用于核对。 */
+    @Test
+    void acceptsPlainSkillWithSafetyNotes() {
+        String raw = """
+                ---
+                name: 差旅核对
+                description: 仅作核对，不调用外部工具
+                tools: [kb_search]
+                ---
+                # 出差说明
+                请不要调用工具，禁止执行脚本。请勿读取外部文件。
+                不依赖外部工具。Do not use external tools. 不要调用 sample_tool。
+                可调用 kb_search 核验授权范围内的制度。
+
+                1. 按 2026/12/26 的标准核实住宿费（元/晚）。
+                - 检查发票和行程单。
+                """;
+        assertThat(skills.parseAndValidateSkillMarkdown(raw)).containsEntry("steps",
+                List.of("按 2026/12/26 的标准核实住宿费（元/晚）。","检查发票和行程单。"));
+    }
+
+    /** 仅使用合成文本，检查步骤、说明段、依赖声明和解码后的元数据。 */
+    @Test
+    void rejectsSkillDependenciesInAllTextFields() {
+        String header = "---\nname: 核对\ndescription: 核对资料\n---\n";
+        for (var body : List.of("1. 必须调用外部工具生成说明", "1. 请读取 附件/说明.md",
+                "1. 核对票据\n依赖：外部工具", "1. 核对票据\nrequires: [sample_tool]",
+                "1. 核对票据\n# 必须执行脚本", "1. Use an external tool to check the form.",
+                "1. 不要调用工具，但需要调用外部工具", "1. 读取 /资料/说明.txt", "1. 核对票据\n工具：示例助手",
+                "1. 调用 sample_tool 核对", "1. Invoke sample_tool to check the form.")) {
+            assertThatThrownBy(() -> skills.parseAndValidateSkillMarkdown(header + body))
+                    .as(body).isInstanceOf(DenApiException.class).hasFieldOrPropertyWithValue("code", "invalid_skill");
+        }
+        String encoded = "---\nname: 核对\ndescription: \"读取 附件\\x2f说明.md\"\n---\n1. 核实票据";
+        assertThatThrownBy(() -> skills.parseAndValidateSkillMarkdown(encoded)).isInstanceOf(DenApiException.class);
+    }
+
+    /** 直接调用保存服务也必须校验原文，不依赖浏览器已做过预览。 */
+    @Test
+    void cannotPublishSkillRequiringUnsupportedTools() {
+        var f = fixture();
+        String raw = "---\nname: 核对\ndescription: 核对资料\n---\n1. 核对票据\n依赖：外部工具";
+        var form = Map.<String,Object>of("resourceKey","invalid-skill","resourceType","skill","name","核对",
+                "version","1.0.0","enabled",true,"expectedRevision","0",
+                "access",Map.of("mode","all_members","roles",List.of(),"userIds",List.of()),
+                "payload",Map.of("schemaVersion",1,"kind","skill","rawMarkdown",raw));
+        assertThatThrownBy(() -> management.save(f.org(),form,true,"admin:1"))
+                .isInstanceOf(DenApiException.class).hasFieldOrPropertyWithValue("code","invalid_skill");
+    }
+
     /** 技能只在有权时按版本加载，角色和个人权限相互独立。 */
     @Test
     void authorizesAndDisablesScriptlessSkill() throws Exception {

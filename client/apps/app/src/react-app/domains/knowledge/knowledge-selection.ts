@@ -30,6 +30,11 @@ export function noKnowledge(revision: string): KnowledgePick {
 }
 export type KnowledgeDraft = { text: string; selected?: KnowledgePick; pending?: KnowledgePick; submitted?: string; locked?: boolean };
 
+/** 首次建会话时，已提交的正文由队列领取，避免新编辑器初始化后把它写回草稿。 */
+export function knowledgeEditorText(draft: KnowledgeDraft | undefined, session: string | null, fallback: string) {
+  return session && draft?.submitted ? "" : draft?.text ?? fallback;
+}
+
 /** 只有当前仍在同一份已核验清单上才允许修改上轮输入，修改后仍需重新预览。 */
 export function editableTemplate(pick?: KnowledgePick, currentRevision?: string) {
   return currentRevision && pick?.revision === currentRevision ? pick.template : undefined;

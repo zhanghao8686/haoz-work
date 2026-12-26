@@ -7,7 +7,7 @@ import type { useManagedInventory } from "../cloud/use-managed-inventory";
 import { useComposerStateStore } from "../session/surface/composer-state-store";
 import { TextComposer } from "../session/surface/composer/text-composer";
 import { KnowledgeBaseView } from "./knowledge-base-view";
-import { editableTemplate, knowledgeOwner, mergeQuestion, noKnowledge, safeDraft, type KnowledgePick, type KnowledgeSelection } from "./knowledge-selection";
+import { editableTemplate, knowledgeEditorText, knowledgeOwner, mergeQuestion, noKnowledge, safeDraft, type KnowledgePick, type KnowledgeSelection } from "./knowledge-selection";
 import { createKnowledgeRoom, hasKnowledgeReference, RoomContext, useKnowledgeRoom } from "./knowledge-room";
 
 type Workspace = ReturnType<typeof useManagedInventory> & {
@@ -129,7 +129,7 @@ function ScopedComposer({ owner, work, ...props }: SlotProps & { owner: string; 
   const linked = !!work.session && hasKnowledgeReference({ ...work, session: work.session });
   const valid = available && selected?.revision === snapshot.revision;
   const original = draft?.text || props.draft;
-  const editorText = draft?.text ?? (mandatory ? props.draft : "");
+  const editorText = knowledgeEditorText(draft, work.session, mandatory ? props.draft : "");
   const canContinue = selected && (selected.scope.mode !== "none" || selected.skill || selected.template || mandatory);
   const incompatible = props.unsupported || props.blocked || creating;
   const stale = pending && (!available || pending.revision !== snapshot.revision);

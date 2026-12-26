@@ -266,6 +266,10 @@ class ManagedWorkAccessTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"scopes\":[\"mcp:write\"]}"))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/v1/kb/mcp").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"id\":1,\"method\":\"tools/list\"}"))
+                .andExpect(jsonPath("$.result.tools").isNotEmpty())
+                .andExpect(content().string(not(containsString("bi_query"))));
+        mvc.perform(post("/v1/kb/mcp").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"bi_query\"}}"))
                 .andExpect(jsonPath("$.error.code").value(-32601));
         for (String path : List.of("/v1/org/resources", "/v1/mcp-connections/discover",
@@ -275,7 +279,32 @@ class ManagedWorkAccessTest {
         }
     }
 
-    /** 问数后台接口已向具备显式菜单权限的活跃组织开放，缺权限或组织停用时仍必须拦截。 */
+    /** 即使超管有菜单权限，试点组织也不能通过直调、历史或手工重跑访问未开放的问数。 */
+    @Test
+    void blocksBiAcrossManagedOrganizations() throws Exception {
+        String admin = "Bearer " + StpUtil.createLoginSession("1:1");
+        String root = "/admin/openwork/den/org/" + sample.org() + "/bi/";
+        for (boolean enabled : List.of(true, false)) {
+            policy("{\"knowledgeChat\":" + enabled + ",\"bi\":true}");
+            for (String route : List.of("datasources", "logs", "datasources/1/golden-sql")) {
+                mvc.perform(get(root + route).header("Authorization", admin))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(false))
+                        .andExpect(jsonPath("$.msg").value("当前组织未开放此功能"))
+                        .andExpect(jsonPath("$.data").doesNotExist());
+            }
+            for (String route : List.of("query", "execute-sql", "datasources/1/sync-schema")) {
+                mvc.perform(post(root + route).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"datasourceId\":1,\"question\":\"净额\",\"sql\":\"SELECT 1\"}"))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(false))
+                        .andExpect(jsonPath("$.msg").value("当前组织未开放此功能"))
+                        .andExpect(jsonPath("$.data").doesNotExist());
+            }
+        }
+        mvc.perform(get("/admin/openwork/den/org/" + sample.secondOrg() + "/bi/datasources").header("Authorization", admin))
+                .andExpect(jsonPath("$.ok").value(true));
+    }
+
+    /** 未纳入试点的活跃组织继续按既有菜单权限使用问数。 */
     @Test
     void requiresExplicitPermissionAndActiveOrgForBi() throws Exception {
         String admin = "Bearer " + StpUtil.createLoginSession("1:1");

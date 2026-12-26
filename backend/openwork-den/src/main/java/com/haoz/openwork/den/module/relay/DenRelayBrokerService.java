@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.common.id.UlidGenerator;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
 import com.haoz.openwork.den.module.device.domain.entity.DenRemoteDeviceEntity;
 import com.haoz.openwork.den.module.device.service.DenRemoteDeviceService;
 import jakarta.annotation.PostConstruct;
@@ -47,6 +48,7 @@ public class DenRelayBrokerService implements DenRelayFrameListener, MessageList
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     private final DenRelaySessionRegistry sessionRegistry;
+    private final DenOrganizationFacade organizations;
     private final DenRemoteDeviceService deviceService;
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
@@ -127,7 +129,7 @@ public class DenRelayBrokerService implements DenRelayFrameListener, MessageList
             Map<String, Object> headers,
             String body,
             long timeoutMs) {
-        deviceService.verifyDeviceForRelay(organizationId, userId, deviceId);
+        requireDispatchAllowed(organizationId, userId, deviceId);
         if (!isRelayOnline(deviceId)) {
             throw new DenApiException(503, "relay_offline", "目标设备当前未建立中继长连接");
         }
@@ -253,6 +255,15 @@ public class DenRelayBrokerService implements DenRelayFrameListener, MessageList
         }
     }
 
+    /** 设备连接可用于诊断，只有保留原有远程功能的组织能下发业务请求。 */
+    private void requireDispatchAllowed(String organizationId, String userId, String deviceId) {
+        if (organizations.managedWork(organizationId) != DenOrganizationFacade.ManagedWork.LEGACY) {
+            throw new DenApiException(403, "feature_disabled", "当前组织未开放此功能");
+        }
+        deviceService.verifyDeviceForRelay(organizationId, userId, deviceId);
+    }
+
+    /** 将消息投递给本节点设备，强退及探测不依赖业务请求权限。 */
     private void handleDownlink(Map<String, Object> payload) {
         String deviceId = asString(payload.get("deviceId"));
         String action = asString(payload.get("action"));
@@ -264,6 +275,18 @@ public class DenRelayBrokerService implements DenRelayFrameListener, MessageList
             return;
         }
         if ("http_request".equals(action)) {
+            // 入队后策略可能已变化，使用当前连接的真实身份再验一次。
+            var session = sessionRegistry.get(deviceId).orElse(null);
+            if (session == null || payload.get("requestId") == null) {
+                return;
+            }
+            try {
+                requireDispatchAllowed(session.getOrganizationId(), session.getUserId(), deviceId);
+            } catch (DenApiException denied) {
+                publish(CHANNEL_UPLINK, Map.of("type", "http_error", "deviceId", deviceId,
+                        "requestId", payload.get("requestId"), "status", 403, "error", "当前无权执行远程请求"));
+                return;
+            }
             Map<String, Object> wsFrame = new LinkedHashMap<>();
             wsFrame.put("type", "http_request");
             wsFrame.put("requestId", payload.get("requestId"));

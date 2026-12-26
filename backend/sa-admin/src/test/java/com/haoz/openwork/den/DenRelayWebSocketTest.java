@@ -3,11 +3,13 @@ package com.haoz.openwork.den;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.den.module.device.service.DenRemoteDeviceService;
+import com.haoz.openwork.den.module.org.dao.DenOrganizationDao;
 import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import com.haoz.openwork.den.module.relay.DenRelaySessionRegistry;
 import net.lab1024.sa.admin.AdminApplication;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -56,6 +58,9 @@ class DenRelayWebSocketTest {
     private DenOrganizationService orgService;
 
     @Autowired
+    private DenOrganizationDao organizations;
+
+    @Autowired
     private DenRemoteDeviceService deviceService;
 
     @Autowired
@@ -64,12 +69,18 @@ class DenRelayWebSocketTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @Test
-    void shouldEnforceHandshakeAuthAndRespondToPingHeartbeat() throws Exception {
+    /** 试点组织和旧组织都可按设备策略上报、建连和保活。 */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldEnforceHandshakeAuthAndRespondToPingHeartbeat(boolean knowledgePilot) throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String ownerEmail = "ws-owner-" + suffix + "@haoz.test";
         DenOrganizationEntity org = orgService.createOrganization(
                 "ws-org-" + suffix, "WS Org " + suffix, 10, ownerEmail, "WS Owner", "Pass123456!", 1L);
+        if (knowledgePilot) {
+            org.setFeatureFlagsJson("{\"managedWork\":{\"knowledgeChat\":true}}");
+            organizations.updateById(org);
+        }
 
         // 1. 登录获取 Den Token
         ResponseEntity<String> loginResp = restTemplate.postForEntity(

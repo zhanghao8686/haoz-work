@@ -92,6 +92,11 @@ public class AdminOrgScopeInterceptor implements HandlerInterceptor {
                         : usage ? "无权访问该组织的用量" : "无权访问该组织的知识资料"));
                 return false;
             }
+            // 超管的菜单权限不能替代受管组织的问数准入，历史和手工重跑也走同一限制。
+            if (bi && organizations.managedWork(orgId) != DenOrganizationFacade.ManagedWork.LEGACY) {
+                SmartResponseUtil.write(response, ResponseDTO.userErrorParam("当前组织未开放此功能"));
+                return false;
+            }
         }
         if (!bound) {
             return true;

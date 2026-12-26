@@ -2,7 +2,9 @@ package com.haoz.openwork.den;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.device.service.DenRemoteDeviceService;
+import com.haoz.openwork.den.module.org.dao.DenOrganizationDao;
 import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import com.haoz.openwork.den.module.relay.DenRelayBrokerService;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.redis.connection.DefaultMessage;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -26,6 +29,7 @@ import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -33,10 +37,13 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -58,6 +65,9 @@ class DenRelayDispatchTest {
     private DenOrganizationService orgService;
 
     @Autowired
+    private DenOrganizationDao organizations;
+
+    @Autowired
     private DenRemoteDeviceService deviceService;
 
     @Autowired
@@ -69,6 +79,7 @@ class DenRelayDispatchTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    /** 非试点允许中继，切入知识试点后只保留诊断和强退。 */
     @Test
     void shouldRouteProbeAndSseDispatchAndBroadcastForceDisconnectOverRedis() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
@@ -112,6 +123,7 @@ class DenRelayDispatchTest {
 
         // 2. 启动模拟桌面端 WebSocket 客户端，自动响应 probe 与 http_request，并记录 force_disconnect
         BlockingQueue<JsonNode> forceDisconnectQueue = new LinkedBlockingQueue<>();
+        AtomicInteger receivedRequests = new AtomicInteger();
         CountDownLatch welcomeLatch = new CountDownLatch(1);
         CountDownLatch closedLatch = new CountDownLatch(1);
 
@@ -136,6 +148,7 @@ class DenRelayDispatchTest {
                             ack.put("detail", "openwork-server 127.0.0.1:4096 OK");
                             session.sendMessage(new TextMessage(objectMapper.writeValueAsString(ack)));
                         } else if ("http_request".equals(type)) {
+                            receivedRequests.incrementAndGet();
                             String reqId = frame.path("requestId").asText();
                             Map<String, Object> chunk1 = Map.of(
                                     "type", "http_chunk",
@@ -192,7 +205,22 @@ class DenRelayDispatchTest {
         assertTrue(sseBody.contains("hello-part-2"), "SSE 流应包含第 2 个分片");
         assertTrue(sseBody.contains("event:end"), "SSE 流应包含结束事件");
 
-        // 5. 验证管理员强制断开后，经 Redis 秒级广播踢断在线 WebSocket
+        // 5. 模拟切换前发出、切换后才到达连接节点的请求。用同一连接后续探测的回执确认已处理前序帧。
+        var currentOrg = organizations.selectById(org.getId());
+        currentOrg.setFeatureFlagsJson("{\"managedWork\":{\"knowledgeChat\":true,\"remote\":true}}");
+        organizations.updateById(currentOrg);
+        var userId = sessionRegistry.get(deviceId).orElseThrow().getUserId();
+        brokerService.onMessage(new DefaultMessage(DenRelayBrokerService.CHANNEL_DOWNLINK.getBytes(StandardCharsets.UTF_8),
+                objectMapper.writeValueAsBytes(Map.of("action", "http_request", "deviceId", deviceId,
+                        "requestId", "pending-before-switch", "method", "GET", "path", "/session/test"))), null);
+        assertEquals(true, brokerService.probeDevice(org.getId(), deviceId, 5000L).get("reachable"));
+        assertAll(
+                () -> assertEquals(1, receivedRequests.get(), "试点不再投递旧连接的远程指令"),
+                () -> assertEquals("feature_disabled", assertThrows(DenApiException.class,
+                        () -> brokerService.dispatchStream(org.getId(), userId, deviceId,
+                                "GET", "/session/test", Map.of(), null, 5000L)).getCode()));
+
+        // 6. 验证管理员强制断开后，经 Redis 秒级广播踢断在线 WebSocket
         deviceService.adminDisconnectDevice(org.getId(), deviceId, "admin:1", "安全演练强退");
 
         JsonNode notice = forceDisconnectQueue.poll(5, TimeUnit.SECONDS);

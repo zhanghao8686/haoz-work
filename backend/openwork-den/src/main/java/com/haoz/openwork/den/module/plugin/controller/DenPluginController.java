@@ -160,7 +160,8 @@ public class DenPluginController {
     public Map<String, List<DenMarketplaceVO>> listMarketplaces(
             @RequestParam(value = "status", required = false) String status) {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        return Map.of("marketplaces", pluginService.listMarketplaces(ctx.getOrganizationId(), status));
+        var markets = pluginService.listMarketplaces(ctx.getOrganizationId(), status);
+        return Map.of("marketplaces", markets, "items", markets);
     }
 
     /**

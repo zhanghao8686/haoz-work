@@ -1,6 +1,11 @@
 package com.haoz.openwork.den.module.plugin.domain.form;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.Setter;
 
 import java.util.List;
 import java.util.Map;
@@ -58,4 +63,15 @@ public class DenPluginSaveForm {
      * 访问策略（org_all 全员可见 / restricted 按授权可见）
      */
     private String accessMode;
+
+    @JsonIgnore
+    @Setter(AccessLevel.NONE)
+    private boolean unsupportedContract;
+
+    /** 仅记录新版字段是否出现。即使传入 false、空数组或 null，也不能套用旧协议的全员默认值。 */
+    @JsonSetter("components")
+    @JsonAlias("orgWide")
+    private void markUnsupportedContract(Object ignored) {
+        unsupportedContract = true;
+    }
 }

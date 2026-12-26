@@ -93,13 +93,11 @@ public class DenCompatController {
                 .build();
     }
 
-    /**
-     * 受管市场能力声明、个人资产库与自动化列表兜底（首期返回空列表，消除客户端控制台 404）。
-     */
+    /** 当前未分配市场能力，新旧客户端都应读取明确的空清单。 */
     @GetMapping("/v1/resources/marketplace-capabilities")
     public Map<String, Object> listMarketplaceCapabilities() {
         DenRequestContextHolder.require();
-        return Map.of("capabilities", List.of(), "marketplaces", List.of());
+        return Map.of("capabilities", List.of(), "marketplaces", List.of(), "items", List.of());
     }
 
     @GetMapping("/v1/automations")

@@ -76,6 +76,9 @@ public class DenPluginService {
      */
     @Transactional(rollbackFor = Exception.class)
     public DenPluginVO savePlugin(String orgId, DenPluginSaveForm form, String actorId) {
+        if (form != null && form.isUnsupportedContract()) {
+            throw DenApiException.badRequest("unsupported_plugin_contract", "当前服务不支持此插件组件或共享方式，未保存插件");
+        }
         if (form == null || StringUtils.isBlank(form.getName())) {
             throw DenApiException.badRequest("invalid_plugin", "请填写插件名称");
         }

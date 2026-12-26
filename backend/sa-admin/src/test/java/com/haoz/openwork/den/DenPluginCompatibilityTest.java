@@ -1,0 +1,123 @@
+package com.haoz.openwork.den;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.haoz.openwork.den.api.DenOrganizationFacade;
+import com.haoz.openwork.den.module.auth.service.DenAuthService;
+import com.haoz.openwork.den.module.plugin.domain.form.DenMarketplaceSaveForm;
+import com.haoz.openwork.den.module.plugin.service.DenPluginService;
+import net.lab1024.sa.admin.AdminApplication;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 用客户端实际收发的字段核对插件写入边界和新旧市场只读清单。
+ *
+ * @author haoz
+ * @date 2026-12-26
+ */
+@SpringBootTest(classes = AdminApplication.class)
+@AutoConfigureMockMvc
+@Transactional
+class DenPluginCompatibilityTest {
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper json;
+    @Autowired private DenOrganizationFacade organizations;
+    @Autowired private DenAuthService auth;
+    @Autowired private DenPluginService plugins;
+    private String org;
+    private String owner;
+
+    /** 每例均在独立非试点组织中验证，避免被试点写入禁令提前拦截。 */
+    @BeforeEach
+    void setUp() {
+        String suffix = UUID.randomUUID().toString().substring(0, 12);
+        org = organizations.createOrganization("plugin-" + suffix, "插件测试", 3, suffix + "@example.test",
+                "负责人", UUID.randomUUID().toString(), 1L).getId();
+        String user = organizations.listOrganizationMembers(org).get(0).userId();
+        owner = "Bearer " + auth.issueSession(user, org, "desktop");
+    }
+
+    /** 不能将新版组件或共享声明丢弃后，按旧协议的默认全员策略新建或覆盖原有插件。 */
+    @Test
+    void rejectsUnsupportedWritesWithoutChangingExistingPlugins() throws Exception {
+        mvc.perform(post("/v1/plugins").header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"原有插件","slug":"existing","accessMode":"restricted","manifest":{"label":"保留"}}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").isNotEmpty());
+        for (String request : List.of(
+                """
+                {"name":"draft","components":[{"type":"skill","input":{"metadata":{"name":"草稿"}}}],"orgWide":false}
+                """,
+                "{\"name\":\"existing\",\"components\":[]}",
+                "{\"name\":\"existing\",\"orgWide\":false}",
+                "{\"name\":\"existing\",\"orgWide\":true,\"accessMode\":\"restricted\"}",
+                "{\"name\":\"existing\",\"components\":null}")) {
+            mvc.perform(post("/v1/plugins").header("Authorization", owner)
+                            .contentType(MediaType.APPLICATION_JSON).content(request))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("unsupported_plugin_contract"));
+        }
+        mvc.perform(get("/v1/plugins").header("Authorization", owner))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].accessMode").value("restricted"))
+                .andExpect(jsonPath("$.items[0].manifest.label").value("保留"));
+    }
+
+    /** 当前客户端把缺失的 items 当成不完整快照，空清单也必须显式返回数组。 */
+    @Test
+    void returnsAnExplicitEmptyCapabilityInventory() throws Exception {
+        mvc.perform(get("/v1/resources/marketplace-capabilities").header("Authorization", owner))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.items").isEmpty()).andExpect(jsonPath("$.capabilities").isEmpty())
+                .andExpect(jsonPath("$.marketplaces").isEmpty());
+    }
+
+    /** 新旧市场详情使用同一份可见插件，普通成员不能从兼容字段读到受限项。 */
+    @Test
+    void sharesTheExistingMarketplaceAuthorizationAcrossBothResponseShapes() throws Exception {
+        String invite = organizations.inviteMember(org, UUID.randomUUID() + "@example.test", "member", "owner");
+        var employee = organizations.acceptInvite(invite, "同事", UUID.randomUUID().toString());
+        String member = "Bearer " + auth.issueSession(employee.getUserId(), org, "desktop");
+        var form = new DenMarketplaceSaveForm();
+        form.setSlug("test");
+        form.setName("内部市场");
+        String market = plugins.saveMarketplace(org, form, "admin").getId();
+        for (String mode : List.of("restricted", "org_all")) {
+            mvc.perform(post("/v1/plugins").header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("marketplaceId", market, "slug", mode,
+                                    "name", mode, "accessMode", mode))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.id").isNotEmpty());
+        }
+        mvc.perform(get("/v1/marketplaces?status=active&limit=100").header("Authorization", member))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.marketplaces[0].id").value(market))
+                .andExpect(jsonPath("$.items[0].id").value(market));
+        mvc.perform(get("/v1/marketplaces/{id}/resolved", market).header("Authorization", member))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(market))
+                .andExpect(jsonPath("$.plugins.length()").value(1))
+                .andExpect(jsonPath("$.plugins[0].name").value("org_all"))
+                .andExpect(jsonPath("$.item.marketplace.id").value(market))
+                .andExpect(jsonPath("$.item.marketplace.name").value("内部市场"))
+                .andExpect(jsonPath("$.item.plugins.length()").value(1))
+                .andExpect(jsonPath("$.item.plugins[0].name").value("org_all"))
+                .andExpect(jsonPath("$.item.plugins[0].configObjects").doesNotExist())
+                .andExpect(jsonPath("$.item.plugins[0].accessGrants").doesNotExist());
+        mvc.perform(get("/v1/marketplaces/{id}/resolved", market).header("Authorization", owner))
+                .andExpect(jsonPath("$.plugins.length()").value(2))
+                .andExpect(jsonPath("$.item.plugins.length()").value(2));
+    }
+}

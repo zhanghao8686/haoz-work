@@ -1,240 +1,337 @@
-<div align="center">
-
 # Haoz Work
 
-**Enterprise AI Collaborative Workbench rebuilt from OpenWork (MIT Client) & SmartAdmin 3.x (MIT Admin Core)**
+[简体中文](./README.md) · **English** · [MIT](./LICENSE) · [Architecture](#architecture)
 
-[![Java](https://img.shields.io/badge/Java-17-orange?logo=openjdk)](https://openjdk.org/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.4-brightgreen?logo=springboot)](https://spring.io/projects/spring-boot)
-[![Vue 3](https://img.shields.io/badge/Admin%20Web-Vue%203%20%2B%20AntDV%204-42b883?logo=vuedotjs)](https://vuejs.org/)
-[![Electron](https://img.shields.io/badge/Client-React%20%2B%20Electron-47848F?logo=electron)](https://www.electronjs.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql)](https://www.postgresql.org/)
-[![WebSocket](https://img.shields.io/badge/Relay-WebSocket%20%2B%20Redis-blue)](#3-enterprise-device-management--websocket-reverse-relay)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](#open-source-compliance--acknowledgments)
+**A self-hosted AI workspace for teams.** Employees can look up policies, fill in templates and check documents in one conversation. Administrators control access to sources and models and can trace the cost of individual requests.
 
-[简体中文](./README.md) · **English**
+[Expense example](#expense-example) · [Admin workflow](#admin-workflow) · [More screenshots](#more-screenshots) · [Quick start](#quick-start) · [Production deployment](#production-deployment) · [Verification](#verification)
 
-<br />
+> “I’m traveling to City A in December 2026. What’s the nightly hotel limit?”
+>
+> The employee selects the hotel policy. The answer cites Article 4 and gives a limit of **CNY 400 per night**. The usage record identifies the run, model, organization instructions and knowledge base revision.
 
-<img src="./docs/images/admin-dashboard.png" width="840" alt="Haoz Work Redesigned Enterprise Control Plane & AI Gateway Overview" />
+![An employee checks the nightly hotel cap for City A, with a source passage and a usage record](./docs/images/client-knowledge-chat.png)
 
-</div>
+All 24 screenshots (10 employee views and 14 admin views) show the product running in an isolated environment. The web client connects to a local workspace and shares the Java backend with the admin console. The organizations, people, policies and billing data are fictional. A local simulator supplies model responses. The screenshots use the Chinese interface, which retains the OpenWork name in some places.
 
----
+## Expense example
 
-## Overview
+An employee paid CNY 460 for one night and has only the hotel invoice. Here’s how to check the amount and paperwork against the travel policy.
 
-**Haoz Work** is a self-hosted enterprise AI collaborative workbench engineered via clean-room reconstruction of two mature MIT-licensed open-source projects:
+### 1. Choose the policy and review steps
 
-- **Workbench Client (from the pure-MIT portion of [`different-ai/openwork`](https://github.com/different-ai/openwork))**: All commercial `ee/` directories are physically removed and verified by an automated compliance gate. Both Electron desktop and Web clients feature **100% Simplified Chinese localization**, native integration with our control plane auth, unified model catalog, controlled gateway keys, DeepSeek-inspired usage analytics, and an encrypted WebSocket reverse-relay client.
-- **Backend & Enterprise Console (built on [`lab1024/smart-admin`](https://github.com/1024-lab/smart-admin) 3.x MIT core)**: Clean-room **Java 17 + Spring Boot 3.5 + MyBatis-Plus + PostgreSQL 17 + Redis** implementation of the **Enterprise Control Plane (`openwork-den`)**, **Multi-Protocol AI Model Gateway (`openwork-gateway`)**, and **Endpoint Device Management & WebSocket Reverse Relay (`openwork-den/relay`)**, paired with a completely redesigned, de-templated Vue 3 enterprise console.
+Select the travel policy collection under **Knowledge scope** or bring one document into the chat from the knowledge browser. Open **Skills** to inspect the version and steps of the travel document review skill. This skill describes a review procedure. It cannot run scripts, send email or submit an expense claim.
 
-> In one sentence: **zero-friction AI workspace for every employee** (no personal API keys, direct local file collaboration, permission-scoped company knowledge & business tools) paired with **enterprise-grade governance for IT** (identities, desktop policies, model access, cost quotas, endpoint devices, and audit logs).
+![The travel document review skill shows its version, steps and example](./docs/images/client-skills.png)
 
----
+### 2. Fill in the template and preview the question
 
-## Why Rebuild on OpenWork + SmartAdmin?
+Choose the travel expense template. Enter City A, December 12, 2026, one night and CNY 460. Select **Hotel invoice only**, then validate and preview the question. Apply the template and add any context before sending.
 
-| Dimension | Official OpenWork EE | Haoz Work (This Project) |
-|---|---|---|
-| **License & Compliance** | `ee/` uses a commercial license for >5 seats | **100% MIT-compliant**, `ee/` physically stripped with automated compliance scanning |
-| **Backend Stack** | TypeScript / Node control plane | **Java 17 + Spring Boot 3.5 + PostgreSQL 17 + Redis**, tailored for enterprise ops |
-| **Admin Console UX** | Separate Den Web console | **Completely redesigned UI**: 4 switchable enterprise themes, 2.5D holographic AI gateway login, `@phosphor-icons/vue` iconography |
-| **Chinese Localization** | English default with 70%+ missing CN strings | **Simplified Chinese default**, 3,095+ i18n entries and hardcoded view localization |
-| **AI Gateway & Billing** | Hosted gateway | **Self-hosted multi-protocol gateway**: OpenAI Chat/Responses, Anthropic, Gemini SSE streaming + Fallback + Key rotation + DeepSeek-style usage governance |
-| **Endpoint & Relay Control** | Hosted device control plane | **Self-hosted device registry + Spring WebSocket reverse relay + Redis Pub/Sub routing**, with instant force-disconnect & live Ping probe |
+![Travel expense template with a date, city, nights, amount, receipts and a preview](./docs/images/client-prompt-template.png)
 
----
+### 3. Check the amount and the paperwork
 
-## Feature Highlights
+The review flags **CNY 60 over the limit** and a **missing itinerary**. Each finding links to the relevant clause. The organization’s expense approval process still determines what gets reimbursed.
 
-### 1. Redesigned Enterprise Console & Multi-Theme Design System
+![The review flags a missing itinerary and a CNY 60 overage, each linked to its source](./docs/images/client-expense-review.png)
 
-- **2.5D Holographic AI Gateway Login**: Aurora Glass 3D spotlight paired with an original 2.5D holographic AI gateway core animation, synchronized across all 4 enterprise themes.
-- **4 Switchable Enterprise Themes**: Instant top-bar switching across **Obsidian**, **Editorial**, **Cobalt**, and **Midnight** theme presets.
-- **Real-Time Operations Dashboard**: Aggregates 30-day token usage, online upstream providers / published models, organization seats, pending security & quota approvals, and live audit events.
+### 4. Verify the source
 
-<p align="center">
-  <img src="./docs/images/admin-login.png" width="840" alt="Haoz Work Aurora Glass 2.5D Holographic Login Page" />
-</p>
+Open citation 1 next to the missing itinerary. The side panel identifies the document version and highlights Article 5. Switch to citation 2 to check the amount, city and effective dates in Article 4.
 
----
+![Citation 1 opens the hotel policy and highlights the invoice and itinerary requirement](./docs/images/client-knowledge-source.png)
 
-### 2. Enterprise Control Plane (`openwork-den`)
+## Admin workflow
 
-- **Multi-Tenant Organizations & RBAC**: Organization provisioning, seat limits, member invitations, `owner` / `admin` / `member` roles, password resets, and instant revocation.
-- **Enterprise Authentication**: Email/password sign-in, desktop/web one-time handoff codes (`ow_hnd_*`), Redis-backed 6-digit email OTP with rate limiting, and **generic OIDC SSO** (domain discovery, PKCE verification, JIT provisioning).
-- **Desktop Security Policies**: Versioned rollout of sandbox-only enforcement, blocking personal LLM API keys, and custom workspace branding.
-- **Managed MCP Connections**: Presets, one-click capability discovery (with SSRF protection blocking cloud metadata & private CIDRs), connectivity probing, AES-256-GCM shared credentials, and member OAuth2 PKCE.
-- **Enterprise Plugin Marketplace & Library Sync**: Publish/archive/restore internal plugins, bind managed MCPs, fine-grained role/member access control, and cloud sync for personal libraries (`/v1/me/library`).
-- **Governance & Compliance**: High-risk tool approval queue and full control-plane audit logs.
+### Prepare the documents and check access
 
----
+Import the policy into a knowledge base, inspect the processing status, versions and chunks, then test retrieval with a typical employee question. Check the effective access of individual members separately. An administrator’s search results reflect that administrator’s permissions.
 
-### 3. Enterprise Device Management & WebSocket Reverse Relay
+![Knowledge bases grouped by topic, with document counts, chunks and visibility](./docs/images/admin-knowledge.png)
 
-- **Organization-Wide Endpoint Registry**: Desktop clients report automatically every 5 minutes (10-minute online window). Admins can filter by clickable status cards (Total / Online / Offline / Disconnected), member, or keyword, and inspect up to 200 recent device lifecycle events.
-- **Organization Remote Access Ceiling**: Enforce an org-wide ceiling—**Off (strictest)** / **Created tasks only (`created`)** / **All sessions (`all`)**. Local client toggles are capped and locked in real time by the organization ceiling.
-- **Spring WebSocket Reverse Relay + Redis Pub/Sub Cross-Node Routing**:
-  - `/v1/relay/ws` enforces Den JWT auth, device ownership, active status, and org policy during handshake; supports 30s `ping/pong` heartbeats, 90s idle eviction, and 1s→30s exponential backoff reconnection;
-  - `POST /v1/relay/devices/{deviceId}/dispatch` routes remote commands over Redis Pub/Sub and streams chunks back via SSE;
-  - Built-in **Connectivity Probe (Ping)** in the admin device drawer measures real round-trip latency (ms) and local server readiness over the live WebSocket tunnel.
-- **Force-Disconnect Closed Loop**: Admin force-disconnect broadcasts `force_disconnect` over Redis to drop active WebSockets immediately and blocks subsequent heartbeats with `403 computer_disconnected` to prevent auto-revival, while supporting admin restore and audit logging.
+### Publish instructions, templates and skills
 
-<p align="center">
-  <img src="./docs/images/admin-devices.png" width="840" alt="Enterprise Device Management Registry, Live WebSocket Relay Status and Real-Time Ping Probe" />
-</p>
+Use the managed resource center to maintain response guidelines, form templates and script-free skills. Grant access across the organization, by role or to named members. If a member signs in on two devices, expand the acknowledgements to check the version and activity on each client. Acknowledgements show what clients have applied. The service checks authorization again at use time.
 
----
+![Per-member access to the travel expense template and version acknowledgements from two signed-in clients](./docs/images/admin-resource-receipts.png)
 
-### 4. Multi-Protocol AI Gateway & DeepSeek-Style Usage Governance (`openwork-gateway`)
+### Reconcile usage by run ID
 
-- **4 Native Streaming Protocols**: OpenAI Chat Completions, OpenAI Responses API (`/responses`), Anthropic Messages, and Google Gemini (`:generateContent` / `:streamGenerateContent`) with zero-buffer SSE passthrough.
-- **Key Isolation & One-Click Model Discovery**: Upstream API keys are encrypted at rest with AES-256-GCM and never echoed. Admins fetch available models directly from upstream providers and batch-publish enterprise aliases (`gwm_*`), while clients only receive scoped gateway keys (`ow_gw_*`).
-- **Fine-Grained Model Access & Member OAuth**: Precedence rules (`Member > Role > Organization`) with real-time 403 enforcement; supports both org-managed keys and per-member OAuth upstream credentials.
-- **Resilience & Key Rotation**: Automatic **multi-upstream fallback** on pre-first-byte timeouts, HTTP 5xx, or 429; online **master key rotation** across all 6 encrypted tables.
-- **DeepSeek-Inspired Usage & Quota Governance (Admin + Client)**:
-  - Admin Console: Org quota progress bar, estimated cost card, GMT+8 daily ECharts trends (Tokens / Cost / Requests), CNY/USD toggle, CSV export, per-member quota overrides, and quota reset approvals;
-  - Client: Human-readable model names, 14-day daily token bar chart, CNY/USD toggle, live quota limits & technical details, and an always-available "Request Quota Reset" workflow.
+Review token usage by organization, date and model. To investigate a charge, use the employee’s run ID to find the corresponding calls. Check the purpose, model, reserved amount and metering status. Keep pending reservations separate from settled costs.
 
-<p align="center">
-  <img src="./docs/images/admin-gateway.png" width="840" alt="Upstream AI Providers and Model Catalog Management" />
-</p>
+![Daily token usage and per-model trends in the admin console](./docs/images/admin-usage.png)
 
-<p align="center">
-  <img src="./docs/images/admin-usage.png" width="840" alt="DeepSeek-Inspired Admin Usage Analytics and Quota Governance" />
-</p>
+## Features and availability
 
-<p align="center">
-  <img src="./docs/images/client-usage.png" width="840" alt="Redesigned Client Usage and Quota Dashboard" />
-</p>
+| Feature | What it covers |
+| --- | --- |
+| Accounts and desktop policies | Organizations, members, invitations, roles, passwords, email codes, OIDC sign-in and desktop callbacks. Administrators can set sandbox requirements, personal key restrictions and branding. |
+| Knowledge and managed resources | Employees choose authorized collections or files and open cited passages. The server checks resource revisions, purposes and model routes. Access controls apply to questions, history and source views. |
+| Personal library and plugins | `/v1/me/library` returns items scoped to the organization and user. In legacy mode it also includes authorized plugins and MCP connections. Administrators can publish, archive, restore and grant access to plugins. |
+| Tool approvals | Requesters see pending actions in the conversation. Authorized reviewers can allow one use or deny the request. The admin console retains the decision history. |
+| Model gateway and quotas | OpenAI Chat Completions, Responses, Anthropic and Gemini, with streaming, model access controls, failover, key rotation, rate limits and quota requests. Employees can use organization models without their own upstream keys. |
+| Devices and audit | Heartbeats, connectivity probes, forced sign-out and audit records. Remote access respects both the organization ceiling and local settings. Options are off, new tasks only or all sessions. |
 
-<p align="center">
-  <img src="./docs/images/client-home.png" width="840" alt="Haoz Work Desktop Workbench and Enterprise Model Selector" />
-</p>
+**The examples use two organization configurations.** The travel workflow runs in a managed organization. Library plugins and tool approvals are shown in a separate organization using legacy mode. The managed pilot excludes these legacy plugin and approval routes. Members also need the relevant permissions and a current client sync.
 
----
+- **Managed mode** requires `managedWork.knowledgeChat` in the organization’s `feature_flags_json`. Enable `managedWork.templates` and `managedWork.skills` separately. Also configure [inference and retention](#inference-and-retention).
+- **Legacy mode** applies when `managedWork` is absent. The top-level `toolPermissions` flag controls approvals and defaults to enabled in this mode. An explicit `managedWork` setting with knowledge chat disabled does not revert to legacy mode.
 
-## Architecture & Repository Layout
+For an approved pilot, merge the following fragment into the organization’s `feature_flags_json`, preserving other settings. Use JSON booleans. Enabling these flags alone does not grant members access to documents.
+
+```json
+{
+  "managedWork": {
+    "knowledgeChat": true,
+    "templates": true,
+    "skills": true
+  }
+}
+```
+
+## More screenshots
+
+Expand a group to browse the other 16 screenshots. Select an image to view it at full size.
+
+<details>
+<summary><strong>Employee workspace, knowledge browser and personal usage</strong> · 3 screenshots</summary>
+
+**Start a task and choose a knowledge scope, template or skill**
+
+![Start a task and choose a knowledge scope, template or skill](./docs/images/client-home.png)
+
+**Three travel documents with options to use one file or the entire collection**
+
+![Three travel documents with options to use one file or the entire collection](./docs/images/client-knowledge.png)
+
+**Personal usage, cost trends and the quota request action**
+
+![Personal usage, cost trends and the quota request action](./docs/images/client-usage.png)
+
+</details>
+
+<details>
+<summary><strong>Document chunks, retrieval tests, member access and managed resources</strong> · 4 screenshots</summary>
+
+**Document version, processing status and source chunks for the hotel policy**
+
+![Document version, processing status and source chunks for the hotel policy](./docs/images/admin-knowledge-chunks.png)
+
+**A retrieval test for hotel expenses and receipts shows the matching passages**
+
+![A retrieval test for hotel expenses and receipts shows the matching passages](./docs/images/admin-knowledge-search.png)
+
+**Effective access, grant origin and sync status for each member**
+
+![Effective access, grant origin and sync status for each member](./docs/images/admin-knowledge-access.png)
+
+**The managed resource list shows instructions, templates and script-free skills**
+
+![The managed resource list shows instructions, templates and script-free skills](./docs/images/admin-resources.png)
+
+</details>
+
+<details>
+<summary><strong>Personal library, organization plugins and tool approvals</strong> · 4 screenshots</summary>
+
+**An employee opens the shared customer interview plugin and inspects its summary skill**
+
+![An employee opens the shared customer interview plugin and inspects its summary skill](./docs/images/client-library.png)
+
+**Published organization plugins and access controls**
+
+![Published organization plugins and access controls](./docs/images/admin-plugins.png)
+
+**The employee sees two pending requests to export interview notes and send a delivery email**
+
+![The employee sees two pending requests to export interview notes and send a delivery email](./docs/images/client-tool-approval.png)
+
+**The review queue lists reasons, pending requests and previous decisions**
+
+![The review queue lists reasons, pending requests and previous decisions](./docs/images/admin-tool-approvals.png)
+
+</details>
+
+<details>
+<summary><strong>Admin sign-in, gateway, cost review and devices</strong> · 5 screenshots</summary>
+
+**Admin sign-in with account, password and verification code**
+
+![Admin sign-in with account, password and verification code](./docs/images/admin-login.png)
+
+**Gateway overview with token totals, providers, models, members and pending work**
+
+![Gateway overview with token totals, providers, models, members and pending work](./docs/images/admin-dashboard.png)
+
+**Upstream providers, protocols, credential status and model catalogs**
+
+![Upstream providers, protocols, credential status and model catalogs](./docs/images/admin-gateway.png)
+
+**Call detail with run ID, purpose, pending verification and reserved cost**
+
+![Call detail with run ID, purpose, pending verification and reserved cost](./docs/images/admin-cost-review.png)
+
+**Device inventory with online status, platform and organization remote access limit**
+
+![Device inventory with online status, platform and organization remote access limit](./docs/images/admin-devices.png)
+
+</details>
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    Admin["Enterprise Admin\nadmin-web (Vue 3 / 8081)"] -->|"Orgs / Policies / Models / MCP / Plugins / Approvals / Devices & Ping"| Backend["sa-admin (Spring Boot 3.5 / 1024)\nopenwork-den + openwork-gateway + relay"]
-    Client["Employee Workbench\nElectron Desktop / Web (5173)"] -->|"1. Auth/OIDC & Policy/Catalog/Heartbeat Sync"| Backend
-    Client -->|"2. Streaming Inference via ow_gw_*"| Backend
-    Client <-->|"3. wss:// /v1/relay/ws Reverse Relay"| Backend
-    Backend -->|"4. Access/Quota/Billing/Fallback\nIn-memory Key Decryption"| Upstream["Upstream LLMs\nOpenAI / DeepSeek / Claude / Gemini"]
-    Backend --> PG[("PostgreSQL 17\nsmart_admin / den / gateway / knowledge")]
-    Backend --> Redis[("Redis\nSessions / OTP / PKCE / Rate-limit / PubSub Relay")]
+    C["Employee workspace · Electron / Web"] -->|"/v1 · Sign-in, knowledge and approvals"| S["sa-admin · Spring Boot"]
+    A["Admin console · Vue"] -->|"/admin/openwork"| S
+    S --> D["openwork-den"]
+    S --> G["openwork-gateway"]
+    D -->|"Approved inference"| G
+    C <-->|"/v1/relay/ws"| D
+    D --> P[("PostgreSQL 17")]
+    D --> R[("Redis")]
+    G --> P
+    G --> R
+    G --> M["Approved model providers"]
 ```
 
-| Directory | Responsibility | Stack |
-|---|---|---|
-| `backend/sa-base` | SmartAdmin core utilities & PostgreSQL JSONB handlers | Java 17 · Spring Boot 3.5.4 · MyBatis-Plus 3.5.12 |
-| `backend/openwork-common` | Multi-version AES-256-GCM crypto, ULID generator, shared context & exceptions | Java 17 |
-| `backend/openwork-den` | Control plane (orgs, auth/OIDC, policies, MCP, plugins, approvals, audit, devices & WebSocket relay) | Spring Boot · Spring WebSocket · PostgreSQL (`den`) · Redis |
-| `backend/openwork-gateway` | AI model gateway (4-protocol SSE streaming, model access, fallback routes, metering) | Spring Boot · `HttpClient` · PostgreSQL (`gateway`) |
-| `backend/sa-admin` | Unified runnable entrypoint & admin APIs (`ResponseDTO` + Sa-Token) | Spring Boot executable JAR |
-| `admin-web/` | Redesigned enterprise console (11 dedicated AI workbench modules & 4 themes) | Vue 3 · TypeScript · Vite · Ant Design Vue 4 · ECharts · Phosphor Icons |
-| `client/` | Pure-MIT client (React UI + Electron shell + `RelayClient` + local `openwork-server`) | React · TypeScript · Electron · pnpm workspace |
-| `sql/postgresql/` | Versioned SQL per domain (`smart_admin/`, `den/`, `gateway/`, `knowledge/`) | PostgreSQL 17 (zero cross-schema FKs) |
-| `deploy/` | Docker Compose deployment templates | Docker Compose |
+| Directory | Responsibility and stack |
+| --- | --- |
+| [client](./client/) | React, TypeScript, Electron, the web interface and the local `openwork-server`. |
+| [admin-web](./admin-web/) | Vue 3, Ant Design Vue and ECharts for organizations, knowledge, models, usage, devices and audit records. |
+| [backend/sa-admin](./backend/sa-admin/) | Spring Boot 3.5 entry point and admin APIs. [sa-base](./backend/sa-base/) and [openwork-common](./backend/openwork-common/) provide shared services. |
+| [backend/openwork-den](./backend/openwork-den/) | Identity, desktop policies, knowledge and resource permissions, plugins, tool approvals, devices and the reverse WebSocket relay. |
+| [backend/openwork-gateway](./backend/openwork-gateway/) | Model proxy under `/api/v1`, authorization, routing, quotas and metering. |
+| [sql/postgresql](./sql/postgresql/) · [deploy](./deploy/) | Versioned scripts for four schemas, database bootstrap, Docker Compose and HTTPS ingress. |
 
----
+## Quick start
 
-## Quick Start
+Use a **fresh local development instance**. Prepare JDK 17 or 21, Maven 3.9+, Docker Compose v2, Node.js `>=24.22.1 <25`, pnpm 11.4.0 and Bun. Desktop builds and client contract tests use Bun. The local Compose stack provides PostgreSQL 17, pgvector, pg_trgm and Redis 7.
 
-### 1. Prerequisites
-
-| Dependency | Minimum Version | Purpose |
-|---|---|---|
-| **JDK** | 17+ (17 or 21 recommended) | Build & run Java backend |
-| **Maven** | 3.9+ | Multi-module build & tests |
-| **PostgreSQL** | 17 + pgvector + pg_trgm | `smart_admin`, `den`, `gateway`, and `knowledge` schemas |
-| **Redis** | 6+ | Sessions, OTP, OAuth PKCE, RPM rate-limiting, WebSocket Pub/Sub relay |
-| **Node.js & pnpm** | Client: Node `>=24.22.1 <25`, project-pinned pnpm | Build & run `admin-web` and `client` |
-| **Bun** | 1.2+ (Electron desktop only) | Bundle embedded `openwork-server` |
-
-### 2. Clone & Configure Environment
+### 1. Prepare the environment
 
 ```bash
 git clone https://github.com/zhanghao8686/haoz-work.git
 cd haoz-work
+cp -n .env.example .env
+chmod 600 .env
+```
 
-cp .env.example .env
-# Generate a different 32-byte Base64 key for each OPENWORK_CRYPTO_*_KEY_V1 in .env.example:
+Edit your local `.env` copy of the [environment template](./.env.example). Keep credentials out of Git. Run the remaining commands from the root of `haoz-work`.
+
+- Keep the default database roles `openwork_migrator` and `openwork_app`. Set independent values for `PG_SUPERUSER_PASSWORD`, `DB_MIGRATOR_PASSWORD` and `DB_PASSWORD`. Choose free ports for `DB_PORT` and `REDIS_PORT`. Local Redis binds to loopback only. Leave `REDIS_PASSWORD` empty for this local setup.
+- Create a private directory with mode `0700`. Set `OPENWORK_KB_STORAGEDIR` to its absolute path. Run the generator below once for each of the three key variables and store the keys separately.
+- For the first boot, set `ADMIN_INIT_USERNAME`, `ADMIN_INIT_PASSWORD` and the four `OPENWORK_BOOTSTRAP_*` values to provision the console administrator and organization owner. Remove bootstrap passwords after verifying both accounts. Set `KNIFE4J_PASSWORD` if needed.
+
+`OPENWORK_CRYPTO_MASTER_KEY_V1` · `OPENWORK_CRYPTO_TURN_KEY_V1` · `OPENWORK_CRYPTO_DIGEST_KEY_V1`
+
+```bash
 openssl rand -base64 32
 ```
 
-### 3. New Installations Only
+### 2. Initialize the database and start the backend
 
-Use distinct passwords for the superuser, migrator and application. Choose unused local database and Redis ports. Local Redis listens on loopback without a password. Export `DB_MIGRATOR_PASSWORD` and `DB_PASSWORD` into your shell before running the initialization script. For a non-container backend, point `OPENWORK_KB_STORAGEDIR` to an existing private directory (absolute path, mode `0700`).
+Run the initialization once on an empty local database. The Bash commands below source `.env`. Only source a reviewed, shell-compatible file and quote values containing spaces. Check that initialization reports success for all four schemas and the runtime account before continuing.
 
 ```bash
 docker compose -p haoz-dev --env-file .env -f deploy/docker-compose.yml up -d --wait
+set -a
+source ./.env
+set +a
 PG_CONTAINER=haoz-work-postgres scripts/init-local-db.sh
+unset PG_SUPERUSER_PASSWORD DB_MIGRATOR_PASSWORD
 ```
 
-For a separate, approved **fresh** deployment, use `deploy/docker-compose.prod.yml` with a distinct project name, password-protected Redis and the variables in `.env.example`. Set `HAOZ_TLS_DIR` to a directory containing `fullchain.pem` and `privkey.pem`. Use `HAOZ_POLICY_DIR` for externally approved Spring configuration. Remove bootstrap credentials after verifying the first organization and administrator. The console is at `/admin/` over HTTPS. Run `node scripts/check-production-deployment.mjs --integration` in an isolated environment. See [deployment details](README.md#3-首装与部署).
-
-Never mount a PG16 data volume into PG17 or replay `deploy/bootstrap-postgres.sql` on an existing installation. Stop writes, back up the database and original files with their manifests, and verify incremental migrations in each domain separately. Keep keys separate. Enterprise packages require an approved signed distribution and do not use public update feeds.
-
-Managed knowledge chat requires `managed-v1` on both ends. Older clients must upgrade before asking or reopening a managed turn (HTTP 426); incompatible inventories must not fall back to personal models. The Haoz and upstream enterprise configurations have different app IDs. Do not treat them as interchangeable upgrades. The development build is not an approved installer. See the [compatibility and license checklist](README.md#3-首装与部署) before testing a supported upgrade.
-
-### 4. Run Backend (`1024`), Admin Console (`8081`), and Client (`5173`)
+Start the backend in the same terminal. On subsequent starts, reload the runtime configuration and start the service without repeating the database initialization.
 
 ```bash
-# Backend
-set -a && source .env && set +a
 mvn -f backend/pom.xml -DskipTests package
 java -jar backend/sa-admin/target/sa-admin-dev-1.0.0-SNAPSHOT.jar
-
-# Admin Web (in a new terminal)
-cd admin-web && pnpm install && pnpm run dev
-
-# Client Web (in a new terminal)
-cd client && pnpm install && pnpm --dir apps/app run dev
 ```
 
----
+The backend defaults to `http://127.0.0.1:1024`. Development API documentation is available at `/doc.html`.
 
-## Verification & Compliance Gates
+### 3. Start the admin console
+
+In a new terminal, run the following commands. Open `http://localhost:8081` and sign in as the console administrator. Select an organization, connect an upstream provider, publish a model and give a test member access.
 
 ```bash
-# 1. MIT compliance scan (zero ee/, zero @openwork-ee/, zero official telemetry)
-node client/scripts/check-mit-compliance.mjs
-
-# 2. Backend suite and Maven license screening (isolated environment only)
-set -a && source .env && set +a
-mvn -f backend/pom.xml -pl sa-admin -am test
-python3 scripts/check-maven-licenses.py
-
-# 3. Client TypeScript typecheck & RelayClient unit tests
-cd client/apps/app && pnpm typecheck && node --test tests/relay-client.test.ts
-
-# 4. Admin console production build
-cd admin-web && pnpm run build:prod
+pnpm --dir admin-web install
+pnpm --dir admin-web run dev
 ```
 
----
+### 4. Start the employee client
+
+Install the client dependencies and launch Electron in another terminal. The desktop development script starts Vite when needed. Sign in as the organization owner or an invited employee and select a workspace.
+
+```bash
+pnpm --dir client install
+OPENWORK_DEN_BASE_URL=http://127.0.0.1:1024 pnpm --dir client/apps/desktop run dev
+```
+
+For a web preview, run the following command separately after installing client dependencies. The default port is `5173`. Connect to a workspace server to create a full session. If the development build has no `openwork://` handler, copy the one-time sign-in code from the authentication page and paste it into the client. Keep that code private.
+
+```bash
+pnpm --dir client/apps/app run dev:web
+```
+
+## Production deployment
+
+### Install in a new environment
+
+The [production Compose file](./deploy/docker-compose.prod.yml) targets a clean, independent installation. Use a separate environment file, project name and data volumes. Map older `OPENWORK_DB_*`, `OPENWORK_REDIS_*`, `OPENWORK_PG_*` and `OPENWORK_ADMIN_INIT_*` variables using the [current template](./.env.example). Set a Redis password. Point `HAOZ_TLS_DIR` to a directory containing `fullchain.pem` and `privkey.pem`, and `HAOZ_POLICY_DIR` to a controlled, read-only policy directory.
+
+Prepare the production `.env` in a separate deployment checkout. Test initialization in disposable containers first. Start the production stack only after the checks pass.
+
+```bash
+node scripts/check-production-deployment.mjs --integration
+docker compose -p haoz-prod --env-file .env -f deploy/docker-compose.prod.yml up -d --build --wait
+```
+
+Expose HTTPS only. Check `/admin/`, `/api/login/getCaptcha`, authenticated routes under `/admin/openwork/` and `/login`. Exercise the actual sign-in callback, code exchange, file upload and streaming through `/v1/kb/ask`. Verify the owner account and remove bootstrap passwords after installation.
+
+### Inference and retention
+
+Knowledge chat is off by default. After enabling it for an organization, configure `openwork.kb.retention.days[organizationId]` and `openwork.kb.inference.rules` in the policy directory’s `application-prod.yaml`. Specify organization, collection, data classification, purpose, provider, model and destination. Only send content to approved destinations. Test retrieval, questions, history and revocation with authorized and unauthorized members before rollout.
+
+### Upgrades, backups and desktop compatibility
+
+- [Bootstrap SQL](./deploy/bootstrap-postgres.sql) is for empty PG17 volumes. The runtime account does not run DDL. Isolate failed volumes. Never mount an existing PG16 volume directly or discard the original volume. Plan a write freeze, backups, incremental migrations by schema and a recovery rehearsal for existing installations.
+- Keep a single backend writer. Back up the database, `/app/kb-files` and file location manifest together. Store keys separately. Any rollback target must enforce current permissions.
+- Even when both sides support `managed-v1`, check organization flags, grants and acknowledgements. Older clients missing `X-Work-Contract: managed-v1` receive HTTP 426 for questions and history. A new client stops on an incompatible manifest without reusing old grants or switching to a personal model.
+- Use the [Haoz desktop build configuration](./client/apps/desktop/electron-builder.haoz.yml). Its app ID differs from `electron-builder.enterprise.yml`. The packages are not interchangeable for upgrades. The previous supported release remains unconfirmed. Use approved signed packages, keep public updates disabled and reserve `0.0.0-dev` for development.
+- During a pilot, record domain and certificate checks, OS and architecture, versions, package provenance and signature results. Verify sign-in callbacks, settings after restart, upgrades and data handling after uninstall on real endpoints. Web screenshots do not establish desktop release readiness.
+
+## Verification
+
+After installing both sets of dependencies, run the client license checks, deployment checks, workspace checks and both builds. Install Helm to include chart rendering in the client checks.
+
+```bash
+node client/scripts/check-mit-compliance.mjs
+node scripts/check-production-deployment.mjs
+pnpm --dir client run check
+pnpm --dir client/apps/app run build
+pnpm --dir admin-web run typecheck
+pnpm --dir admin-web run build:prod
+```
+
+Load dedicated test settings for an **initialized, isolated test environment** before running the backend suite and Maven dependency license screening. Never point the tests at production.
+
+```bash
+mvn -f backend/pom.xml -pl sa-admin -am test
+python3 scripts/check-maven-licenses.py
+```
+
+With the same sample data, verify that an authorized employee can open the source, an unauthorized or revoked member cannot read it, and an administrator can match usage to the run ID. In legacy mode, also verify one-time approval, denial and what the requester sees.
 
 ## Roadmap
 
-- [x] **V1.0 · Enterprise Control Plane**: Multi-tenant orgs, Password/OTP/OIDC SSO, desktop policies, managed MCP (SSRF-safe discovery, shared/member OAuth), enterprise plugin marketplace, library sync, tool approvals, audit logs.
-- [x] **V1.0 · Multi-Protocol AI Gateway**: OpenAI Chat/Responses, Anthropic, Gemini streaming passthrough, one-click model discovery, fine-grained access rules, member OAuth upstream credentials, multi-upstream fallback, online master key rotation, quotas & reset approvals.
-- [x] **V1.5 · Console Redesign & DeepSeek-Style Usage Governance**: De-templated UI, 4 switchable enterprise themes, 2.5D holographic login, dual-side usage analytics with ECharts trends, CNY/USD toggle, and CSV export.
-- [x] **V1.6 · Endpoint Device Management & WebSocket Reverse Relay**: Auto-registration & 10-minute online window, org remote-access ceiling, Spring WebSocket `/v1/relay/ws` + Redis Pub/Sub cross-node routing, SSE dispatch, admin Ping probe, and instant force-disconnect closed loop.
-- [ ] **V2.0 · Permission-Aware Enterprise Knowledge Base & Long-Term Memory (Planned)**: Company-wide knowledge hub built on PostgreSQL 17 + `pgvector` hybrid retrieval (Vector + BM25 RRF) with tenant/role pre-filtering, verifiable source citations, built-in MCP exposure, and cross-device personal long-term memory.
-- [ ] **V2.1 · AI Gateway Guardrails & Cost Optimization (Planned)**: Streaming bidirectional DLP masking for everyday office safety (auto-masking PII & secrets with seamless sliding-window restoration), prompt-injection & custom enterprise keyword filtering, Redis semantic caching, and end-to-end Tracing.
-- [ ] **V2.2 · Natural-Language Business Analytics (Governed Text-to-SQL) (Planned)**: Enables non-technical teams (ops, product, leadership) to query business metrics in plain language via read-only MySQL/PG connections, SQL AST read-only validation, schema metadata injection, and auto-`LIMIT` guardrails exposed over MCP.
-- [ ] **V2.3 · Enterprise Expert Marketplace & Feishu/WeCom Bots (Planned)**: Turn recurring workflows (weekly reports, meeting notes, contract review) into one-click role experts / digital workers with Human-in-the-Loop approval resume and Feishu/WeCom bots powered by the WebSocket reverse relay.
-- [ ] **V3.0 · Cloud Sandboxes & Model Eval Center (Long-Term)**: Cloud container sandboxes, 24/7 scheduled automations, and automated multi-model evaluation (Eval).
+- **Managed pilot** covers knowledge chat, citations, templates, script-free skills, sync acknowledgements and cost review. Organization settings control availability.
+- **Further validation** is needed for natural-language data queries and knowledge graphs. Both have partial implementations and remain outside the managed workflow shown here. Desktop signing, upgrades and recovery need endpoint testing.
+- **Future directions** include cross-device memory, sensitive data controls, more workplace integrations and model evaluation. No release date or version is committed here.
 
----
+## License and acknowledgements
 
-## Open-Source Compliance & Acknowledgments
+Haoz Work uses the [MIT license](./LICENSE). The client builds on the MIT portions of [OpenWork](https://github.com/different-ai/openwork), retains the [client license](./client/LICENSE) and excludes the upstream `ee/` directory. The Java backend and admin console build on [SmartAdmin](https://github.com/1024-lab/smart-admin). The root license records the upstream revisions and copyright notices.
 
-Licensed under the **MIT License** with strict clean-room boundaries:
-
-- Thanks to [**different-ai/openwork**](https://github.com/different-ai/openwork) (MIT) for the desktop AI Agent workbench UI and local engine architecture. Only its pure-MIT client is used; all `ee/` code is physically removed.
-- Thanks to [**1024-lab/smart-admin**](https://github.com/1024-lab/smart-admin) (MIT) for the Java 17 + Spring Boot 3 + Vue 3 enterprise admin foundation.
+Distributions must retain applicable licenses and third-party notices for the dependencies they ship, including Apache Commons CSV 1.11.0 (Apache-2.0) and eventsource-parser 3.1.1 (MIT). Manually review dependencies whose licenses the scanner cannot identify.

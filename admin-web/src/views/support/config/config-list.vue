@@ -66,7 +66,7 @@
           v-model:pageSize="queryForm.pageSize"
           :total="total"
           @change="ajaxQuery"
-          :show-total="(total) => `共${total}条`"
+          :show-total="(total: number) => `共${total}条`"
         />
       </div>
     </a-card>
@@ -168,7 +168,7 @@
   // ------------------------- 表单操作 弹窗 ------------------------------
 
   const configFormModal = ref();
-  function toEditOrAdd(rowData) {
+  function toEditOrAdd(rowData?: object) {
     configFormModal.value.showModal(rowData);
   }
 

@@ -12,8 +12,8 @@ export const smartSentry = {
     /**
      * sentry 主动上报
      */
-    captureError: (error) => {
-        if (error.config && error.data && error && error.headers && error.request && error.status) {
+    captureError: (error: unknown) => {
+        if (error && typeof error === 'object' && 'config' in error && 'headers' in error) {
             return;
         }
         // Sentry.captureException(error);

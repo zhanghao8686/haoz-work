@@ -31,7 +31,7 @@
   </a-card>
 
   <a-card title="阅读记录" size="small" class="smart-margin-top10" :bordered="false">
-    <HelpDocViewRecordList ref="helpDocViewRecordListRef" :helpDocId="route.query.helpDocId" />
+    <HelpDocViewRecordList ref="helpDocViewRecordListRef" :helpDocId="String(route.query.helpDocId ?? '')" />
   </a-card>
 
   <!-- 预览附件 -->
@@ -39,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { HelpDoc } from '/@/types/admin';
 import { onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import HelpDocViewRecordList from './components/help-doc-view-record-list.vue';
@@ -49,12 +50,11 @@ import { smartSentry } from '/@/lib/smart-sentry';
 
 const route = useRoute();
 
-const activeKey = ref(1);
 
-const helpDocDetail = ref({});
+const helpDocDetail = ref<Partial<HelpDoc>>({});
 
 onMounted(() => {
-  if (route.query.helpDocId) {
+  if (String(route.query.helpDocId ?? '')) {
     queryHelpDocDetail();
   }
 });
@@ -65,7 +65,7 @@ const helpDocViewRecordListRef = ref();
 async function queryHelpDocDetail() {
   try {
     SmartLoading.show();
-    const result = await helpDocApi.view(route.query.helpDocId);
+    const result = await helpDocApi.view(String(route.query.helpDocId ?? ''));
     helpDocDetail.value = result.data;
 
     helpDocViewRecordListRef.value.onSearch();
@@ -78,9 +78,6 @@ async function queryHelpDocDetail() {
 
 // 预览附件
 const filePreviewRef = ref();
-function onPrevFile(fileItem) {
-  filePreviewRef.value.showPreview(fileItem);
-}
 
 // 打印
 function print() {
@@ -89,7 +86,8 @@ function print() {
   let eprnstr = '<!--endprint-->';
   let prnhtml = bdhtml.substr(bdhtml.indexOf(sprnstr));
   prnhtml = prnhtml.substring(0, prnhtml.indexOf(eprnstr));
-  let newWin = window.open(''); //新打开一个空窗口
+  const newWin = window.open('');
+    if (!newWin) return; //新打开一个空窗口
   newWin.document.body.innerHTML = prnhtml;
   newWin.document.close(); //在IE浏览器中使用必须添加这一句
   newWin.focus(); //在IE浏览器中使用必须添加这一句

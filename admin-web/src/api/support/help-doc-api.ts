@@ -11,32 +11,32 @@ import { postRequest, getRequest } from '/@/lib/axios';
 
 export const helpDocApi = {
   // 【管理】帮助文档-分页查询 @author zhuoda
-  query: (param) => {
+  query: (param: Record<string, unknown>) => {
     return postRequest('/support/helpDoc/query', param);
   },
 
   //【管理】帮助文档-更新 @author zhuoda
-  update: (param) => {
+  update: (param: Record<string, unknown>) => {
     return postRequest('/support/helpDoc/update', param);
   },
 
   // 【管理】帮助文档-添加 @author zhuoda
-  add: (param) => {
+  add: (param: Record<string, unknown>) => {
     return postRequest('/support/helpDoc/add', param);
   },
 
   //【管理】帮助文档-删除 @author zhuoda
-  delete: (helpDocId) => {
+  delete: (helpDocId: string | number) => {
     return getRequest(`/support/helpDoc/delete/${helpDocId}`);
   },
 
   //【管理】帮助文档-获取详情 @author zhuoda
-  getDetail: (helpDocId) => {
+  getDetail: (helpDocId: string | number) => {
     return getRequest(`/support/helpDoc/getDetail/${helpDocId}`);
   },
 
   //【管理】帮助文档-根据关联id查询 @author zhuoda
-  queryHelpDocByRelationId: (relationId) => {
+  queryHelpDocByRelationId: (relationId: string | number) => {
     return getRequest(`/support/helpDoc/queryHelpDocByRelationId/${relationId}`);
   },
 
@@ -48,12 +48,12 @@ export const helpDocApi = {
   },
 
   //【用户】帮助文档-查询全部 @author zhuoda
-  view(helpDocId) {
+  view(helpDocId: number | string) {
     return getRequest(`/support/helpDoc/user/view/${helpDocId}`);
   },
 
   //【用户】帮助文档-查询 查看记录 @author zhuoda
-  queryViewRecord(param) {
+  queryViewRecord(param: Record<string, unknown>) {
     return postRequest('/support/helpDoc/user/queryViewRecord', param);
   },
 };

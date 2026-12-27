@@ -52,8 +52,8 @@
 
   const appConfigStore = useAppConfigStore();
 
-  const antdLocale = computed(() => messages[appConfigStore.language].antdLocale);
-  const dayjsLocale = computed(() => messages[appConfigStore.language].dayjsLocale);
+  const antdLocale = computed(() => messages[appConfigStore.language === 'en_US' ? 'en_US' : 'zh_CN'].antdLocale);
+  const dayjsLocale = computed(() => messages[appConfigStore.language === 'en_US' ? 'en_US' : 'zh_CN'].dayjsLocale);
   dayjs.locale(dayjsLocale.value);
 
   // 全局 loading

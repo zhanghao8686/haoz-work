@@ -61,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { Catalog, HelpDoc, EntityId } from '/@/types/admin';
   import _ from 'lodash';
   import { computed, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
@@ -71,7 +72,6 @@
   import { helpDocCatalogApi } from '/@/api/support/help-doc-catalog-api';
   import logoImg from '/@/assets/images/logo/smart-admin-logo-white.png';
   import { SmartLoading } from '/@/components/framework/smart-loading';
-  import { HOME_PAGE_NAME } from '/@/constants/system/home-const';
   import watermark from '../lib/smart-watermark';
   import { useUserStore } from '/@/store/modules/system/user';
   import HeaderAvatar from './components/header-user-space/header-avatar.vue';
@@ -87,15 +87,12 @@
   };
   const router = useRouter();
   const route = useRoute();
-  function goHome() {
-    router.push({ name: HOME_PAGE_NAME });
-  }
 
   // ----------------------- 选中 节点 -----------------------------
-  const expandedKeys = ref([]);
-  const selectedKeys = ref([]);
+  const expandedKeys = ref<EntityId[]>([]);
+  const selectedKeys = ref<EntityId[]>([]);
 
-  function selectHelpDoc(selectedKeys) {
+  function selectHelpDoc(selectedKeys: string[]) {
     let key = selectedKeys[0];
     if (key.indexOf(TYPE_CATALOG_PREFIX) > -1) {
       return;
@@ -106,7 +103,7 @@
   }
 
   // 更新展开节点
-  function updateExpandedKeys(helpDocId, helpDocList, catalogList) {
+  function updateExpandedKeys(helpDocId: number | string, helpDocList: HelpDoc[], catalogList: Catalog[]) {
     expandedKeys.value = [TYPE_HELP_DOC_PREFIX + helpDocId];
     selectedKeys.value = [TYPE_HELP_DOC_PREFIX + helpDocId];
 
@@ -135,12 +132,11 @@
   // ----------------------- 帮助文档 目录 树 -----------------------------
   onMounted(queryHelpDocTree);
 
-  const helpDocTreeData = ref([]);
+  const helpDocTreeData = ref<HelpNode[]>([]);
 
   const TYPE_CATALOG_PREFIX = 'catalog_';
   const TYPE_HELP_DOC_PREFIX = 'help_doc_';
   //目录默认id为0
-  const HELP_DOC_CATALOG_PARENT_ID = 0;
   //查询帮助文档树形结构
   async function queryHelpDocTree() {
     SmartLoading.show();
@@ -172,7 +168,7 @@
       }
 
       //更新展开节点
-      updateExpandedKeys(route.query.helpDocId, helpDocList, catalogList);
+      if (typeof route.query.helpDocId === 'string') updateExpandedKeys(Number(route.query.helpDocId), helpDocList, catalogList);
     } catch (e) {
       smartSentry.captureError(e);
     } finally {
@@ -181,9 +177,20 @@
   }
 
   // 记录第一个树
-  let firstHelpDocId = null;
+  let firstHelpDocId: EntityId | null = null;
   // 构建目录树
-  function buildHelpDocCatalogTree(data, parentId, helpDocMap) {
+  interface HelpNode {
+    parentId?: number;
+    key: string;
+    sort: number;
+    helpDocId?: number;
+    helpDocCatalogId: number;
+    isLeaf?: boolean;
+    children?: HelpNode[];
+  }
+
+  /** 合并目录及其下的帮助文档。 */
+  function buildHelpDocCatalogTree(data: HelpNode[], parentId: number, helpDocMap: Map<number, HelpNode[]>): HelpNode[] {
     let children = data.filter((e) => e.parentId === parentId) || [];
     //排序
     children = _.sortBy(children, (e) => e.sort);
@@ -193,7 +200,7 @@
       //排序
       helpDocList = _.sortBy(helpDocList, (e) => e.sort);
       if (!firstHelpDocId) {
-        firstHelpDocId = helpDocList[0].helpDocId;
+        firstHelpDocId = helpDocList[0]?.helpDocId ?? null;
       }
       children.push(...helpDocList);
     }

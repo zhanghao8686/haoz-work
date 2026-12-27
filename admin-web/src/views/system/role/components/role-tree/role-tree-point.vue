@@ -18,9 +18,10 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
   const props = defineProps({
     tree: {
-      type: Array,
+      type: Array as import('vue').PropType<MenuItem[]>,
       default: () => [],
     },
     index: {

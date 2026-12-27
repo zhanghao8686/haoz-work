@@ -52,14 +52,14 @@
       <!--中间内容-->
       <a-layout-content class="admin-layout-content" id="smartAdminLayoutContent">
         <!--不keepAlive的iframe使用单个iframe组件-->
-        <IframeIndex v-show="iframeNotKeepAlivePageFlag" :key="route.name" :name="route.name" :url="route.meta.frameUrl" />
+        <IframeIndex v-show="iframeNotKeepAlivePageFlag" :key="String(route.name)" :name="String(route.name)" :url="String(route.meta.frameUrl ?? '')" />
         <!--keepAlive的iframe 每个页面一个iframe组件-->
         <IframeIndex
           v-for="item in keepAliveIframePages"
           v-show="route.name == item.name"
           :key="item.name"
-          :name="item.name"
-          :url="item.meta.frameUrl"
+          :name="String(item.name)"
+          :url="String(item.meta?.frameUrl ?? '')"
         />
         <!--非iframe使用router-view-->
         <div
@@ -69,7 +69,7 @@
         >
           <router-view v-slot="{ Component }">
             <keep-alive :include="keepAliveIncludes">
-              <component :is="Component" :key="route.name" />
+              <component :is="Component" :key="String(route.name)" />
             </keep-alive>
           </router-view>
         </div>
@@ -107,9 +107,7 @@
   const windowHeight = ref(window.innerHeight);
 
   //主题颜色
-  const theme = computed(() => useAppConfigStore().$state.sideMenuTheme);
   //是否显示标签页
-  const pageTagFlag = computed(() => useAppConfigStore().$state.pageTagFlag);
   // 是否显示帮助文档
   const helpDocFlag = computed(() => useAppConfigStore().$state.helpDocExpandFlag);
   // 是否显示页脚
@@ -146,15 +144,16 @@
 
   function sizeComputed() {
     const tagParentElement = document.querySelector('.location-breadcrumb');
-    const tagsElement = tagParentElement.querySelector('.ant-tabs-nav-list');
+    const tagsElement = tagParentElement?.querySelector('.ant-tabs-nav-list');
     const parentElement = document.querySelector('.smart-layout-header-user');
-    const rightElement = document.querySelector('.smart-layout-header-right');
+    const rightElement = document.querySelector<HTMLElement>('.smart-layout-header-right');
+    if (!rightElement || !parentElement) return;
     rightWidth.value = rightElement.offsetWidth;
-    let ro = new ResizeObserver((e) => {
+    let ro = new ResizeObserver((_e) => {
       rightWidth.value = rightElement.offsetWidth + 10;
     });
     ro.observe(rightElement);
-    ro.observe(tagsElement);
+    if (tagsElement) ro.observe(tagsElement);
     ro.observe(parentElement);
   }
 

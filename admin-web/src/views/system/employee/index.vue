@@ -31,20 +31,8 @@
   const departmentTree = ref();
 
   // 部门 面包屑
-  const breadcrumb = computed(() => {
-    if (departmentTree.value) {
-      return departmentTree.value.breadcrumb;
-    }
-    return [];
-  });
 
   // 当前选中部门的孩子
-  const selectedDepartmentChildren = computed(() => {
-    if (departmentTree.value) {
-      return departmentTree.value.selectedDepartmentChildren;
-    }
-    return [];
-  });
 
   // 当前选中的部门id
   const selectedDepartmentId = computed(() => {

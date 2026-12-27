@@ -54,7 +54,7 @@
   // 是否展示
   const visible = ref(false);
 
-  function showModal(rowData) {
+  function showModal(rowData: object) {
     Object.assign(form, formDefault);
     if (rowData) {
       Object.assign(form, rowData);
@@ -87,7 +87,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

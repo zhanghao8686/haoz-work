@@ -66,6 +66,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { EntityId, Catalog } from '/@/types/admin';
   import { ExclamationCircleOutlined } from '@ant-design/icons-vue';
   import { ref } from 'vue';
   import { onUnmounted, watch } from 'vue';
@@ -105,9 +106,9 @@
   // ----------------------- 目录树的展示 ---------------------
   const topHelpDocCatalogId = ref();
   // 所有目录列表
-  const helpDocCatalogList = ref([]);
+  const helpDocCatalogList = ref<Catalog[]>([]);
   // 目录树形数据
-  const helpDocCatalogTreeData = ref([]);
+  const helpDocCatalogTreeData = ref<Catalog[]>([]);
   // 存放目录id和目录，用于查找
   const idInfoMap = ref(new Map());
   // 是否显示排序字段
@@ -132,7 +133,7 @@
     helpDocCatalogList.value = data;
     helpDocCatalogTreeData.value = buildHelpDocCatalogTree(data, HELP_DOC_CATALOG_PARENT_ID);
 
-    data.forEach((e) => {
+    data.forEach((e: Catalog) => {
       idInfoMap.value.set(e.helpDocCatalogId, e);
     });
 
@@ -144,10 +145,10 @@
   }
 
   // 构建目录树
-  function buildHelpDocCatalogTree(data, parentId) {
-    let children = data.filter((e) => e.parentId === parentId) || [];
+  function buildHelpDocCatalogTree(data: Catalog[], parentId: number | string) {
+    let children = data.filter((e: Catalog) => e.parentId === parentId) || [];
     children = _.sortBy(children, (e) => e.sort);
-    children.forEach((e) => {
+    children.forEach((e: Catalog) => {
       e.children = buildHelpDocCatalogTree(data, e.helpDocCatalogId);
     });
     updateHelpDocCatalogPreIdAndNextId(children);
@@ -155,7 +156,7 @@
   }
 
   // 更新树的前置id和后置id
-  function updateHelpDocCatalogPreIdAndNextId(data) {
+  function updateHelpDocCatalogPreIdAndNextId(data: Catalog[]) {
     for (let index = 0; index < data.length; index++) {
       if (index === 0) {
         data[index].nextId = data.length > 1 ? data[1].helpDocCatalogId : undefined;
@@ -174,20 +175,20 @@
   }
 
   // ----------------------- 树的选中 ---------------------
-  const selectedKeys = ref([]);
-  const checkedKeys = ref([]);
-  const breadcrumb = ref([]);
+  const selectedKeys = ref<EntityId[]>([]);
+  const checkedKeys = ref<EntityId[]>([]);
+  const breadcrumb = ref<string[]>([]);
   const currentSelectedHelpDocCatalogId = ref();
-  const selectedHelpDocCatalogChildren = ref([]);
+  const selectedHelpDocCatalogChildren = ref<Catalog[]>([]);
 
   helpDocCatalogEmitter.on('selectTree', selectTree);
 
-  function selectTree(id) {
+  function selectTree(id: number | string) {
     selectedKeys.value = [id];
     treeSelectChange(selectedKeys.value);
   }
 
-  function treeSelectChange(idList) {
+  function treeSelectChange(idList: (string | number)[]) {
     if (_.isEmpty(idList)) {
       breadcrumb.value = [];
       selectedHelpDocCatalogChildren.value = [];
@@ -195,7 +196,7 @@
     }
     let id = idList[0];
     selectedHelpDocCatalogChildren.value = helpDocCatalogList.value.filter((e) => e.parentId === id);
-    let filterHelpDocCatalogList = [];
+    let filterHelpDocCatalogList: Catalog[] = [];
     recursionFilterHelpDocCatalog(filterHelpDocCatalogList, id, true);
     breadcrumb.value = filterHelpDocCatalogList.map((e) => e.name);
   }
@@ -221,7 +222,7 @@
     }
     // 筛选出名称符合的目录
     let filterDepartmenet = originData.filter((e) => e.name.indexOf(keywords.value) > -1);
-    let filterHelpDocCatalogList = [];
+    let filterHelpDocCatalogList: Catalog[] = [];
     // 循环筛选出的目录 构建目录树
     filterDepartmenet.forEach((e) => {
       recursionFilterHelpDocCatalog(filterHelpDocCatalogList, e.helpDocCatalogId, false);
@@ -231,9 +232,9 @@
   }
 
   // 根据ID递归筛选目录
-  function recursionFilterHelpDocCatalog(resList, id, unshift) {
+  function recursionFilterHelpDocCatalog(resList: Catalog[], id: number | string, unshift: boolean) {
     let info = idInfoMap.value.get(id);
-    if (!info || resList.some((e) => e.helpDocCatalogId === id)) {
+    if (!info || resList.some((e: Catalog) => e.helpDocCatalogId === id)) {
       return;
     }
     if (unshift) {
@@ -250,7 +251,7 @@
   const helpDocCatalogFormModal = ref();
 
   // 添加
-  function addHelpDocCatalog(e) {
+  function addHelpDocCatalog(e: Catalog) {
     let data = {
       helpDocCatalogId: 0,
       name: '',
@@ -269,13 +270,13 @@
     helpDocCatalogFormModal.value.showModal(data);
   }
   // 编辑
-  function updateHelpDocCatalog(e) {
+  function updateHelpDocCatalog(e: Catalog) {
     currentSelectedHelpDocCatalogId.value = e.helpDocCatalogId;
     helpDocCatalogFormModal.value.showModal(e);
   }
 
   // 删除
-  function deleteHelpDocCatalog(id) {
+  function deleteHelpDocCatalog(id: number | string) {
     Modal.confirm({
       title: '提醒',
       icon: createVNode(ExclamationCircleOutlined),

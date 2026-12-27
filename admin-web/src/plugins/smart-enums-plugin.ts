@@ -14,7 +14,16 @@ import { FLAG_NUMBER_ENUM } from '/@/constants/common-const';
 import { SmartEnum, SmartEnumWrapper, SmartEnumItem, SmartEnumPlugin } from '/@/types/smart-enum';
 
 export default {
-  install: <T>(app: App, smartEnumWrapper: SmartEnumWrapper<T>): void => {
+  install: (app: App, constants: Record<string, unknown>): void => {
+    // 常量表还包含字典编码等普通对象，只向枚举插件注册具有值和描述的条目。
+    const smartEnumWrapper: SmartEnumWrapper<unknown> = {};
+    for (const [name, group] of Object.entries(constants)) {
+      if (!group || typeof group !== 'object') continue;
+      const entries = Object.entries(group).filter(([, item]) =>
+        item && typeof item === 'object' && 'value' in item && typeof item.desc === 'string'
+      );
+      if (entries.length) smartEnumWrapper[name] = Object.fromEntries(entries);
+    }
     const smartEnumPlugin = {} as SmartEnumPlugin;
     /**
      * 根据枚举值获取描述
@@ -32,7 +41,7 @@ export default {
         value = value ? FLAG_NUMBER_ENUM.TRUE.value : FLAG_NUMBER_ENUM.FALSE.value;
       }
 
-      let smartEnum: SmartEnum<T> = smartEnumWrapper[constantName];
+      let smartEnum: SmartEnum<unknown> = smartEnumWrapper[constantName];
       for (let item in smartEnum) {
         if (smartEnum[item].value === value) {
           return smartEnum[item].desc;

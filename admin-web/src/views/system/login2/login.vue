@@ -99,6 +99,7 @@
 
   const loginForm = reactive({
     loginName: 'admin',
+    emailCode: '',
     password: '',
     captchaCode: '',
     captchaUuid: '',
@@ -149,7 +150,7 @@
         buildRoutes();
         router.push('/home');
       } catch (e) {
-        if (e.data && e.data.code !== 0) {
+        if (e && typeof e === 'object' && 'data' in e && e.data && typeof e.data === 'object' && 'code' in e.data && e.data.code !== 0) {
           loginForm.captchaCode = '';
           getCaptcha();
         }
@@ -174,8 +175,8 @@
     }
   }
 
-  let refreshCaptchaInterval = null;
-  function beginRefreshCaptchaInterval(expireSeconds) {
+  let refreshCaptchaInterval: ReturnType<typeof setInterval> | null = null;
+  function beginRefreshCaptchaInterval(expireSeconds: number) {
     if (refreshCaptchaInterval === null) {
       refreshCaptchaInterval = setInterval(getCaptcha, (expireSeconds - 5) * 1000);
     }
@@ -199,7 +200,7 @@
   let emailCodeTips = ref('获取邮箱验证码');
   let emailCodeButtonDisabled = ref(false);
   // 定时器
-  let countDownTimer = null;
+  let countDownTimer: ReturnType<typeof setInterval> | null = null;
   // 开始倒计时
   function runCountDown() {
     emailCodeButtonDisabled.value = true;
@@ -210,7 +211,7 @@
         countDown--;
         emailCodeTips.value = `${countDown}秒后重新获取`;
       } else {
-        clearInterval(countDownTimer);
+        if (countDownTimer) clearInterval(countDownTimer);
         emailCodeButtonDisabled.value = false;
         emailCodeTips.value = '获取验证码';
       }
@@ -231,7 +232,7 @@
   async function sendSmsCode() {
     try {
       SmartLoading.show();
-      let result = await loginApi.sendLoginEmailCode(loginForm.loginName);
+      await loginApi.sendLoginEmailCode(loginForm.loginName);
       message.success('验证码发送成功!请登录邮箱查看验证码~');
       runCountDown();
     } catch (e) {

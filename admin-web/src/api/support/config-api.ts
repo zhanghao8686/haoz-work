@@ -11,19 +11,19 @@ import { postRequest, getRequest } from '/@/lib/axios';
 
 export const configApi = {
   // 分页查询 @author 卓大
-  queryList: (param) => {
+  queryList: (param: Record<string, unknown>) => {
     return postRequest('/support/config/query', param);
   },
   // 添加配置参数 @author 卓大
-  addConfig: (param) => {
+  addConfig: (param: Record<string, unknown>) => {
     return postRequest('/support/config/add', param);
   },
   // 修改配置参数 @author 卓大
-  updateConfig: (param) => {
+  updateConfig: (param: Record<string, unknown>) => {
     return postRequest('/support/config/update', param);
   },
   // 查询配置详情 @author 卓大
-  queryByKey: (param) => {
+  queryByKey: (param: Record<string, unknown>) => {
     return getRequest(`/support/config/queryByKey?configKey=${param}`);
   },
 };

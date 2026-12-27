@@ -39,6 +39,7 @@
   <ToBeDoneModal ref="toBeDoneModalRef" @addToBeDone="addToBeDone" />
 </template>
 <script setup lang="ts">
+  import type { Todo } from '/@/types/admin';
   import DefaultHomeCard from '/@/views/system/home/components/default-home-card.vue';
   import ToBeDoneModal from './to-be-done-modal.vue';
   import localKey from '/@/constants/local-storage-key-const';
@@ -47,7 +48,7 @@
   import { computed, ref, onMounted } from 'vue';
   import { Modal } from 'ant-design-vue';
 
-  let toBeDoneList = ref([]);
+  let toBeDoneList = ref<Todo[]>([]);
 
   onMounted(() => {
     initTaskList();
@@ -68,12 +69,12 @@
     return toBeDoneList.value.filter((e) => e.doneFlag);
   });
 
-  function handleCheckbox(e) {
+  function handleCheckbox(_e: unknown) {
     localSave(localKey.TO_BE_DONE, JSON.stringify(toBeDoneList.value));
     useUserStore().toBeDoneCount = toDoList.value.length;
   }
 
-  function itemStar(data) {
+  function itemStar(data: Todo) {
     data.starFlag = !data.starFlag;
     // 将取消 star 的删除掉
     const index = toBeDoneList.value.findIndex((item) => item.title === data.title);
@@ -98,13 +99,13 @@
   }
 
   // 添加待办工作
-  function addToBeDone(data) {
+  function addToBeDone(data: Todo) {
     toBeDoneList.value.push(data);
     localSave(localKey.TO_BE_DONE, JSON.stringify(toBeDoneList.value));
     useUserStore().toBeDoneCount = toDoList.value.length;
   }
 
-  function toDelete(data) {
+  function toDelete(data: Todo) {
     if (!data.doneFlag) {
       Modal.confirm({
         title: '提示',
@@ -123,7 +124,7 @@
   }
 
   // 删除待办工作
-  function deleteToBeDone(data) {
+  function deleteToBeDone(data: Todo) {
     const index = toBeDoneList.value.findIndex((item) => item.title === data.title);
     toBeDoneList.value.splice(index, 1);
     localSave(localKey.TO_BE_DONE, JSON.stringify(toBeDoneList.value));

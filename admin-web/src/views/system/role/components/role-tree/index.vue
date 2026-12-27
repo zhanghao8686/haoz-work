@@ -30,7 +30,7 @@
 
   let roleStore = useRoleStore();
   let tree = ref();
-  let selectRoleId = inject('selectRoleId');
+  let selectRoleId = inject<import('vue').Ref<number>>('selectRoleId', ref(0));
 
   watch(selectRoleId, () => getRoleSelectedMenu(), {
     immediate: true,

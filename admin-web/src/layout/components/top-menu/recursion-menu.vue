@@ -33,6 +33,8 @@
   </a-menu>
 </template>
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
+  import type { EntityId } from '/@/types/admin';
   import _ from 'lodash';
   import { computed, ref, watch } from 'vue';
   import { useRoute } from 'vue-router';
@@ -47,11 +49,11 @@
 
   //展开的菜单
   let currentRoute = useRoute();
-  const selectedKeys = ref([]);
-  const openKeys = ref([]);
+  const selectedKeys = ref<EntityId[]>([]);
+  const openKeys = ref<EntityId[]>([]);
 
   // 页面跳转
-  function turnToPage(menu) {
+  function turnToPage(menu: MenuItem) {
     useUserStore().deleteKeepAliveIncludes(menu.menuId.toString());
     router.push({ path: menu.path });
   }

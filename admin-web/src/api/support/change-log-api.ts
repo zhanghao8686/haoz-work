@@ -11,35 +11,35 @@ export const changeLogApi = {
   /**
    * 分页查询  @author  卓大
    */
-  queryPage: (param) => {
+  queryPage: (param: Record<string, unknown>) => {
     return postRequest('/support/changeLog/queryPage', param);
   },
 
   /**
    * 增加  @author  卓大
    */
-  add: (param) => {
+  add: (param: Record<string, unknown>) => {
     return postRequest('/support/changeLog/add', param);
   },
 
   /**
    * 修改  @author  卓大
    */
-  update: (param) => {
+  update: (param: Record<string, unknown>) => {
     return postRequest('/support/changeLog/update', param);
   },
 
   /**
    * 删除  @author  卓大
    */
-  delete: (id) => {
+  delete: (id: string | number) => {
     return getRequest(`/support/changeLog/delete/${id}`);
   },
 
   /**
    * 批量删除  @author  卓大
    */
-  batchDelete: (idList) => {
+  batchDelete: (idList: Array<number | string>) => {
     return postRequest('/support/changeLog/batchDelete', idList);
   },
 };

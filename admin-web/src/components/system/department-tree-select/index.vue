@@ -24,6 +24,8 @@
   />
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
+  import type { MenuItem } from '/@/types/user';
   import { onMounted, ref } from 'vue';
   import _ from 'lodash';
   import { departmentApi } from '/@/api/system/department-api';
@@ -40,7 +42,7 @@
 
   const emit = defineEmits(['update:value']);
 
-  let treeData = ref([]);
+  let treeData = ref<MenuItem[]>([]);
   onMounted(queryDepartmentTree);
 
   async function queryDepartmentTree() {
@@ -48,7 +50,7 @@
     treeData.value = res.data;
   }
 
-  function onChange(e) {
+  function onChange(e: EntityId | EntityId[]) {
     emit('update:value', e);
   }
 

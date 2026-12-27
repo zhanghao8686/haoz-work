@@ -77,6 +77,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { EntityId, TableColumn } from '/@/types/admin';
   import { SmartLoading } from '/@/components/framework/smart-loading';
   import { tableColumnApi } from '/@/api/support/table-column-api';
   import { nextTick, ref } from 'vue';
@@ -91,10 +92,10 @@
   defineExpose({ show });
 
   // ---------------- 显示 / 隐藏 --------------------
-  let tableId = null;
+  let tableId: EntityId | null = null;
   const visible = ref(false);
   //显示
-  function show(columns, showTableId) {
+  function show(columns: TableColumn[], showTableId: number | string) {
     tableId = showTableId;
     visible.value = true;
     getUserTableColumns(tableId, _.cloneDeep(columns));
@@ -106,7 +107,7 @@
   }
   const saveFlag = ref(false);
   //获取用户的列数据
-  async function getUserTableColumns(tableId, columns) {
+  async function getUserTableColumns(tableId: number | string, columns: TableColumn[]) {
     if (!tableId) {
       return;
     }
@@ -134,7 +135,7 @@
     //将已经显示的展示出来
     for (const item of tableData.value) {
       if (item.showFlag) {
-        selectedRowKeyList.value.push(item.columnKey);
+        selectedRowKeyList.value.push((item.columnKey ?? item.dataIndex));
       }
     }
     if (saveFlag.value) {
@@ -147,7 +148,7 @@
   }
 
   // --------------------- 表格渲染 --------------------------------
-  const tableData = ref([]);
+  const tableData = ref<TableColumn[]>([]);
 
   const tableColumns = [
     {
@@ -170,7 +171,8 @@
   // --------------------- 表格移动【拖拽移动、上移、下移】 --------------------------------
   //初始化拖拽
   function initDrag() {
-    let tbody = document.querySelector('#smartTableColumnModalTable tbody');
+    let tbody = document.querySelector<HTMLElement>('#smartTableColumnModalTable tbody');
+    if (!tbody) return;
     Sortable.create(tbody, {
       animation: 300,
       dragClass: 'smart-ghost-class', //设置拖拽样式类名
@@ -178,7 +180,7 @@
       chosenClass: 'smart-ghost-class', //设置选中样式类名
       handle: '.handle',
       onEnd({ newIndex, oldIndex }) {
-        if (newIndex === oldIndex) {
+        if (newIndex === undefined || oldIndex === undefined || newIndex === oldIndex) {
           return;
         }
         moveTableData(oldIndex, newIndex);
@@ -186,7 +188,7 @@
     });
   }
   //上移
-  function up(oldIndex) {
+  function up(oldIndex: number) {
     let newIndex = oldIndex - 1;
     if (newIndex < 0) {
       return;
@@ -199,7 +201,7 @@
   }
 
   //下移
-  function down(oldIndex) {
+  function down(oldIndex: number) {
     let newIndex = oldIndex + 1;
     if (newIndex >= tableData.value.length) {
       return;
@@ -214,15 +216,15 @@
   }
 
   //移动表格数据
-  function moveTableData(oldIndex, newIndex) {
+  function moveTableData(oldIndex: number, newIndex: number) {
     const currRow = tableData.value.splice(oldIndex, 1)[0];
     tableData.value.splice(newIndex, 0, currRow);
   }
 
   // ----------- table 批量操作 start -----------
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
 
-  function onSelectChange(keyArray) {
+  function onSelectChange(keyArray: (string | number)[]) {
     selectedRowKeyList.value = keyArray;
   }
 
@@ -240,7 +242,7 @@
         (async () => {
           submitLoading.value = true;
           try {
-            await tableColumnApi.deleteColumns(tableId);
+            if (tableId != null) await tableColumnApi.deleteColumns(tableId);
             message.success('恢复默认成功');
             emit('change', []);
             hide();
@@ -263,14 +265,14 @@
       let columnList = [];
       for (let index = 0; index < tableData.value.length; index++) {
         let item = tableData.value[index];
-        let column = {
-          columnKey: item.columnKey,
+        let column: Partial<TableColumn> = {
+          columnKey: (item.columnKey ?? item.dataIndex),
           sort: index + 1,
         };
         if (item.width) {
           column.width = item.width;
         }
-        column.showFlag = selectedRowKeyList.value.indexOf(item.columnKey) > -1;
+        column.showFlag = selectedRowKeyList.value.indexOf((item.columnKey ?? item.dataIndex)) > -1;
         columnList.push(column);
       }
 

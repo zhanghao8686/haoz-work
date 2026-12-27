@@ -107,7 +107,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryData"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
 
@@ -117,6 +117,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { ChangeLog, EntityId } from '/@/types/admin';
   import { reactive, ref, onMounted } from 'vue';
   import { message, Modal } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -124,7 +125,6 @@
   import { PAGE_SIZE_OPTIONS } from '/@/constants/common-const';
   import { smartSentry } from '/@/lib/smart-sentry';
   import TableOperator from '/@/components/support/table-operator/index.vue';
-  import DictSelect from '/@/components/support/dict-select/index.vue';
   import SmartEnumSelect from '/@/components/framework/smart-enum-select/index.vue';
   import { defaultTimeRanges } from '/@/lib/default-time-ranges';
   import ChangeLogModal from './change-log-modal.vue';
@@ -184,10 +184,10 @@
 
   const queryFormState = {
     type: undefined, //更新类型:[1:特大版本功能更新;2:功能更新;3:bug修复]
-    keyword: undefined, //关键字
+    keyword: undefined as string | undefined, //关键字
     publicDate: [], //发布日期
-    publicDateBegin: undefined, //发布日期 开始
-    publicDateEnd: undefined, //发布日期 结束
+    publicDateBegin: undefined as string | undefined, //发布日期 开始
+    publicDateEnd: undefined as string | undefined, //发布日期 结束
     createTime: undefined, //创建时间
     link: undefined, //跳转链接
     pageNum: 1,
@@ -230,7 +230,7 @@
     }
   }
 
-  function onChangePublicDate(dates, dateStrings) {
+  function onChangePublicDate(_dates: unknown, dateStrings: string[]) {
     queryForm.publicDateBegin = dateStrings[0];
     queryForm.publicDateEnd = dateStrings[1];
   }
@@ -240,20 +240,20 @@
   // ---------------------------- 查看 ----------------------------
   const modalRef = ref();
 
-  function showModal(data) {
+  function showModal(data: ChangeLog) {
     modalRef.value.show(data);
   }
 
   // ---------------------------- 添加/修改 ----------------------------
   const formRef = ref();
 
-  function showForm(data) {
+  function showForm(data: ChangeLog) {
     formRef.value.show(data);
   }
 
   // ---------------------------- 单个删除 ----------------------------
   //确认删除
-  function onDelete(data) {
+  function onDelete(data: ChangeLog) {
     Modal.confirm({
       title: '提示',
       content: '确定要删除选吗?',
@@ -268,7 +268,7 @@
   }
 
   //请求删除
-  async function requestDelete(data) {
+  async function requestDelete(data: ChangeLog) {
     SmartLoading.show();
     try {
       await changeLogApi.delete(data.changeLogId);
@@ -284,9 +284,9 @@
   // ---------------------------- 批量删除 ----------------------------
 
   // 选择表格行
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
 
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 

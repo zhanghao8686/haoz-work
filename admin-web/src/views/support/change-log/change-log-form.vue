@@ -46,6 +46,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { ChangeLog } from '/@/types/admin';
   import { reactive, ref, nextTick } from 'vue';
   import _ from 'lodash';
   import { message } from 'ant-design-vue';
@@ -62,7 +63,7 @@
   // 是否显示
   const visibleFlag = ref(false);
 
-  function show(rowData) {
+  function show(rowData: ChangeLog) {
     Object.assign(form, formDefault);
     if (rowData && !_.isEmpty(rowData)) {
       Object.assign(form, rowData);

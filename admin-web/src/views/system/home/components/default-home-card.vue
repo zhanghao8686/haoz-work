@@ -28,7 +28,6 @@
 </template>
 <script setup lang="ts">
   import { theme } from 'ant-design-vue';
-  import { computed } from 'vue';
 
   let props = defineProps({
     icon: String,
@@ -43,9 +42,6 @@
 
   const { useToken } = theme;
   const { token } = useToken();
-  const color = computed(() => {
-    return token.colorPrimary;
-  });
 </script>
 <style lang="less" scoped>
   .card-container {

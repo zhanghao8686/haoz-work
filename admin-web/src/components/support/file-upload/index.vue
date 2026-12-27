@@ -43,6 +43,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { Attachment, UploadAttachment } from '/@/types/admin';
   import { computed, ref, watch } from 'vue';
   import { Modal } from 'ant-design-vue';
   import { fileApi } from '/@/api/support/file-api';
@@ -61,7 +62,7 @@
       default: true,
     },
     defaultFileList: {
-      type: Array,
+      type: Array as import('vue').PropType<Attachment[]>,
       default: () => [],
     },
     multiple: {
@@ -98,22 +99,13 @@
   const imgFileType = ['jpg', 'jpeg', 'png', 'gif'];
 
   // 重新修改图片展示字段
-  const files = computed(() => {
-    let res = [];
-    if (props.defaultFileList && props.defaultFileList.length > 0) {
-      props.defaultFileList.forEach((element) => {
-        element.url = element.fileUrl;
-        element.name = element.fileName;
-        res.push(element);
-      });
-      return res;
-    }
-    return res;
-  });
+  const files = computed(() => (props.defaultFileList ?? []).map(file => ({
+    ...file, url: file.fileUrl, name: file.fileName,
+  })));
   // -------------------- 逻辑 --------------------
 
   const previewVisible = ref(false);
-  const fileList = ref([]);
+  const fileList = ref<UploadAttachment[]>([]);
   const previewUrl = ref('');
 
   watch(
@@ -127,7 +119,7 @@
   );
 
   const emit = defineEmits(['update:value', 'change']);
-  const customRequest = async (options) => {
+  const customRequest = async (options: { file: File }) => {
     SmartLoading.show();
     try {
       console.log(options);
@@ -146,7 +138,7 @@
     }
   };
 
-  function handleChange(info) {
+  function handleChange(info: { file: UploadAttachment }) {
     let fileStatus = info.file.status;
     let file = info.file;
     if (fileStatus === 'removed') {
@@ -158,11 +150,11 @@
     }
   }
 
-  function handleRemove(file) {
+  function handleRemove(_file: unknown) {
     console.log(fileList.value);
   }
 
-  function beforeUpload(file, files) {
+  function beforeUpload(file: File, files: File[]) {
     if (fileList.value.length + files.length > props.maxUploadSize) {
       showErrorMsgOnce(`最多支持上传 ${props.maxUploadSize} 个文件哦！`);
       return false;
@@ -185,7 +177,7 @@
   }
 
   const showErrorModalFlag = ref(true);
-  const showErrorMsgOnce = (content) => {
+  const showErrorMsgOnce = (content: string) => {
     if (showErrorModalFlag.value) {
       Modal.error({
         title: '提示',
@@ -204,9 +196,9 @@
     previewVisible.value = false;
   }
 
-  const handlePreview = async (file) => {
+  const handlePreview = async (file: UploadAttachment) => {
     if (imgFileType.some((e) => e === file.fileType)) {
-      previewUrl.value = file.url || file.preview;
+      previewUrl.value = file.url || file.preview || '';
       previewVisible.value = true;
     } else {
       fileApi.downLoadFile(file.fileKey);

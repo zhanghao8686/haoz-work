@@ -14,7 +14,8 @@ import dayjs from 'dayjs';
  *  水印DOM id
  */
 const WATER_MARK_DOM_ID = 'smart_admin_water_mark';
-let smartAdminWaterMarkIntervalId: NodeJS.Timer | null = null;
+let refreshOnResize: (() => void) | undefined;
+let smartAdminWaterMarkIntervalId: ReturnType<typeof setInterval> | null = null;
 
 /**
  *
@@ -25,10 +26,10 @@ let smartAdminWaterMarkIntervalId: NodeJS.Timer | null = null;
  * @returns
  */
 
-function setWatermark(id, str) {
+function setWatermark(id: string, str: string) {
     //删掉之前的水印
     if (document.getElementById(WATER_MARK_DOM_ID) !== null) {
-        document.getElementById(WATER_MARK_DOM_ID).remove();
+        document.getElementById(WATER_MARK_DOM_ID)?.remove();
     }
 
     str = str + ' ' + dayjs().format('YYYY-MM-DD HH:mm');
@@ -40,6 +41,7 @@ function setWatermark(id, str) {
     can.height = 200;
 
     const cans = can.getContext('2d');
+  if (!cans) return;
     //旋转角度
     cans.rotate((-15 * Math.PI) / 150);
     cans.font = '16px Microsoft JhengHei';
@@ -61,18 +63,20 @@ function setWatermark(id, str) {
     div.style.width = '100%';
     div.style.height = '100%';
     div.style.background = 'url(' + can.toDataURL('image/png') + ') left top repeat';
-    document.getElementById(id).appendChild(div);
+    document.getElementById(id)?.appendChild(div);
 }
 
 const watermark = {
     show: function () {
-        document.getElementById(WATER_MARK_DOM_ID).style.display = 'block';
+        const element = document.getElementById(WATER_MARK_DOM_ID);
+    if (element) element.style.display = 'block';
     },
     hide: function () {
-        document.getElementById(WATER_MARK_DOM_ID).style.display = 'hide';
+        const element = document.getElementById(WATER_MARK_DOM_ID);
+    if (element) element.style.display = 'none';
     },
     // 该方法只允许调用一次
-    set: function (id, str) {
+    set: function (id: string, str: string) {
         // 如果存在水印，则不允许再调用了
         if (document.getElementById(WATER_MARK_DOM_ID) !== null) {
             return;
@@ -85,9 +89,8 @@ const watermark = {
             setWatermark(id, str);
         }, 60000);
 
-        window.onresize = () => {
-            setWatermark(id, str);
-        };
+        refreshOnResize = () => setWatermark(id, str);
+        window.addEventListener('resize', refreshOnResize);
     },
     // 清空水印
     clear: function () {
@@ -96,7 +99,8 @@ const watermark = {
             watermarkDom.remove();
         }
 
-        window.removeEventListener('resize', setWatermark);
+        if (refreshOnResize) window.removeEventListener('resize', refreshOnResize);
+    refreshOnResize = undefined;
         if (smartAdminWaterMarkIntervalId) {
             clearInterval(smartAdminWaterMarkIntervalId);
             smartAdminWaterMarkIntervalId = null;

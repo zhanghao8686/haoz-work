@@ -103,7 +103,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryData"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
 
@@ -122,6 +122,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { Attachment } from '/@/types/admin';
   import { onMounted, reactive, ref } from 'vue';
   import { fileApi } from '/@/api/support/file-api';
   import SmartEnumSelect from '/@/components/framework/smart-enum-select/index.vue';
@@ -194,8 +195,8 @@
     fileType: undefined, //文件类型
     creatorName: undefined, //创建人
     createTime: [], //创建时间
-    createTimeBegin: undefined, //创建时间 开始
-    createTimeEnd: undefined, //创建时间 结束
+    createTimeBegin: undefined as string | undefined, //创建时间 开始
+    createTimeEnd: undefined as string | undefined, //创建时间 结束
     pageNum: 1,
     pageSize: 10,
   };
@@ -218,10 +219,6 @@
 
   // 查询数据
 
-  function onSearch() {
-    queryForm.pageNum = 1;
-    queryData();
-  }
 
   async function queryData() {
     tableLoading.value = true;
@@ -239,12 +236,12 @@
     }
   }
 
-  function onChangeCreateTime(dates, dateStrings) {
+  function onChangeCreateTime(_dates: unknown, dateStrings: string[]) {
     queryForm.createTimeBegin = dateStrings[0];
     queryForm.createTimeEnd = dateStrings[1];
   }
 
-  function getFileSize(size) {
+  function getFileSize(size: number) {
     //把字节转换成正常文件大小
     if (!size) return '';
     var num = 1024.0; //byte
@@ -257,12 +254,12 @@
 
   // 查看文件
   const filePreviewModalRef = ref();
-  function view(file) {
+  function view(file: Attachment) {
     filePreviewModalRef.value.showPreview(file);
   }
 
   // 下载文件
-  async function download(file) {
+  async function download(file: Attachment) {
     try {
       await fileApi.downLoadFile(file.fileKey);
     } catch (e) {

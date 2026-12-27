@@ -56,7 +56,8 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { onMounted, ref, watch, reactive } from 'vue';
+  import type { HelpDoc } from '/@/types/admin';
+  import { onMounted, ref, watch } from 'vue';
   import { useRoute } from 'vue-router';
   import _ from 'lodash';
   import { helpDocApi } from '/@/api/support/help-doc-api';
@@ -75,7 +76,7 @@
   const contactModal = ref();
 
   // ------------------ 意见反馈 --------------------------
-  let feedbackMessageList = ref([]);
+  let feedbackMessageList = ref<{ feedbackId: number; feedbackContent: string }[]>([]);
   onMounted(() => {
     // 首先查询多一些意见反馈
     queryFeedbackList();
@@ -83,7 +84,7 @@
     scheduleShowFeedback();
   });
 
-  let scheduleShowInterval = null;
+  let scheduleShowInterval: ReturnType<typeof setInterval> | null = null;
   let scheduleShowIndex = 0;
 
   function scheduleShowFeedback() {
@@ -108,9 +109,7 @@
   }
 
   // 总页数
-  let pages = 1;
-  let currentPage = 1;
-  let feedbackList = [];
+  let feedbackList: { feedbackId: number; feedbackContent: string }[] = [];
 
   // 查询意见反馈列表
   async function queryFeedbackList() {
@@ -121,7 +120,7 @@
       };
       let result = await feedbackApi.queryFeedback(param);
       feedbackList = result.data.list;
-      pages = Math.ceil(feedbackList.length / 2);
+
     } catch (e) {
       smartSentry.captureError(e);
     }
@@ -130,9 +129,9 @@
   const feedbackModal = ref();
   // ----------------- 帮助文档列表 -------------------
   let currentRoute = useRoute();
-  let helpDocList = ref([]);
+  let helpDocList = ref<HelpDoc[]>([]);
   // 获取关联的文档集合
-  async function queryHelpDocList(menuId) {
+  async function queryHelpDocList(menuId: number | string) {
     let res = await helpDocApi.queryHelpDocByRelationId(menuId);
     helpDocList.value = res.data;
   }

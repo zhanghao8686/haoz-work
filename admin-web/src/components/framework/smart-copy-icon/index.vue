@@ -23,7 +23,7 @@
 
   function copy() {
     const textarea = document.createElement('textarea');
-    textarea.value = props.value;
+    textarea.value = String(props.value);
     document.body.appendChild(textarea);
     textarea.select();
     document.execCommand('copy');

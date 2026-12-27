@@ -11,11 +11,11 @@ import { postRequest } from '/@/lib/axios';
 
 export const feedbackApi = {
   // 意见反馈-新增
-  addFeedback: (params) => {
+  addFeedback: (params: Record<string, unknown>) => {
     return postRequest('/support/feedback/add', params);
   },
   // 意见反馈-分页查询
-  queryFeedback: (params) => {
+  queryFeedback: (params: Record<string, unknown>) => {
     return postRequest('/support/feedback/query', params);
   },
 };

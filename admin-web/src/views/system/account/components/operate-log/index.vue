@@ -68,7 +68,7 @@
       v-model:pageSize="queryForm.pageSize"
       :total="total"
       @change="ajaxQuery"
-      :show-total="(total) => `共${total}条`"
+      :show-total="(total: number) => `共${total}条`"
     />
   </div>
 
@@ -128,16 +128,16 @@
   const queryFormState = {
     userName: '',
     successFlag: undefined,
-    startDate: undefined,
-    endDate: undefined,
+    startDate: undefined as string | undefined,
+    endDate: undefined as string | undefined,
     pageNum: 1,
     pageSize: 10,
   };
   const queryForm = reactive({ ...queryFormState });
-  const createDateRange = ref([]);
+  const createDateRange = ref<import('dayjs').Dayjs[]>([]);
   const defaultChooseTimeRange = defaultTimeRanges;
   // 时间变动
-  function changeCreateDate(dates, dateStrings) {
+  function changeCreateDate(_dates: unknown, dateStrings: string[]) {
     queryForm.startDate = dateStrings[0];
     queryForm.endDate = dateStrings[1];
   }
@@ -186,7 +186,7 @@
 
   // ---------------------- 详情 ----------------------
   const detailModal = ref();
-  function showDetail(operateLogId) {
+  function showDetail(operateLogId: number | string) {
     detailModal.value.show(operateLogId);
   }
 </script>

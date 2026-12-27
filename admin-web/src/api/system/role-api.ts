@@ -19,25 +19,25 @@ export const roleApi = {
   /**
    * @description:添加角色
    */
-  addRole: (data) => {
+  addRole: (data: Record<string, unknown>) => {
     return postRequest('/role/add', data);
   },
   /**
    * @description:更新角色
    */
-  updateRole: (data) => {
+  updateRole: (data: Record<string, unknown>) => {
     return postRequest('/role/update', data);
   },
   /**
    * @description: 删除角色
    */
-  deleteRole: (roleId) => {
+  deleteRole: (roleId: string | number) => {
     return getRequest(`/role/delete/${roleId}`);
   },
   /**
    * @description: 批量设置某角色数据范围
    */
-  updateDataScope: (data) => {
+  updateDataScope: (data: Record<string, unknown>) => {
     return postRequest('/role/dataScope/updateRoleDataScopeList', data);
   },
   /**
@@ -49,37 +49,37 @@ export const roleApi = {
   /**
    * @description: 获取某角色所设置的数据范围
    */
-  getDataScopeByRoleId: (roleId) => {
+  getDataScopeByRoleId: (roleId: string | number) => {
     return getRequest(`/role/dataScope/getRoleDataScopeList/${roleId}`);
   },
   /**
    * @description: 获取角色成员-员工列表
    */
-  queryRoleEmployee: (params) => {
+  queryRoleEmployee: (params: Record<string, unknown>) => {
     return postRequest('/role/employee/queryEmployee', params);
   },
   /**
    * @description: 从角色成员列表中移除员工
    */
-  deleteEmployeeRole: (employeeId, roleId) => {
+  deleteEmployeeRole: (employeeId: string | number, roleId: string | number) => {
     return getRequest('/role/employee/removeEmployee?employeeId=' + employeeId + '&roleId=' + roleId);
   },
   /**
    * @description: 从角色成员列表中批量移除员工
    */
-  batchRemoveRoleEmployee: (data) => {
+  batchRemoveRoleEmployee: (data: Record<string, unknown>) => {
     return postRequest('/role/employee/batchRemoveRoleEmployee', data);
   },
   /**
    * @description: 根据角色id获取角色员工列表(无分页)
    */
-  getRoleAllEmployee: (roleId) => {
+  getRoleAllEmployee: (roleId: string | number) => {
     return getRequest(`/role/employee/getAllEmployeeByRoleId/${roleId}`);
   },
   /**
    * @description: 角色成员列表中批量添加员工
    */
-  batchAddRoleEmployee: (data) => {
+  batchAddRoleEmployee: (data: Record<string, unknown>) => {
     return postRequest('/role/employee/batchAddRoleEmployee', data);
   },
 };

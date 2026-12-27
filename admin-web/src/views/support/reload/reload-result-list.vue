@@ -41,7 +41,7 @@ import { smartSentry } from '/@/lib/smart-sentry';
   // 是否展示
   const visible = ref(false);
 
-  function showModal(tag) {
+  function showModal(tag: string) {
     queryTag = tag;
     ajaxQuery();
     visible.value = true;

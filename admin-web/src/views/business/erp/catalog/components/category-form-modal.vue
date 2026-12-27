@@ -17,6 +17,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { ref, reactive, nextTick } from 'vue';
   import { message } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -35,7 +36,7 @@
   // 是否展示抽屉
   const visible = ref(false);
 
-  function showModal(categoryType, parentId, rowData) {
+  function showModal(categoryType: number, parentId: number | string, rowData: { categoryId: number; categoryName: string }) {
     Object.assign(form, formDefault);
     form.categoryType = categoryType;
     form.parentId = parentId;
@@ -50,7 +51,7 @@
         Array.from(domArr).forEach((item) => {
           if (item.childNodes && item.childNodes.length > 0) {
             Array.from(item.childNodes).forEach((child) => {
-              if (child.setAttribute) {
+              if (child instanceof Element) {
                 child.setAttribute('aria-hidden', 'false');
               }
             });
@@ -71,7 +72,7 @@
     categoryId: undefined,
     categoryName: '',
     categoryType: 1,
-    parentId: undefined,
+    parentId: undefined as EntityId | null | undefined,
     disabledFlag: false,
   };
   let form = reactive({ ...formDefault });
@@ -99,7 +100,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

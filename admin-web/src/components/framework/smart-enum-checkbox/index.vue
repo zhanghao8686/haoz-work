@@ -17,6 +17,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { ref, watch, getCurrentInstance, onMounted } from 'vue';
 
   const props = defineProps({
@@ -45,10 +46,11 @@
 
   // ------------ 枚举数据 加载和构建 ------------
 
-  const valueDescList = ref([]);
+  const valueDescList = ref<{ value: number | string; desc: string }[]>([]);
 
   onMounted(() => {
     const internalInstance = getCurrentInstance(); // 有效  全局
+    if (!internalInstance || !props.enumName) return;
     const smartEnumPlugin = internalInstance.appContext.config.globalProperties.$smartEnumPlugin;
     valueDescList.value = smartEnumPlugin.getValueDescList(props.enumName).filter((item) => !props.hiddenOption.includes(item.value));
   });
@@ -61,14 +63,14 @@
     () => props.value,
     (newValue) => {
       // 如果传入的值是被禁用或被隐藏的选项，则移除这些选项
-      selectValue.value = newValue.filter((item) => !props.hiddenOption.includes(item) && !props.disabledOption.includes(item));
+      selectValue.value = (newValue ?? []).filter((item) => !props.hiddenOption.includes(item) && !props.disabledOption.includes(item));
     },
     { immediate: true }
   );
 
   const emit = defineEmits(['update:value', 'change']);
 
-  function handleChange(value) {
+  function handleChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit('change', value);
   }

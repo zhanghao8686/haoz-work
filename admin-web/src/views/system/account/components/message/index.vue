@@ -75,7 +75,7 @@
       v-model:pageSize="queryForm.pageSize"
       :total="total"
       @change="ajaxQuery"
-      :show-total="(total) => `共${total}条`"
+      :show-total="(total: number) => `共${total}条`"
     />
   </div>
 
@@ -108,11 +108,11 @@
 
   const queryFormState = {
     searchWord: '',
-    messageType: null,
+    messageType: undefined as number | undefined,
     dataId: null,
-    readFlag: null,
-    endDate: null,
-    startDate: null,
+    readFlag: undefined as number | undefined,
+    endDate: null as string | null,
+    startDate: null as string | null,
     pageNum: 1,
     pageSize: PAGE_SIZE,
     searchCount: true,
@@ -127,7 +127,7 @@
   // 日期选择
   let searchDate = ref();
 
-  function dateChange(dates, dateStrings) {
+  function dateChange(_dates: unknown, dateStrings: string[]) {
     queryForm.startDate = dateStrings[0];
     queryForm.endDate = dateStrings[1];
   }
@@ -162,7 +162,7 @@
 
   const messageDetailRef = ref();
 
-  function toDetail(message) {
+  function toDetail(message: string) {
     messageDetailRef.value.show(message);
   }
 

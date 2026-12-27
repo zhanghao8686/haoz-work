@@ -102,7 +102,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="ajaxQuery"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
     <EnterpriseOperate ref="operateRef" @refresh="ajaxQuery" />
@@ -186,8 +186,8 @@
 
   const queryFormState = {
     keywords: '',
-    endTime: null,
-    startTime: null,
+    endTime: null as string | null,
+    startTime: null as string | null,
     pageNum: 1,
     pageSize: PAGE_SIZE,
     searchCount: true,
@@ -200,7 +200,7 @@
   // 日期选择
   let searchDate = ref();
 
-  function dateChange(dates, dateStrings) {
+  function dateChange(_dates: unknown, dateStrings: string[]) {
     queryForm.startTime = dateStrings[0];
     queryForm.endTime = dateStrings[1];
   }
@@ -237,7 +237,7 @@
 
   // --------------------------- 删除 ---------------------------
 
-  function confirmDelete(enterpriseId) {
+  function confirmDelete(enterpriseId: number | string) {
     Modal.confirm({
       title: '确定要删除吗？',
       content: '删除后，该信息将不可恢复',
@@ -251,7 +251,7 @@
     });
   }
 
-  async function del(enterpriseId) {
+  async function del(enterpriseId: number | string) {
     try {
       SmartLoading.show();
       await enterpriseApi.delete(enterpriseId);
@@ -272,11 +272,11 @@
     operateRef.value.showModal();
   }
 
-  function update(enterpriseId) {
+  function update(enterpriseId: number | string) {
     operateRef.value.showModal(enterpriseId);
   }
 
-  function detail(enterpriseId) {
+  function detail(enterpriseId: number | string) {
     router.push({ path: '/oa/enterprise/enterprise-detail', query: { enterpriseId: enterpriseId } });
   }
 

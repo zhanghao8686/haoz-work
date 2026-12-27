@@ -21,12 +21,13 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, onMounted, watch } from 'vue';
+  import type { VisibleRange } from '/@/types/admin';
+import { ref } from 'vue';
 import { NOTICE_VISIBLE_RANGE_DATA_TYPE_ENUM } from '/@/constants/business/oa/notice-const';
 import NoticeFormVisibleTransferDepartment from './notice-form-visible-transfer-department.vue';
 import NoticeFormVisibleTransferEmployee from './notice-form-visible-transfer-employee.vue';
 
-const emits = defineEmits('selectedFinish');
+const emits = defineEmits(['selectedFinish']);
 const visibleFlag = ref(false);
 function onClose() {
   visibleFlag.value = false;
@@ -34,12 +35,12 @@ function onClose() {
 
 const activeKey = ref(1);
 // 已选的员工列表
-const employeeList = ref([]);
+const employeeList = ref<VisibleRange[]>([]);
 // 已选的部门列表
-const departmentList = ref([]);
+const departmentList = ref<VisibleRange[]>([]);
 
 // 显示弹窗
-function showModal(visibleRangeList = []) {
+function showModal(visibleRangeList: VisibleRange[] = []) {
   employeeList.value = visibleRangeList.filter((item) => item.dataType === NOTICE_VISIBLE_RANGE_DATA_TYPE_ENUM.EMPLOYEE.value);
   departmentList.value = visibleRangeList.filter((item) => item.dataType === NOTICE_VISIBLE_RANGE_DATA_TYPE_ENUM.DEPARTMENT.value);
   activeKey.value = 1;
@@ -53,12 +54,12 @@ function onSubmit() {
 }
 
 // 选择员工改变
-function onChangeEmployee({ selectedList }) {
+function onChangeEmployee({ selectedList }: { selectedList: VisibleRange[] }) {
   employeeList.value = selectedList;
 }
 
 // 选择部门改变
-function onChangeDepartment({ selectedList }) {
+function onChangeDepartment({ selectedList }: { selectedList: VisibleRange[] }) {
   departmentList.value = selectedList;
 }
 

@@ -37,7 +37,7 @@
           <IconSelect @updateIcon="selectIcon">
             <template #iconSelect>
               <a-input v-model:value="form.icon" placeholder="请输入菜单图标" style="width: 200px" />
-              <component :is="$antIcons[form.icon]" class="smart-margin-left15" style="font-size: 20px" />
+              <component :is="$antIcons[form.icon ?? '']" class="smart-margin-left15" style="font-size: 20px" />
             </template>
           </IconSelect>
         </a-form-item>
@@ -116,6 +116,7 @@
   </a-drawer>
 </template>
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
   import { message } from 'ant-design-vue';
   import _ from 'lodash';
   import { nextTick, reactive, ref } from 'vue';
@@ -139,12 +140,12 @@
   const parentMenuTreeSelect = ref();
 
   //展开编辑窗口
-  async function showDrawer(rowData) {
+  async function showDrawer(rowData: MenuItem) {
     Object.assign(form, formDefault);
     if (rowData && !_.isEmpty(rowData)) {
       Object.assign(form, rowData);
       if (form.parentId === MENU_DEFAULT_PARENT_ID) {
-        form.parentId = null;
+        form.parentId = undefined;
       }
     }
     visible.value = true;
@@ -176,17 +177,17 @@
     menuId: undefined,
     menuName: undefined,
     menuType: MENU_TYPE_ENUM.CATALOG.value,
-    icon: undefined,
-    parentId: undefined,
+    icon: undefined as string | undefined,
+    parentId: undefined as number | undefined,
     path: undefined,
     permsType: MENU_PERMS_TYPE_ENUM.SA_TOKEN.value,
-    webPerms: undefined,
+    webPerms: undefined as string | undefined,
     apiPerms: undefined,
     sort: undefined,
     visibleFlag: true,
     cacheFlag: false,
     component: undefined,
-    contextMenuId: undefined,
+    contextMenuId: undefined as number | undefined,
     disabledFlag: false,
     frameFlag: false,
     frameUrl: undefined,
@@ -228,7 +229,7 @@
     ],
   };
 
-  function validateForm(formRef) {
+  function validateForm(formRef: import('ant-design-vue').FormInstance) {
     return new Promise((resolve) => {
       formRef
         .validate()
@@ -241,7 +242,7 @@
     });
   }
 
-  const onSubmit = async (continueFlag) => {
+  const onSubmit = async (continueFlag: boolean) => {
     let validateFormRes = await validateForm(formRef.value);
     if (!validateFormRes) {
       message.error('参数验证错误，请仔细填写表单数据!');
@@ -273,7 +274,7 @@
     }
   };
 
-  function selectIcon(icon) {
+  function selectIcon(icon: string) {
     form.icon = icon;
   }
 

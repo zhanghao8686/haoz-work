@@ -43,13 +43,14 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { Scope } from '/@/types/admin';
   import { message } from 'ant-design-vue';
   import _ from 'lodash';
   import { inject, onMounted, ref, watch } from 'vue';
   import { roleApi } from '/@/api/system/role-api';
   import { smartSentry } from '/@/lib/smart-sentry';
 
-  const props = defineProps({
+  defineProps({
     value: Number,
   });
 
@@ -57,9 +58,9 @@
 
   // ----------------------- 显示 ---------------------------------
 
-  let selectRoleId = inject('selectRoleId');
-  let dataScopeList = ref([]);
-  let selectedDataScopeList = ref([]);
+  let selectRoleId = inject<import('vue').Ref<number>>('selectRoleId', ref(0));
+  let dataScopeList = ref<Scope[]>([]);
+  let selectedDataScopeList = ref<{ dataScopeType: number; viewType?: number }[]>([]);
 
   watch(
     () => selectRoleId.value,
@@ -91,7 +92,7 @@
     selectedDataScopeList.value = [];
 
     dataScopeList.value.forEach((item) => {
-      let find = data.find((e) => e.dataScopeType == item.dataScopeType);
+      let find = data.find((e: Scope) => e.dataScopeType == item.dataScopeType);
       selectedDataScopeList.value.push({
         viewType: find ? find.viewType : undefined,
         dataScopeType: item.dataScopeType,

@@ -11,20 +11,20 @@ import { getRequest, postRequest } from '/@/lib/axios';
 
 export const categoryApi = {
   // 添加类目 @author 卓大
-  addCategory: (param) => {
+  addCategory: (param: Record<string, unknown>) => {
     return postRequest('/category/add', param);
   },
   // GET
   // 删除类目 @author 卓大
-  deleteCategoryById: (categoryId) => {
+  deleteCategoryById: (categoryId: string | number) => {
     return getRequest(`/category/delete/${categoryId}`);
   },
   // 查询类目层级树 @author 卓大
-  queryCategoryTree: (param) => {
+  queryCategoryTree: (param: Record<string, unknown>) => {
     return postRequest('/category/tree', param);
   },
   // 更新类目 @author 卓大
-  updateCategory: (param) => {
+  updateCategory: (param: Record<string, unknown>) => {
     return postRequest('/category/update', param);
   },
 };

@@ -1,57 +1,66 @@
-/*
- * @Author: zhuoda
- * @Date: 2021-08-03 10:27:11
- * @LastEditTime: 2022-05-16 20:59:27
- * @LastEditors: LiHaiFan
- * @Description:
- * @FilePath: /typescript-ant-design-vue/@/types/user.d.ts
- */
-import { MenuVo } from '/@/api/system/menu/model/menu-vo';
-import { MenuTreeVo } from '@/api/system/login/login-model.ts';
-import { UserTagNav } from '/@/store/modules/model/UserTagNav';
-import { LoginResultVo } from '/@/api/system/login/model/login-result-vo';
+import type { LocationQuery } from 'vue-router';
+
+/** 后端返回的菜单和功能点，菜单树由客户端填充 children。 */
+export interface MenuItem {
+  menuId: number;
+  parentId: number;
+  menuName: string;
+  menuType: number;
+  icon: string;
+  path: string;
+  frameUrl: string;
+  component: string;
+  webPerms: string;
+  apiPerms: string;
+  contextMenuId?: number;
+  visibleFlag: boolean;
+  disabledFlag: boolean;
+  disabled?: boolean;
+  deletedFlag: boolean;
+  frameFlag: boolean;
+  cacheFlag: boolean;
+  children?: MenuItem[];
+}
+
+/** 标签页只存可序列化的路由信息。 */
+export interface UserTagNav {
+  menuName: string;
+  menuTitle: string;
+  menuIcon?: string;
+  menuQuery?: LocationQuery;
+  fromMenuName?: string;
+  fromMenuQuery?: LocationQuery;
+}
+
+export interface LoginResult {
+  token: string;
+  employeeId: number;
+  gender?: number;
+  email?: string;
+  positionId?: number;
+  remark?: string;
+  disabledFlag: boolean;
+  avatar: string;
+  loginName: string;
+  actualName: string;
+  phone: string;
+  departmentId: number;
+  departmentName: string;
+  needUpdatePwdFlag: boolean;
+  administratorFlag: boolean;
+  lastLoginIp: string;
+  lastLoginIpRegion: string;
+  lastLoginUserAgent: string;
+  lastLoginTime: string;
+  menuList: MenuItem[];
+}
 
 export interface UserState {
-  /**
-   * @description: token
-   * @param {*}
-   * @return {*}
-   */
   token?: string;
-  /**
-   * @description: 用户信息
-   * @param {*}
-   * @return {*}
-   */
-  userInfo: LoginResultVo;
-  /**
-   * @description: 功能点权限列表
-   * @param {*}
-   * @return {*}
-   */
-  pointsList?: Array<string>;
-  /**
-   * @description: 菜单树
-   * @param {*}
-   * @return {*}
-   */
-  menuTree?: Array<MenuTreeVo>;
-  /**
-   * @description: 菜单列表 用于构建前端路由
-   * @param {*}
-   * @return {*}
-   */
-  menuList?: Array<MenuVo>;
-  /**
-   * @description: tag列表
-   * @param {*}
-   * @return {*}
-   */
-  tagNav?: Array<UserTagNav>;
-  /**
-   * @description: keep-alive缓存菜单
-   * @param {*}
-   * @return {*}
-   */
+  userInfo: LoginResult;
+  pointsList?: MenuItem[];
+  menuTree?: MenuItem[];
+  menuList?: MenuItem[];
+  tagNav?: UserTagNav[];
   keepAliveIncludes?: string[];
 }

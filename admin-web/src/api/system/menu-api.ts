@@ -13,21 +13,21 @@ export const menuApi = {
   /**
    * 添加菜单
    */
-  addMenu: (param) => {
+  addMenu: (param: Record<string, unknown>) => {
     return postRequest('/menu/add', param);
   },
 
   /**
    * 更新菜单
    */
-  updateMenu: (param) => {
+  updateMenu: (param: Record<string, unknown>) => {
     return postRequest('/menu/update', param);
   },
 
   /**
    * 批量删除菜单
    */
-  batchDeleteMenu: (menuIdList) => {
+  batchDeleteMenu: (menuIdList: Array<number | string>) => {
     return getRequest(`/menu/batchDelete?menuIdList=${menuIdList}`);
   },
 
@@ -41,7 +41,7 @@ export const menuApi = {
   /**
    * 查询菜单树
    */
-  queryMenuTree: (onlyMenu) => {
+  queryMenuTree: (onlyMenu: boolean) => {
     return getRequest(`/menu/tree?onlyMenu=${onlyMenu}`);
   },
 

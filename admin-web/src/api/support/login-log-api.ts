@@ -7,15 +7,15 @@
  * @Email:     lab1024@163.com
  * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
  */
-import { postRequest, getRequest } from '/@/lib/axios';
+import { postRequest } from '/@/lib/axios';
 
 export const loginLogApi = {
   // 分页查询 @author 卓大
-  queryList: (param) => {
+  queryList: (param: Record<string, unknown>) => {
     return postRequest('/support/loginLog/page/query', param);
   },
   // 分页查询当前登录人信息 @author 善逸
-  queryListLogin: (param) => {
+  queryListLogin: (param: Record<string, unknown>) => {
     return postRequest('/support/loginLog/page/query/login', param);
   },
 };

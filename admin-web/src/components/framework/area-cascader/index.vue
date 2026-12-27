@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { AreaOption, EntityId } from '/@/types/admin';
   import { PROVINCE_CITY_DISTRICT } from './province-city-district';
   import { PROVINCE_CITY } from './province-city';
   import { ref, toRaw, watch } from 'vue';
@@ -57,16 +58,17 @@
   const areaOptionData = props.type === TYPE_PROVINCE_CITY_DISTRICT ? PROVINCE_CITY_DISTRICT : PROVINCE_CITY;
 
   // 绑定地区数据
-  const areaValue = ref([]);
+  const areaValue = ref<EntityId[]>([]);
   // 监听value变化
   watch(
     () => props.value,
     (newValue) => {
-      if (newValue) {
+      if (Array.isArray(newValue)) {
         let array = [];
         for (let index = 0; index < 3; index++) {
           if (newValue[index]) {
-            array.push(newValue[index].value);
+            const item = newValue[index];
+            if (item && typeof item === 'object' && 'value' in item && (typeof item.value === 'string' || typeof item.value === 'number')) array.push(item.value);
           }
         }
         areaValue.value = array;
@@ -76,12 +78,12 @@
     }
   );
 
-  function handleChange(value, selectedOptions) {
+  function handleChange(value: EntityId | EntityId[] | undefined, selectedOptions: AreaOption[]) {
     emit('update:value', toRaw(selectedOptions));
     emit('change', value, toRaw(selectedOptions));
   }
 
-  const filter = (inputValue, path) => {
+  const filter = (inputValue: string, path: AreaOption[]) => {
     return path.some((option) => option.label.toLowerCase().indexOf(inputValue.toLowerCase()) > -1);
   };
 </script>

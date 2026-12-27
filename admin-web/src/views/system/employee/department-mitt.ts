@@ -8,4 +8,4 @@
  * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
  */
 import mitt from 'mitt';
-export default mitt();
+export default mitt<{ selectTree: number | string }>();

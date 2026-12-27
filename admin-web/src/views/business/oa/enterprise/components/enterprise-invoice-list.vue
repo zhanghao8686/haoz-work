@@ -75,7 +75,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="ajaxQuery"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
     <!--新建编辑modal-->
@@ -83,6 +83,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { Invoice } from '/@/types/admin';
   import { reactive, ref, watch } from 'vue';
   import { invoiceApi } from '/@/api/business/oa/invoice-api';
   import { PAGE_SIZE, PAGE_SIZE_OPTIONS } from '/@/constants/common-const';
@@ -159,8 +160,8 @@
   const queryFormState = {
     enterpriseId: props.enterpriseId,
     keywords: '',
-    endTime: null,
-    startTime: null,
+    endTime: null as string | null,
+    startTime: null as string | null,
     pageNum: 1,
     pageSize: PAGE_SIZE,
     searchCount: true,
@@ -174,7 +175,7 @@
   // 日期选择
   let searchDate = ref();
 
-  function dateChange(dates, dateStrings) {
+  function dateChange(_dates: unknown, dateStrings: string[]) {
     queryForm.startTime = dateStrings[0];
     queryForm.endTime = dateStrings[1];
   }
@@ -204,7 +205,7 @@
     }
   }
 
-  function confirmDelete(invoiceId) {
+  function confirmDelete(invoiceId: number | string) {
     Modal.confirm({
       title: '确定要删除吗？',
       content: '删除后，该信息将不可恢复',
@@ -218,7 +219,7 @@
     });
   }
 
-  async function del(invoiceId) {
+  async function del(invoiceId: number | string) {
     try {
       SmartLoading.show();
       await invoiceApi.delete(invoiceId);
@@ -231,7 +232,7 @@
     }
   }
 
-  function addOrUpdate(rowData) {
+  function addOrUpdate(rowData?: Invoice) {
     operateModal.value.showModal(rowData);
   }
 

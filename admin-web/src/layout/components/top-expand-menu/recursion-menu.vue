@@ -10,7 +10,7 @@
 <template>
   <div class="recursion-container" v-show="topMenu.children && topMenu.children.length > 0">
     <!-- 顶部logo区域 -->
-    <div class="logo" @click="onGoHome" :style="sideMenuWidth" v-if="!collapsed">
+    <div class="logo" @click="onGoHome" :style="{ width: sideMenuWidth + 'px' }" v-if="!collapsed">
       <img class="logo-img" :src="logoImg" />
       <div class="title" >{{ websiteName }}</div>
     </div>
@@ -38,6 +38,8 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
+  import type { MenuItem } from '/@/types/user';
   import { ref, computed, watch } from 'vue';
   import { HOME_PAGE_NAME } from '/@/constants/system/home-const';
   import SubMenu from './sub-menu.vue';
@@ -50,9 +52,8 @@
   import logoImg from '/@/assets/images/logo/smart-admin-logo.png';
 
   const websiteName = computed(() => useAppConfigStore().websiteName);
-  const theme = computed(() => useAppConfigStore().$state.sideMenuTheme);
 
-  const props = defineProps({
+  defineProps({
     collapsed: {
       type: Boolean,
       default: false,
@@ -63,21 +64,21 @@
   const sideMenuWidth = computed(() => useAppConfigStore().$state.sideMenuWidth);
 
   // 选中的顶级菜单
-  let topMenu = ref({});
+  let topMenu = ref<Partial<MenuItem>>({});
   menuEmitter.on('selectTopMenu', onSelectTopMenu);
 
   //动态通知顶部菜单栏侧边栏状态
   watch(
     topMenu,
     (value) => {
-      let hasSideMenu = value.children && value.children.length > 0;
+      let hasSideMenu = Boolean(value.children?.length);
       menuEmitter.emit('sideMenuChange', hasSideMenu);
     },
     { immediate: true, deep: true }
   );
 
   // 监听选中顶级菜单事件
-  function onSelectTopMenu(selectedTopMenu) {
+  function onSelectTopMenu(selectedTopMenu: MenuItem) {
     topMenu.value = selectedTopMenu;
     if (selectedTopMenu.children && selectedTopMenu.children.length > 0) {
       openKeys.value = _.map(selectedTopMenu.children, 'menuId').map((e) => e.toString());
@@ -89,10 +90,10 @@
 
   //展开的菜单
   let currentRoute = useRoute();
-  const selectedKeys = ref([]);
-  const openKeys = ref([]);
+  const selectedKeys = ref<EntityId[]>([]);
+  const openKeys = ref<EntityId[]>([]);
 
-  function updateSelectKeyAndOpenKey(parentList, currentSelectKey) {
+  function updateSelectKeyAndOpenKey(parentList: { name: string; title: string }[], currentSelectKey: string) {
     if (!parentList) {
       return;
     }
@@ -104,14 +105,14 @@
   watch(
     currentRoute,
     (value) => {
-      selectedKeys.value = [value.name];
+      selectedKeys.value = value.name ? [String(value.name)] : [];
     },
     {
       immediate: true,
     }
   );
   // 页面跳转
-  function turnToPage(route) {
+  function turnToPage(route: MenuItem) {
     useUserStore().deleteKeepAliveIncludes(route.menuId.toString());
     router.push({ name: route.menuId.toString() });
   }
@@ -122,7 +123,6 @@
 
   defineExpose({ updateSelectKeyAndOpenKey });
 
-  const darkModeFlag = computed(() => useAppConfigStore().$state.darkModeFlag);
 
   const logoHeight = computed(() => {
     if(useAppConfigStore().$state.compactFlag){

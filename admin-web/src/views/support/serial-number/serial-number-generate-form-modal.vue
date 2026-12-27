@@ -32,6 +32,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { SerialRecord } from '/@/types/admin';
   import { message } from 'ant-design-vue';
   import { reactive, ref } from 'vue';
   import { serialNumberApi } from '/@/api/support/serial-number-api';
@@ -48,7 +49,7 @@
   // ----------------------- 表单 隐藏 与 显示 ------------------------
   // 是否展示
   const visible = ref(false);
-  function showModal(data) {
+  function showModal(data: SerialRecord) {
     form.serialNumberId = data.serialNumberId;
     form.businessName = data.businessName;
     form.format = data.format;
@@ -99,7 +100,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

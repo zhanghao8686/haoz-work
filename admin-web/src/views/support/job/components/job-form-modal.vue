@@ -116,6 +116,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { JobRecord } from '/@/types/admin';
 import { message } from 'ant-design-vue';
 import { reactive, ref } from 'vue';
 import { jobApi } from '/@/api/support/job-api';
@@ -135,9 +136,9 @@ const updateFormDefault = {
   jobName: '',
   jobClass: '',
   triggerType: TRIGGER_TYPE_ENUM.CRON.value,
-  triggerValue: null,
+  triggerValue: null as string | number | null,
   cron: '',
-  fixedDelay: null,
+  fixedDelay: null as string | number | null,
   param: '',
   enabledFlag: false,
   remark: '',
@@ -152,10 +153,10 @@ const updateRules = {
 };
 
 // 打开编辑弹框
-function openUpdateModal(record) {
+function openUpdateModal(record?: JobRecord) {
   isAdd.value = null == record;
   // 更新
-  if(!isAdd.value){
+  if (record) {
     Object.assign(updateForm, record);
     if (TRIGGER_TYPE_ENUM.CRON.value === record.triggerType) {
       updateForm.cron = record.triggerValue;
@@ -208,7 +209,7 @@ async function confirmUpdateJob() {
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请检查表单数据');
       });
@@ -225,7 +226,7 @@ const executeFormDefault = {
 let executeForm = reactive({ ...executeFormDefault });
 
 // 打开执行弹框
-function openExecuteModal(record) {
+function openExecuteModal(record: JobRecord) {
   Object.assign(executeForm, record);
   executeModalShow.value = true;
 }

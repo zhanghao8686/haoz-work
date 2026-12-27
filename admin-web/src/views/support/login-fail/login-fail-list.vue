@@ -102,12 +102,13 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="onSearch"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { reactive, ref, onMounted } from 'vue';
   import { message, Modal } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -154,10 +155,10 @@
 
   const queryFormState = {
     loginName: undefined, //登录名
-    lockFlag: true, // 锁定状态
+    lockFlag: true as boolean | undefined, // 锁定状态
     loginLockBeginTime: [], //登录失败锁定时间
-    loginLockBeginTimeBegin: undefined, //登录失败锁定时间 开始
-    loginLockBeginTimeEnd: undefined, //登录失败锁定时间 结束
+    loginLockBeginTimeBegin: undefined as string | undefined, //登录失败锁定时间 开始
+    loginLockBeginTimeEnd: undefined as string | undefined, //登录失败锁定时间 结束
     pageNum: 1,
     pageSize: 10,
   };
@@ -199,7 +200,7 @@
     }
   }
 
-  function onChangeLoginLockBeginTime(dates, dateStrings) {
+  function onChangeLoginLockBeginTime(_dates: unknown, dateStrings: string[]) {
     queryForm.loginLockBeginTimeBegin = dateStrings[0];
     queryForm.loginLockBeginTimeEnd = dateStrings[1];
   }
@@ -209,9 +210,9 @@
   // ---------------------------- 批量解除锁定 ----------------------------
 
   // 选择表格行
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
 
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 

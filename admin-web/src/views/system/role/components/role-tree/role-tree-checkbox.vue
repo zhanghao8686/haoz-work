@@ -22,13 +22,14 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
   import { ref, watch } from 'vue';
   import { useRoleStore } from '/@/store/modules/system/role';
   import RoleTreeMenu from './role-tree-menu.vue';
 
   let props = defineProps({
     tree: {
-      type: Array,
+      type: Array as import('vue').PropType<MenuItem[]>,
       default: () => [],
     },
   });

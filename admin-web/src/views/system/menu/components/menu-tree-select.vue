@@ -23,6 +23,7 @@
   />
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { onMounted, ref } from 'vue';
   import { menuApi } from '/@/api/system/menu-api';
 
@@ -39,7 +40,7 @@
   onMounted(queryMenuTree);
 
   const emit = defineEmits(['update:value']);
-  function treeSelectChange(e) {
+  function treeSelectChange(e: EntityId) {
     emit('update:value', e);
   }
 

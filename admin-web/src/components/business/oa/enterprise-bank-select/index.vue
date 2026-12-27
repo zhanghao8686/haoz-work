@@ -28,6 +28,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId, Bank } from '/@/types/admin';
   import { onMounted, ref, watch } from 'vue';
   import { bankApi } from '/@/api/business/oa/bank-api';
   import _ from 'lodash';
@@ -73,18 +74,18 @@
   // 箭头货主ID变化
   watch(
     () => props.enterpriseId,
-    (newValue) => {
+    (_newValue) => {
       queryData();
     }
   );
 
-  function handleChange(value) {
+  function handleChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit('change', value);
   }
 
   // ------------------------ 数据查询 ------------------------
-  const dataList = ref([]);
+  const dataList = ref<Bank[]>([]);
   async function queryData() {
     if (!props.enterpriseId) {
       return;
@@ -98,7 +99,7 @@
   }
 
   // 银行卡号 中间位数 加星 处理
-  function starAccountNumber(accountNumber) {
+  function starAccountNumber(accountNumber: string) {
     if (accountNumber.length < 7) {
       return accountNumber;
     }

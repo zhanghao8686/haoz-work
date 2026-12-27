@@ -31,12 +31,13 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { Attachment } from '/@/types/admin';
   import { ref } from 'vue';
   import { fileApi } from '/@/api/support/file-api';
 
-  let props = defineProps({
+  defineProps({
     fileList: {
-      type: Array,
+      type: Array as import('vue').PropType<Attachment[]>,
       default: () => {
         return [];
       },
@@ -60,7 +61,7 @@
   const imgFileType = ['jpg', 'jpeg', 'png', 'gif'];
 
   // 文件预览
-  function preview(file, index) {
+  function preview(file: Attachment, index: number) {
     if (imgFileType.some((e) => e === file.fileType)) {
       previewCurrent.value = index;
       visible.value = true;
@@ -73,7 +74,7 @@
   const visible = ref(false);
   const previewCurrent = ref(0);
 
-  function setVisible(value) {
+  function setVisible(value: boolean) {
     visible.value = value;
   }
 </script>

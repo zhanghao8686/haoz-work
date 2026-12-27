@@ -9,28 +9,28 @@ import {postRequest, getRequest, getDownload} from '/@/lib/axios';
 
 export const goodsApi = {
   // 添加商品 @author zhuoda
-  addGoods: (param) => {
+  addGoods: (param: Record<string, unknown>) => {
     return postRequest('/goods/add', param);
   },
   // 删除 @author zhuoda
-  deleteGoods: (goodsId) => {
+  deleteGoods: (goodsId: string | number) => {
     return getRequest(`/goods/delete/${goodsId}`);
   },
   // 批量 @author zhuoda
-  batchDelete: (goodsIdList) => {
+  batchDelete: (goodsIdList: Array<number | string>) => {
     return postRequest('/goods/batchDelete', goodsIdList);
   },
   // 分页查询 @author zhuoda
-  queryGoodsList: (param) => {
+  queryGoodsList: (param: Record<string, unknown>) => {
     return postRequest('/goods/query', param);
   },
   // 更新商品 @author zhuoda
-  updateGoods: (param) => {
+  updateGoods: (param: Record<string, unknown>) => {
     return postRequest('/goods/update', param);
   },
 
   // 导入 @author 卓大
-  importGoods : (file) =>{
+  importGoods : (file: FormData) =>{
     return postRequest('/goods/importGoods',file);
   },
 

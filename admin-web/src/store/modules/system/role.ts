@@ -10,27 +10,33 @@
 import _ from 'lodash';
 import { defineStore } from 'pinia';
 
+interface PermissionNode {
+  menuId: number;
+  parentId: number;
+  children?: PermissionNode[];
+}
+
 export const useRoleStore = defineStore({
   id: 'role',
   state: () => ({
-    checkedData: [],
-    treeMap: new Map(),
+    checkedData: [] as number[],
+    treeMap: new Map<number, PermissionNode>(),
   }),
 
   actions: {
     // 初始化权限树选中数据
-    initCheckedData(data) {
+    initCheckedData(data: number[]) {
       this.checkedData = [...new Set(data)];
     },
     // 选中
-    addCheckedData(data) {
+    addCheckedData(data: number) {
       if (this.checkedData.some((e) => e === data)) {
         return;
       }
       this.checkedData.push(data);
     },
     // 选中本级以及子级
-    addCheckedDataAndChildren(data) {
+    addCheckedDataAndChildren(data: PermissionNode) {
       let findIndex = this.checkedData.findIndex((val) => val === data.menuId);
       if (data.menuId && findIndex === -1) {
         this.addCheckedData(data.menuId);
@@ -42,11 +48,11 @@ export const useRoleStore = defineStore({
       }
     },
     // 取消选中
-    deleteCheckedData(index) {
+    deleteCheckedData(index: number) {
       this.checkedData.splice(index, 1);
     },
     // 取消选中本级以及子级
-    deleteCheckedDataAndChildren(data) {
+    deleteCheckedDataAndChildren(data: PermissionNode) {
       let findIndex = this.checkedData.findIndex((val) => val === data.menuId);
       if (findIndex !== -1) {
         this.deleteCheckedData(findIndex);
@@ -58,7 +64,7 @@ export const useRoleStore = defineStore({
       }
     },
     // 初始化权限树对象
-    initTreeMap(tree) {
+    initTreeMap(tree: PermissionNode[]) {
       for (let treeElement of tree) {
         if (!treeElement.menuId) {
           continue;
@@ -70,7 +76,7 @@ export const useRoleStore = defineStore({
       }
     },
     // 选中上一级
-    selectUpperLevel(module) {
+    selectUpperLevel(module: PermissionNode) {
       // 拿到上级key
       let parentId = module.parentId;
       if (!parentId) {

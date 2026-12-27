@@ -11,15 +11,15 @@ import { postRequest, getRequest } from '/@/lib/axios';
 
 export const operateLogApi = {
   // 分页查询 @author 卓大
-  queryList: (param) => {
+  queryList: (param: Record<string, unknown>) => {
     return postRequest('/support/operateLog/page/query', param);
   },
   // 详情 @author 卓大
-  detail: (id) => {
+  detail: (id: string | number) => {
     return getRequest(`/support/operateLog/detail/${id}`);
   },
   // 分页查询当前登录人信息 @author 善逸
-  queryListLogin: (param) => {
+  queryListLogin: (param: Record<string, unknown>) => {
     return postRequest('/support/operateLog/page/query/login', param);
   },
 };

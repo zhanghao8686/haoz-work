@@ -11,7 +11,7 @@
 import { useUserStore } from '/@/store/modules/system/user';
 import _ from 'lodash';
 
-export function privilegeDirective(el: { parentNode: { removeChild: (arg0: any) => void } }, binding: DirectiveBinding<any>) {
+export function privilegeDirective(el: HTMLElement, binding: import('vue').DirectiveBinding<string>) {
   // 超级管理员
   if (useUserStore().administratorFlag) {
     return true;
@@ -23,7 +23,7 @@ export function privilegeDirective(el: { parentNode: { removeChild: (arg0: any) 
   }
   // 如果没有权限，删除节点
   if (!_.some(userPointsList, ['webPerms', binding.value])) {
-    el.parentNode.removeChild(el);
+    el.remove();
   }
   return true;
 }

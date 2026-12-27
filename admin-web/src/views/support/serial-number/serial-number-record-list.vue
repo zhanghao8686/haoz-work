@@ -10,13 +10,9 @@
 <template>
   <a-modal :open="visible" title="每日生成结果记录" width="60%" :footer="null" @cancel="onClose">
     <a-table size="small" :dataSource="tableData" :columns="columns" bordered :pagination="false">
-      <template #bodyCell="{ text, record, column }">
+      <template #bodyCell="{ text, column }">
         <template v-if="column.dataIndex === 'successFlag'">
           <a-tag :color="text ? 'success' : 'error'">{{ text ? '成功' : '失败' }}</a-tag>
-        </template>
-
-        <template v-else-if="column.dataIndex === 'action'">
-          <a-button @click="showDetail(record.operateLogId)" type="link">详情</a-button>
         </template>
       </template>
     </a-table>
@@ -32,12 +28,13 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="ajaxQuery"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { reactive, ref } from 'vue';
   import { serialNumberApi } from '/@/api/support/serial-number-api';
   import { PAGE_SIZE_OPTIONS } from '/@/constants/common-const';
@@ -51,7 +48,7 @@ import { smartSentry } from '/@/lib/smart-sentry';
   // 是否展示
   const visible = ref(false);
 
-  function showModal(id) {
+  function showModal(id: number | string) {
     queryForm.serialNumberId = id;
     queryForm.pageNum = 1;
     queryForm.pageSize = 10;
@@ -89,7 +86,7 @@ import { smartSentry } from '/@/lib/smart-sentry';
   ]);
 
   const queryForm = reactive({
-    serialNumberId: -1,
+    serialNumberId: -1 as EntityId,
     pageNum: 1,
     pageSize: 10,
   });

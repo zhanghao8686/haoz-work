@@ -23,6 +23,7 @@
   />
 </template>
 <script setup lang="ts">
+  import type { Catalog } from '/@/types/admin';
   import { onMounted, ref } from 'vue';
   import _ from 'lodash';
   import { helpDocCatalogApi } from '/@/api/support/help-doc-catalog-api';
@@ -39,7 +40,7 @@
 
   const emit = defineEmits(['update:value']);
 
-  let treeData = ref([]);
+  let treeData = ref<Catalog[]>([]);
   onMounted(queryCatalogTree);
   // 外部调用初始化
   async function queryCatalogTree() {
@@ -49,10 +50,10 @@
   }
 
   // 构建目录树
-  function buildHelpDocCatalogTree(data, parentId) {
-    let children = data.filter((e) => e.parentId === parentId) || [];
+  function buildHelpDocCatalogTree(data: Catalog[], parentId: number | string) {
+    let children = data.filter((e: Catalog) => e.parentId === parentId) || [];
     children = _.sortBy(children, (e) => e.sort);
-    children.forEach((e) => {
+    children.forEach((e: Catalog) => {
       e.children = buildHelpDocCatalogTree(data, e.helpDocCatalogId);
     });
     updateHelpDocCatalogPreIdAndNextId(children);
@@ -60,7 +61,7 @@
   }
 
   // 更新树的前置id和后置id
-  function updateHelpDocCatalogPreIdAndNextId(data) {
+  function updateHelpDocCatalogPreIdAndNextId(data: Catalog[]) {
     for (let index = 0; index < data.length; index++) {
       if (index === 0) {
         data[index].nextId = data.length > 1 ? data[1].helpDocCatalogId : undefined;
@@ -78,7 +79,7 @@
     }
   }
 
-  function treeSelectChange(e) {
+  function treeSelectChange(e: Catalog) {
     emit('update:value', e);
   }
 

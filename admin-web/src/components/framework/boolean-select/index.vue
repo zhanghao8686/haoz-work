@@ -50,7 +50,7 @@
 
   const emit = defineEmits(['update:value', 'change']);
 
-  function convertBoolean2number(value) {
+  function convertBoolean2number(value: boolean | number | undefined) {
     let result = null;
     if (_.isNaN(value) || _.isNull(value) || _.isUndefined(value)) {
       result = null;
@@ -68,7 +68,7 @@
     }
   );
 
-  const handleChange = (value) => {
+  const handleChange = (value: boolean | number | undefined) => {
     console.log('boolean enum select', value);
     let booleanResult = null;
     if (!_.isUndefined(value)) {

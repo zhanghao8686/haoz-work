@@ -110,14 +110,14 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, inject, reactive, ref } from 'vue';
+  import type { ColumnInfo, GeneratedField, GeneratorConfig } from '/@/types/admin';
+  import { computed, reactive, ref } from 'vue';
   import { checkExistEnum, getFrontComponent } from '../../code-generator-util';
   import { CODE_FRONT_COMPONENT_ENUM, CODE_INSERT_AND_UPDATE_PAGE_ENUM } from '/@/constants/support/code-generator-const';
   import SmartEnumSelect from '/@/components/framework/smart-enum-select/index.vue';
   import { message } from 'ant-design-vue';
 
   //------------------------ 全局数据 ---------------------
-  const tableInfo = inject('tableInfo');
 
   // ------------- 表单 -------------
 
@@ -126,7 +126,7 @@
   const defaultFormData = {
     isSupportInsertAndUpdate: true, // 是否允许增加、删除
     pageType: CODE_INSERT_AND_UPDATE_PAGE_ENUM.MODAL.value, // 类型
-    width: undefined, // 宽度
+    width: undefined as number | undefined, // 宽度
     countPerLine: 1, // 每行数量
   };
 
@@ -142,7 +142,7 @@
   // ------------- 预览 -------------
 
   const spanPerLine = computed(() => {
-    return parseInt(20 / formData.countPerLine);
+    return Math.trunc(20 / formData.countPerLine);
   });
 
   //------------------------ 表格渲染 ---------------------
@@ -193,11 +193,11 @@
     },
   ]);
 
-  const tableData = ref([]);
+  const tableData = ref<GeneratedField[]>([]);
 
   // -------------------  表格数据 -------------------
   //初始化设置数据
-  function setData(tableColumns, config) {
+  function setData(tableColumns: ColumnInfo[], config: GeneratorConfig) {
     //------------- 更新基础信息 -----------------
     if (config.insertAndUpdate) {
       formData.isSupportInsertAndUpdate = config.insertAndUpdate.isSupportInsertAndUpdate;
@@ -212,7 +212,7 @@
     for (let column of tableColumns) {
       let configField = getConfigField(insertAndUpdateFields, column.columnName);
 
-      let field = {
+      let field: GeneratedField = {
         columnName: column.columnName,
         columnComment: column.columnComment,
         dataType: column.dataType,
@@ -239,7 +239,7 @@
   }
 
   // 获取配置过的字段信息
-  function getConfigField(configFields, columnName) {
+  function getConfigField(configFields: GeneratedField[] | null, columnName: string) {
     if (!configFields) {
       return null;
     }
@@ -277,7 +277,7 @@
         .then(() => {
           resolve(true);
         })
-        .catch((error) => {
+        .catch((error: unknown) => {
           message.error(' 请检查【3.增加、修改】表单，有参数验证错误');
           reject(error);
         });

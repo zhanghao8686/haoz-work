@@ -117,7 +117,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryJobList"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
 
@@ -238,12 +238,12 @@
   }
 
   // 处理执行类展示 默认返回类
-  function handleJobClass(jobClass) {
+  function handleJobClass(jobClass: string) {
     return jobClass.split('.').pop();
   }
 
   // 上次处理结果展示
-  function handleExecuteResult(result) {
+  function handleExecuteResult(result: string) {
     let num = 400;
     return result ? result.substring(0, num) + (result.length > num ? ' ...' : '') : '';
   }
@@ -265,18 +265,10 @@
   onMounted(queryJobList);
 
   // 查询任务详情
-  async function queryJobInfo(jobId) {
-    try {
-      let res = await jobApi.queryJobInfo(jobId);
-      return res.data;
-    } catch (e) {
-      smartSentry.captureError(e);
-    }
-  }
 
   // ------------------------------------ 执行记录 -------------------------------------
   const jobLogModal = ref();
-  function openJobLogModal(jobId, name) {
+  function openJobLogModal(jobId: number | string, name: string) {
     jobLogModal.value.show(jobId, name);
   }
 </script>

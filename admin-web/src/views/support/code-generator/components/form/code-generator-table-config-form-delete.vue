@@ -34,13 +34,14 @@
 </template>
 
 <script setup lang="ts">
+  import type { ColumnInfo, GeneratedField, GeneratorConfig } from '/@/types/admin';
   import { message } from 'ant-design-vue';
   import _ from 'lodash';
   import { inject, reactive, ref } from 'vue';
   import SmartEnumSelect from '/@/components/framework/smart-enum-select/index.vue';
   import { CODE_DELETE_ENUM } from '/@/constants/support/code-generator-const';
 
-  const tableInfo = inject('tableInfo');
+  const tableInfo = inject<{ tableName: string; tableComment: string; createTime: string | Date }>('tableInfo', { tableName: '', tableComment: '', createTime: '' });
 
   // ------------- 表单 -------------
 
@@ -49,8 +50,8 @@
 
   const defaultFormData = {
     isSupportDelete: true, // 是否支持删除
-    isPhysicallyDeleted: undefined, // 是否为物理删除
-    deleteEnum: undefined, // 删除类型
+    isPhysicallyDeleted: undefined as boolean | undefined, // 是否为物理删除
+    deleteEnum: undefined as string | undefined, // 删除类型
   };
 
   const formData = reactive({ ...defaultFormData });
@@ -62,7 +63,7 @@
   };
 
   //初始化设置数据
-  function setData(tableColumns, config) {
+  function setData(tableColumns: ColumnInfo[], config: GeneratorConfig) {
     //删除字段
     let deletedFlagColumn = getDeleteFlagColumn(tableColumns);
     if (deletedFlagColumn) {
@@ -78,12 +79,12 @@
   }
 
   // 获取配置过的字段信息
-  function getDeleteFlagColumn(configFields) {
+  function getDeleteFlagColumn(configFields: GeneratedField[] | null) {
     if (!configFields) {
       return null;
     }
 
-    let result = configFields.filter((e) => _.startsWith(e.columnName, 'deleted_flag' || _.startsWith(e.columnName, 'delete_flag')));
+    let result = configFields.filter((e) => _.startsWith(e.columnName, 'deleted_flag') || _.startsWith(e.columnName, 'delete_flag'));
     return result && result.length > 0 ? result[0] : null;
   }
 
@@ -100,7 +101,7 @@
         .then(() => {
           resolve(true);
         })
-        .catch((error) => {
+        .catch((error: unknown) => {
           message.error(' 请检查【4.删除】表单，有参数验证错误');
           reject(error);
         });

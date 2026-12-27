@@ -7,6 +7,9 @@
  * @Email:     lab1024@163.com
  * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
  */
+import type { MenuItem } from '/@/types/user';
+import type { RouteRecordRaw } from 'vue-router';
+import type { Component } from 'vue';
 import nProgress from 'nprogress';
 import 'nprogress/nprogress.css';
 import { nextTick } from 'vue';
@@ -16,7 +19,7 @@ import { PAGE_PATH_404, PAGE_PATH_LOGIN, HOME_PAGE_PATH } from '/@/constants/com
 import { HOME_PAGE_NAME } from '/@/constants/system/home-const';
 import SmartLayout from '../layout/index.vue';
 import { useUserStore } from '/@/store/modules/system/user';
-import { localClear, localRead } from '/@/utils/local-util';
+import { localRead } from '/@/utils/local-util';
 import _ from 'lodash';
 import LocalStorageKeyConst from '/@/constants/local-storage-key-const';
 
@@ -66,9 +69,9 @@ router.beforeEach(async (to, from, next) => {
   let toRouterInfo = routerMap.get(to.name);
   if (toRouterInfo && _.isFunction(toRouterInfo.component) && toRouterInfo.meta.renameComponentFlag === false) {
     // 因为组件component 为 lazy load是个方法，所以可以直接执行 component()方法
-    toRouterInfo.component().then((val) => {
+    toRouterInfo.component().then((val: { default: { name?: string } }) => {
       // 修改组件的name
-      val.default.name = to.meta.componentName;
+      val.default.name = String(to.meta.componentName);
       // 记录已经修改过 组件的name
       toRouterInfo.meta.renameComponentFlag = true;
     });
@@ -80,7 +83,7 @@ router.beforeEach(async (to, from, next) => {
   // 设置keepAlive
   if (to.meta.keepAlive) {
     nextTick(() => {
-      useUserStore().pushKeepAliveIncludes(to.meta.componentName);
+      if (typeof to.meta.componentName === 'string') useUserStore().pushKeepAliveIncludes(to.meta.componentName);
     });
   }
 
@@ -95,7 +98,7 @@ router.afterEach(() => {
 // ----------------------- 构建router对象 -----------------------
 const routerMap = new Map();
 
-export function buildRoutes(menuRouterList) {
+export function buildRoutes(menuRouterList?: MenuItem[]) {
   let menuList = menuRouterList ? menuRouterList : useUserStore().getMenuRouterList || [];
   /**
    * 1、构建整个路由信息
@@ -103,7 +106,7 @@ export function buildRoutes(menuRouterList) {
    */
   const routerList = [];
   // 获取所有vue组件引用地址 用于构建路由
-  const modules = import.meta.glob('../views/**/**.vue');
+  const modules = import.meta.glob<{ default: Component }>('../views/**/**.vue');
   // 获取所有vue组件 用于注入name属性 name属性用于keep-alive
 
   //1、构建整个路由信息
@@ -117,7 +120,8 @@ export function buildRoutes(menuRouterList) {
     if (e.deletedFlag && e.deletedFlag === true) {
       continue;
     }
-    let route = {
+    const route: RouteRecordRaw = {
+      component: () => import('../components/framework/iframe/iframe-index.vue'),
       path: e.path.startsWith('/') ? e.path : `/${e.path}`,
       // 使用【menuId】作为name唯一标识
       name: e.menuId.toString(),
@@ -143,9 +147,7 @@ export function buildRoutes(menuRouterList) {
       },
     };
 
-    if (e.frameFlag) {
-      route.component = () => import('../components/framework/iframe/iframe-index.vue');
-    } else {
+    if (!e.frameFlag) {
       let componentPath = e.component && e.component.startsWith('/') ? e.component : '/' + e.component;
       let relativePath = `../views${componentPath}`;
       // // eslint-disable-next-line no-prototype-builtins

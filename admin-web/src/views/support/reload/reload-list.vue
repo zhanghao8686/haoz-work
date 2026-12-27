@@ -120,14 +120,14 @@
 
   // ------------------------------ 表格操作列： 执行 reload ------------------------------
   const doReloadForm = ref();
-  function doReload(tag) {
+  function doReload(tag: string) {
     doReloadForm.value.showModal(tag);
   }
 
   // ------------------------------ 表格操作列： 查看执行结果 ------------------------------
 
   const reloadResultList = ref();
-  function showResultList(tag) {
+  function showResultList(tag: string) {
     reloadResultList.value.showModal(tag);
   }
 </script>

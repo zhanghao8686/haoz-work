@@ -25,6 +25,7 @@
   <MessageReceiverModal ref="receiverModalRef" @reloadList="addReceiverIdList" />
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { nextTick, reactive, ref } from 'vue';
   import { message } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -41,7 +42,7 @@
   // 是否显示
   const visibleFlag = ref(false);
 
-  function show(rowData) {
+  function show(_rowData: unknown) {
     Object.assign(form, formDefault);
     nameListString.value = null;
     visibleFlag.value = true;
@@ -62,9 +63,9 @@
 
   const formDefault = {
     title: undefined,
-    receiverUserIdList: null,
+    receiverUserIdList: [] as EntityId[],
     content: null,
-    messageType: null,
+    messageType: undefined as number | undefined,
     receiverUserType: USER_TYPE_ENUM.ADMIN_EMPLOYEE.value,
   };
 
@@ -78,7 +79,7 @@
   };
 
   const nameListString = ref();
-  function addReceiverIdList(idList, nameList) {
+  function addReceiverIdList(idList: (string | number)[], nameList: string[]) {
     form.receiverUserIdList = idList;
     nameListString.value = nameList.join(',');
   }

@@ -48,9 +48,9 @@ Caffeine ：
 
   //------------------------ 删除 ---------------------
 
-  async function remove(key) {
+  async function remove(key: number | string) {
     try {
-      await cacheApi.remove(key);
+      await cacheApi.remove(String(key));
       message.success('删除成功');
       ajaxQuery();
     } catch (e) {
@@ -59,7 +59,7 @@ Caffeine ：
   }
 
   //------------------------ 获取所有key ---------------------
-  async function getAllKeys(cacheName) {
+  async function getAllKeys(cacheName: string) {
     SmartLoading.show();
     try {
       let res = await cacheApi.getKeys(cacheName);
@@ -100,7 +100,7 @@ Caffeine ：
     try {
       tableLoading.value = true;
       let res = await cacheApi.getAllCacheNames();
-      tableData.value = res.data.map((e) => Object.assign({}, { key: e }));
+      tableData.value = res.data.map((e: unknown) => Object.assign({}, { key: e }));
     } catch (e) {
       smartSentry.captureError(e);
     } finally {

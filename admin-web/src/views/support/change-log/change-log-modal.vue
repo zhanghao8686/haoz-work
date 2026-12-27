@@ -22,13 +22,14 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { ChangeLog } from '/@/types/admin';
   import { ref } from 'vue';
 
   const visibleFlag = ref(false);
   const content = ref('');
   const link = ref('');
 
-  function show(changeLog) {
+  function show(changeLog: ChangeLog) {
     content.value = changeLog.content;
     link.value = changeLog.link;
     visibleFlag.value = true;

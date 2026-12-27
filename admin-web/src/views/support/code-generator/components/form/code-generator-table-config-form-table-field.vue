@@ -50,11 +50,11 @@
 </template>
 
 <script setup lang="ts">
-  import { inject, ref } from 'vue';
+  import type { ColumnInfo, GeneratedField, GeneratorConfig } from '/@/types/admin';
+  import { ref } from 'vue';
   import { convertLowerCamel } from '/@/utils/str-util';
 
   //------------------------ 全局数据 ---------------------
-  const tableInfo = inject('tableInfo');
 
   //------------------------ 表格渲染 ---------------------
 
@@ -104,17 +104,17 @@
     },
   ]);
 
-  const tableData = ref([]);
+  const tableData = ref<GeneratedField[]>([]);
 
   // -------------------  表格数据 -------------------
   //初始化设置数据
-  function setData(tableColumns, config) {
+  function setData(tableColumns: ColumnInfo[], config: GeneratorConfig) {
     let fields = [];
 
     for (let column of tableColumns) {
       let configField = getConfigField(config.tableFields, column.columnName);
 
-      let field = {
+      let field: GeneratedField = {
         columnName: column.columnName,
         columnComment: column.columnComment,
         dataType: column.dataType,
@@ -132,7 +132,7 @@
   }
 
   // 获取配置过的字段信息
-  function getConfigField(configFields, columnName) {
+  function getConfigField(configFields: GeneratedField[] | null, columnName: string) {
     if (!configFields) {
       return null;
     }

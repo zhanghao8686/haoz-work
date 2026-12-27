@@ -59,7 +59,7 @@
 
   // ------------------------ 个人中心 ------------------------
   const router = useRouter();
-  function toAccount(menuId) {
+  function toAccount(menuId?: number | string) {
     router.push({
       path: '/account',
       query: { menuId },
@@ -73,9 +73,6 @@
   // ------------------------ 修改密码 ------------------------
   const resetPasswordRef = ref();
 
-  function showUpdatePwdModal() {
-    resetPasswordRef.value.showModal();
-  }
 
   // ------------------------ 以下是 头像和姓名 相关 ------------------------
 
@@ -97,7 +94,7 @@
   /**
    * 通过计算固定字符串的hash，来选择颜色，这也每次登录的颜色是相同的
    */
-  function hashcode(str) {
+  function hashcode(str: string) {
     let hash = 1,
       i,
       chr;

@@ -136,13 +136,14 @@
 </template>
 
 <script setup lang="ts">
+  import type { GeneratorConfig } from '/@/types/admin';
   import { message, theme } from 'ant-design-vue';
   import dayjs from 'dayjs';
   import _ from 'lodash';
   import { computed, inject, reactive, ref } from 'vue';
   import { convertLowerHyphen, convertUpperCamel } from '/@/utils/str-util';
 
-  const tableInfo = inject('tableInfo');
+  const tableInfo = inject<{ tableName: string; tableComment: string; createTime: string | Date }>('tableInfo', { tableName: '', tableComment: '', createTime: '' });
 
   const activeKey = ref('1');
 
@@ -151,14 +152,14 @@
   const formRef = ref();
 
   const defaultFormData = {
-    moduleName: undefined, // 单词命名
-    javaPackageName: undefined, // java包名
-    description: undefined, // 注释信息
-    frontAuthor: undefined, // 前端作者
-    frontDate: undefined, // 前端时间
-    backendAuthor: undefined, // 后端作者
-    backendDate: undefined, // 后端时间
-    copyright: undefined, //版权
+    moduleName: '', // 单词命名
+    javaPackageName: undefined as string | null | undefined, // java包名
+    description: undefined as string | null | undefined, // 注释信息
+    frontAuthor: undefined as string | null | undefined, // 前端作者
+    frontDate: undefined as string | Date | import('dayjs').Dayjs | undefined, // 前端时间
+    backendAuthor: undefined as string | null | undefined, // 后端作者
+    backendDate: undefined as string | Date | import('dayjs').Dayjs | undefined, // 后端时间
+    copyright: undefined as string | null | undefined, //版权
   };
 
   const tablePrefix = ref('t_');
@@ -175,7 +176,7 @@
   };
 
   //初始化设置数据
-  function setData(config) {
+  function setData(config: GeneratorConfig) {
     //基础信息
     let basic = config.basic;
 
@@ -203,7 +204,7 @@
     formData.copyright = basic && basic.copyright ? basic.copyright : null;
   }
 
-  function onChangeTablePrefix(e) {
+  function onChangeTablePrefix(_e: unknown) {
     let removePrefixTableName = tableInfo.tableName;
     if (_.startsWith(tableInfo.tableName, tablePrefix.value)) {
       removePrefixTableName = tableInfo.tableName.slice(tablePrefix.value.length);
@@ -228,7 +229,7 @@
         .then(() => {
           resolve(true);
         })
-        .catch((error) => {
+        .catch((error: unknown) => {
           message.error(' 请检查【1.基础命名】表单，有参数验证错误');
           reject(error);
         });

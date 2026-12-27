@@ -36,6 +36,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { TableColumn } from '/@/types/admin';
   import _ from 'lodash';
   import { tableColumnApi } from '/@/api/support/table-column-api';
   import { onMounted, ref, watch, reactive } from 'vue';
@@ -48,7 +49,7 @@
   const props = defineProps({
     // 表格列数组
     modelValue: {
-      type: Array,
+      type: Array as import('vue').PropType<TableColumn[]>,
       default: [],
     },
     // 刷新表格函数
@@ -58,8 +59,8 @@
     },
     // 表格id
     tableId: {
-      type: Number,
-      require: true,
+      type: Number as import('vue').PropType<number | null>,
+      default: null,
     },
   });
 
@@ -128,7 +129,8 @@
 
   // 处理退出全屏
   function handleExitFullScreen() {
-    document.querySelector('#smartAdminHeader').style.display = 'block';
+    const header = document.querySelector<HTMLElement>('#smartAdminHeader');
+    if (header) header.style.display = 'block';
     fullScreenFlag.value = false;
     useAppConfigStore().exitFullScreen();
     document.removeEventListener('fullscreenchange', handleFullscreenChange);
@@ -138,8 +140,13 @@
   }
 
   //判断各种浏览器 -全屏
-  function launchElementFullScreen(element) {
-    document.querySelector('#smartAdminHeader').style.display = 'none';
+  function launchElementFullScreen(element: HTMLElement & {
+    mozRequestFullScreen?: () => void;
+    webkitRequestFullScreen?: () => void;
+    msRequestFullscreen?: () => void;
+  }) {
+    const header = document.querySelector<HTMLElement>('#smartAdminHeader');
+    if (header) header.style.display = 'none';
     if (element.requestFullscreen) {
       element.requestFullscreen();
     } else if (element.mozRequestFullScreen) {
@@ -157,8 +164,17 @@
     document.addEventListener('MSFullscreenChange', handleFullscreenChange); // Internet Explorer and Edge
   }
 
+  const fullscreen: Document & {
+    mozFullScreenElement?: Element;
+    webkitFullscreenElement?: Element;
+    msFullscreenElement?: Element;
+    mozCancelFullScreen?: () => void;
+    webkitExitFullscreen?: () => void;
+    msExitFullscreen?: () => void;
+  } = document;
+
   function handleFullscreenChange() {
-    if (document.fullscreenElement || document.mozFullScreenElement || document.webkitFullscreenElement || document.msFullscreenElement) {
+    if (document.fullscreenElement || fullscreen.mozFullScreenElement || fullscreen.webkitFullscreenElement || fullscreen.msFullscreenElement) {
       console.log('进入全屏模式');
     } else {
       console.log('退出全屏模式');
@@ -167,15 +183,15 @@
   }
 
   //判断各种浏览器 -退出全屏
-  function exitElementFullscreen(element) {
+  function exitElementFullscreen(_element: unknown) {
     if (document.exitFullscreen) {
       document.exitFullscreen();
-    } else if (document.mozCancelFullScreen) {
-      document.mozCancelFullScreen();
-    } else if (document.webkitExitFullscreen) {
-      document.webkitExitFullscreen();
-    } else if (document.msExitFullscreen) {
-      document.msExitFullscreen();
+    } else if (fullscreen.mozCancelFullScreen) {
+      fullscreen.mozCancelFullScreen();
+    } else if (fullscreen.webkitExitFullscreen) {
+      fullscreen.webkitExitFullscreen();
+    } else if (fullscreen.msExitFullscreen) {
+      fullscreen.msExitFullscreen();
     }
   }
 
@@ -188,8 +204,8 @@
   }
 
   // 将弹窗修改的列数据，赋值给原表格 列数组
-  function updateColumn(changeColumnArray) {
-    let obj = {};
+  function updateColumn(changeColumnArray: TableColumn[]) {
+    let obj: ReturnType<typeof mergeColumn>;
     // 如果为空数组代表恢复默认，使用原始表格数据
     //合并列
     if (_.isEmpty(changeColumnArray)) {

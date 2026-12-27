@@ -29,16 +29,17 @@
   </a-table>
 </template>
 <script setup lang="ts">
+  import type { TraceRecord } from '/@/types/admin';
   import { reactive } from 'vue';
 
-  const props = defineProps({
+  defineProps({
     tableData: {
-      type: Array,
+      type: Array as import('vue').PropType<TraceRecord[]>,
     },
   });
 
   const emit = defineEmits(['showDetail']);
-  function showDetail(record) {
+  function showDetail(record: TraceRecord) {
     emit('showDetail', record);
   }
 

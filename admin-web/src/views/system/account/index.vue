@@ -19,6 +19,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { computed, onMounted, ref, watch } from 'vue';
   import _ from 'lodash';
   import { ACCOUNT_MENU } from '/@/views/system/account/account-menu';
@@ -31,17 +32,17 @@
     return _.values(ACCOUNT_MENU);
   });
   // 选中的菜单
-  let selectedMenu = ref({ menuId: 0 });
-  let selectedKeys = ref([]);
+  const selectedMenu = ref(menuList.value[0]);
+  let selectedKeys = ref<EntityId[]>([]);
   watch(
     () => selectedMenu.value,
-    (newQuery, oldQuery) => {
+    (_newQuery, _oldQuery) => {
       selectedKeys.value = _.isEmpty(selectedMenu.value) ? [] : [selectedMenu.value.menuId];
     }
   );
 
-  function selectMenu(menuId) {
-    selectedMenu.value = menuList.value.find((e) => e.menuId === menuId);
+  function selectMenu(menuId: number | string) {
+    selectedMenu.value = menuList.value.find((e) => e.menuId === menuId) ?? menuList.value[0];
   }
 
   // ------------------------- 未读消息数量  -------------------------
@@ -62,12 +63,12 @@
       let firstMenu = menuList.value[0];
       menuId = firstMenu.menuId;
     }
-    selectMenu(menuId);
+    selectMenu(String(menuId ?? ''));
   });
 
   watch(
     () => route.query,
-    (newQuery, oldQuery) => {
+    (_newQuery, _oldQuery) => {
       let menuId;
       if (route.query.menuId) {
         menuId = route.query.menuId;
@@ -75,7 +76,7 @@
         let firstMenu = menuList.value[0];
         menuId = firstMenu.menuId;
       }
-      selectMenu(menuId);
+      selectMenu(String(menuId ?? ''));
     }
   );
   const { useToken } = antDesignTheme;

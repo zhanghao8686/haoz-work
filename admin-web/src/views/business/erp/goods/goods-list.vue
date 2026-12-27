@@ -111,7 +111,7 @@
       @resizeColumn="handleResizeColumn"
     >
       <template #headerCell="{ column }">
-        <SmartHeaderCell v-model:value="queryForm[column.filterOptions?.key || column.dataIndex]" :column="column" @change="queryData" />
+        <SmartHeaderCell v-model:value="queryForm[(column.filterOptions?.key || column.dataIndex) as keyof typeof queryForm]" :column="column" @change="queryData" />
       </template>
       <template #bodyCell="{ text, record, column }">
         <template v-if="column.dataIndex === 'goodsName'">
@@ -149,7 +149,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryData"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
 
@@ -185,6 +185,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { TableColumn, EntityId } from '/@/types/admin';
   import GoodsFormModal from './components/goods-form-modal.vue';
   import { onMounted, reactive, ref } from 'vue';
   import { message, Modal } from 'ant-design-vue';
@@ -294,7 +295,7 @@
     goodsType: undefined,
     pageNum: 1,
     pageSize: 10,
-    sortItemList: [],
+    sortItemList: [] as { column: string; isAsc: boolean }[],
   };
   // 查询表单form
   const queryForm = reactive(_.cloneDeep(queryFormState));
@@ -304,12 +305,12 @@
   const tableData = ref([]);
   // 总数
   const total = ref(0);
-  function handleResizeColumn(w, col) {
+  function handleResizeColumn(w: number, col: TableColumn) {
     columns.value.forEach((item) => {
       if (item.dataIndex === col.dataIndex) {
         item.width = Math.floor(w);
         // 拖动宽度标识
-        item.dragAndDropFlag = true;
+        Object.assign(item, { dragAndDropFlag: true });
       }
     });
   }
@@ -347,12 +348,12 @@
   // ---------------------------- 添加/修改 ----------------------------
   const formModal = ref();
 
-  function addGoods(goodsData) {
+  function addGoods(goodsData: { goodsId: number; goodsName: string }) {
     formModal.value.showDrawer(goodsData);
   }
   // ---------------------------- 单个删除 ----------------------------
 
-  function deleteGoods(goodsData) {
+  function deleteGoods(goodsData: { goodsId: number; goodsName: string }) {
     Modal.confirm({
       title: '提示',
       content: '确定要删除【' + goodsData.goodsName + '】吗?',
@@ -366,7 +367,7 @@
     });
   }
 
-  async function singleDelete(goodsData) {
+  async function singleDelete(goodsData: { goodsId: number; goodsName: string }) {
     try {
       SmartLoading.show();
       await goodsApi.deleteGoods(goodsData.goodsId);
@@ -382,9 +383,9 @@
   // ---------------------------- 批量删除 ----------------------------
 
   // 选择表格行
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
 
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 
@@ -420,7 +421,7 @@
   // 导入弹窗
   const importModalShowFlag = ref(false);
 
-  const fileList = ref([]);
+  const fileList = ref<import('ant-design-vue').UploadFile[]>([]);
   // 显示导入
   function showImportModal() {
     fileList.value = [];
@@ -432,17 +433,15 @@
     importModalShowFlag.value = false;
   }
 
-  function handleChange() {}
 
-  function handleDrop() {}
 
-  function handleRemove(file) {
+  function handleRemove(file: import('ant-design-vue').UploadFile) {
     const index = fileList.value.indexOf(file);
     const newFileList = fileList.value.slice();
     newFileList.splice(index, 1);
     fileList.value = newFileList;
   }
-  function beforeUpload(file) {
+  function beforeUpload(file: import('ant-design-vue').UploadFile) {
     fileList.value = [...(fileList.value || []), file];
     return false;
   }
@@ -454,7 +453,7 @@
   async function onImportGoods() {
     const formData = new FormData();
     fileList.value.forEach((file) => {
-      formData.append('file', file.originFileObj);
+      if (file.originFileObj) formData.append('file', file.originFileObj);
     });
 
     SmartLoading.show();
@@ -472,7 +471,7 @@
     await goodsApi.exportGoods();
   }
 
-  function onChange(pagination, filters, sorter, { action }) {
+  function onChange(_pagination: unknown, _filters: unknown, sorter: { order?: string; field: string }, { action }: { action: string }) {
     if (action === 'sort') {
       const { order, field } = sorter;
       let column = camelToUnderscore(field);
@@ -491,7 +490,7 @@
     }
   }
 
-  function camelToUnderscore(str) {
+  function camelToUnderscore(str: string) {
     return str.replace(/([A-Z])/g, '_$1').toLowerCase();
   }
 
@@ -502,16 +501,17 @@
   });
   function resetGetHeight() {
     // 搜索部分高度
-    let doc = document.querySelector('.ant-form');
+    let doc = document.querySelector<HTMLElement>('.ant-form');
     // 按钮部分高度
-    let btn = document.querySelector('.smart-table-btn-block');
+    let btn = document.querySelector<HTMLElement>('.smart-table-btn-block');
     // 表格头高度
-    let tableCell = document.querySelector('.ant-table-cell');
+    let tableCell = document.querySelector<HTMLElement>('.ant-table-cell');
     // 分页高度
-    let page = document.querySelector('.smart-query-table-page');
+    let page = document.querySelector<HTMLElement>('.smart-query-table-page');
     // 内容区总高度
-    let box = document.querySelector('.admin-content');
+    let box = document.querySelector<HTMLElement>('.admin-content');
     setTimeout(() => {
+      if (!doc || !btn || !tableCell || !page || !box) return;
       let dueHeight = doc.offsetHeight + 10 + 24 + btn.offsetHeight + 15 + tableCell.offsetHeight + page.offsetHeight + 20;
       yHeight.value = box.offsetHeight - dueHeight;
     }, 100);

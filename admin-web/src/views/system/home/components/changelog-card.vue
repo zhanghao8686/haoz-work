@@ -12,7 +12,7 @@
   <default-home-card extra="更多" icon="FlagOutlined" title="更新日志" @extraClick="onMore">
     <a-empty v-if="$lodash.isEmpty(data)" />
     <ul v-else>
-      <template v-for="(item, index) in data" :key="index">
+      <template v-for="item in data" :key="item.changeLogId">
         <li class="un-read">
           <a class="content" @click="goDetail(item)">
             <a-badge status="geekblue" />
@@ -27,6 +27,7 @@
   <ChangeLogForm ref="modalRef" />
 </template>
 <script setup lang="ts">
+  import type { ChangeLog } from '/@/types/admin';
   import { onMounted, ref } from 'vue';
   import { useRouter } from 'vue-router';
   import { smartSentry } from '/@/lib/smart-sentry';
@@ -42,7 +43,7 @@
     searchCount: false,
   };
 
-  let data = ref([]);
+  let data = ref<ChangeLog[]>([]);
 
   const loading = ref(false);
   // 查询列表
@@ -69,7 +70,7 @@
 
   // 进入详情
   const modalRef = ref();
-  function goDetail(data) {
+  function goDetail(data: ChangeLog) {
     modalRef.value.show(data);
   }
 </script>

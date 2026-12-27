@@ -23,6 +23,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { Catalog } from '/@/types/admin';
   import message from 'ant-design-vue/lib/message';
   import { reactive, ref } from 'vue';
   import { helpDocCatalogApi } from '/@/api/support/help-doc-catalog-api';
@@ -40,7 +41,7 @@
   const emits = defineEmits(['refresh']);
 
   const visible = ref(false);
-  function showModal(data) {
+  function showModal(data: Catalog) {
     visible.value = true;
     updateFormData(data);
   }
@@ -55,10 +56,9 @@
   const defaultHelpDocCatalogForm = {
     helpDocCatalogId: undefined,
     name: undefined,
-    parentId: undefined,
+    parentId: undefined as number | undefined,
     sort: 0,
   };
-  const employeeSelect = ref();
 
   let formState = reactive({
     ...defaultHelpDocCatalogForm,
@@ -72,7 +72,7 @@
     ],
   };
   // 更新表单数据
-  function updateFormData(data) {
+  function updateFormData(data: Catalog) {
     Object.assign(formState, defaultHelpDocCatalogForm);
     if (data) {
       Object.assign(formState, data);

@@ -27,6 +27,8 @@
   </a-menu>
 </template>
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
+  import type { EntityId } from '/@/types/admin';
   import _ from 'lodash';
   import { computed, ref, watch } from 'vue';
   import { useRoute } from 'vue-router';
@@ -51,11 +53,11 @@
 
   //展开的菜单
   let currentRoute = useRoute();
-  const selectedKeys = ref([]);
-  const openKeys = ref([]);
+  const selectedKeys = ref<EntityId[]>([]);
+  const openKeys = ref<EntityId[]>([]);
 
   // 页面跳转
-  function turnToPage(menu) {
+  function turnToPage(menu: MenuItem) {
     useUserStore().deleteKeepAliveIncludes(menu.menuId.toString());
     router.push({ path: menu.path });
   }
@@ -73,7 +75,7 @@
      */
     //获取需要展开的menu key集合
     let menuParentIdListMap = useUserStore().getMenuParentIdListMap;
-    let parentList = menuParentIdListMap.get(currentRoute.name) || [];
+    let parentList = menuParentIdListMap.get(String(currentRoute.name)) || [];
 
     // 如果是折叠菜单的话，则不需要设置openkey
     if (props.collapsed) {
@@ -99,12 +101,12 @@
     }
   );
 
-  function onOpenChange(openKeysParams) {
+  function onOpenChange(openKeysParams: string[]) {
     if (!menuSingleExpandFlag.value) {
       return;
     }
-    const latestOpenKey = openKeysParams.find((key) => openKeys.value.indexOf(key) === -1);
-    if (rootSubmenuKeys.value.indexOf(latestOpenKey) === -1) {
+    const latestOpenKey = openKeysParams.find((key: number | string) => openKeys.value.indexOf(key) === -1);
+    if (!latestOpenKey || rootSubmenuKeys.value.indexOf(Number(latestOpenKey)) === -1) {
       openKeys.value = openKeysParams;
     } else {
       openKeys.value = latestOpenKey ? [latestOpenKey] : [];

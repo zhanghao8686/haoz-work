@@ -30,6 +30,8 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
+  import type { EntityId } from '/@/types/admin';
   import _ from 'lodash';
   import { computed, ref } from 'vue';
   import { HOME_PAGE_NAME } from '/@/constants/system/home-const';
@@ -45,17 +47,17 @@
   const menuTree = computed(() => useUserStore().getMenuTree || []);
 
   // 展开菜单的顶级目录名字适配，只展示两个字为好
-  function menuNameAdapter(name) {
+  function menuNameAdapter(name: string) {
     return name.substr(0, 2);
   }
 
   // 选中的顶级菜单
-  const selectedKeys = ref([]);
+  const selectedKeys = ref<EntityId[]>([]);
 
   // 选中菜单，页面跳转
-  function onSelectMenu(menuItem) {
+  function onSelectMenu(menuItem: MenuItem) {
     selectedKeys.value = [menuItem.menuId.toString()];
-    if (menuItem.menuType === MENU_TYPE_ENUM.MENU.value && (_.isEmpty(menuItem.children) || menuItem.children.every((e) => !e.visibleFlag))) {
+    if (menuItem.menuType === MENU_TYPE_ENUM.MENU.value && (_.isEmpty(menuItem.children) || menuItem.children?.every((e) => !e.visibleFlag))) {
       useUserStore().deleteKeepAliveIncludes(menuItem.menuId.toString());
       router.push({ name: menuItem.menuId.toString() });
     }
@@ -63,7 +65,7 @@
   }
 
   // 更新选中的菜单
-  function updateSelectKey(key) {
+  function updateSelectKey(key: number | string) {
     selectedKeys.value = [key];
     let selectMenu = _.find(menuTree.value, { menuId: Number(key) });
     if (selectMenu) {

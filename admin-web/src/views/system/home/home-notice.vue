@@ -32,6 +32,7 @@
   </default-home-card>
 </template>
 <script setup lang="ts">
+  import type { Notice } from '/@/types/admin';
   import { onMounted, ref } from 'vue';
   import { useRouter } from 'vue-router';
   import { noticeApi } from '/@/api/business/oa/notice-api';
@@ -52,7 +53,7 @@
     searchCount: false,
   };
 
-  let data = ref([]);
+  let data = ref<Notice[]>([]);
 
   const loading = ref(false);
   // 查询列表
@@ -81,7 +82,7 @@
 
   // 进入详情
   const router = useRouter();
-  function toDetail(noticeId) {
+  function toDetail(noticeId: number | string) {
     router.push({
       path: '/oa/notice/notice-employee-detail',
       query: { noticeId },

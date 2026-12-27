@@ -82,12 +82,13 @@
           v-model:pageSize="queryForm.pageSize"
           :total="total"
           @change="queryLogList"
-          :show-total="(total) => `共${total}条`"
+          :show-total="(total: number) => `共${total}条`"
         />
       </div>
   </a-drawer>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { reactive, ref } from 'vue';
   import { jobApi } from '/@/api/support/job-api';
   import { PAGE_SIZE_OPTIONS } from '/@/constants/common-const';
@@ -99,7 +100,7 @@
   const showFlag = ref(false);
   const title = ref('');
 
-  function show(jobId, name) {
+  function show(jobId: number | string, name: string) {
     queryForm.jobId = jobId;
     queryLogList();
     showFlag.value = true;
@@ -163,10 +164,10 @@
   // ---------------- 查询数据 -----------------------
   const queryFormState = {
     searchWord: '',
-    jobId: null,
+    jobId: null as EntityId | null,
     successFlag: null,
-    endTime: null,
-    startTime: null,
+    endTime: null as string | null,
+    startTime: null as string | null,
     pageNum: 1,
     pageSize: 10,
   };
@@ -179,7 +180,7 @@
   // 日期选择
   let searchDate = ref();
 
-  function dateChange(dates, dateStrings) {
+  function dateChange(_dates: unknown, dateStrings: string[]) {
     queryForm.startTime = dateStrings[0];
     queryForm.endTime = dateStrings[1];
   }

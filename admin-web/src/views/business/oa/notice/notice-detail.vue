@@ -45,7 +45,7 @@
         <div class="content-html" v-html="noticeDetail.contentHtml"></div>
       </a-tab-pane>
       <a-tab-pane :key="2" tab="查看记录" force-render>
-        <NoticeViewRecordList ref="noticeViewRecordList" :noticeId="route.query.noticeId" />
+        <NoticeViewRecordList ref="noticeViewRecordList" :noticeId="String(route.query.noticeId ?? '')" />
       </a-tab-pane>
       <a-tab-pane :key="3" tab="操作记录" />
     </a-tabs>
@@ -59,6 +59,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { Attachment, Notice } from '/@/types/admin';
   import { onMounted, ref } from 'vue';
   import { useRoute } from 'vue-router';
   import NoticeFormDrawer from './components/notice-form-drawer.vue';
@@ -70,7 +71,7 @@
 
   const route = useRoute();
 
-  const props = defineProps({
+  defineProps({
     newsType: {
       type: Number,
     },
@@ -78,11 +79,11 @@
 
   const activeKey = ref(1);
 
-  const noticeDetail = ref({});
+  const noticeDetail = ref<Partial<Notice>>({});
   const noticeViewRecordList = ref();
 
   onMounted(() => {
-    if (route.query.noticeId) {
+    if (String(route.query.noticeId ?? '')) {
       queryNoticeDetail();
       noticeViewRecordList.value.onSearch();
     }
@@ -92,7 +93,7 @@
   async function queryNoticeDetail() {
     try {
       SmartLoading.show();
-      const result = await noticeApi.getUpdateNoticeInfo(route.query.noticeId);
+      const result = await noticeApi.getUpdateNoticeInfo(String(route.query.noticeId ?? ''));
       noticeDetail.value = result.data;
     } catch (err) {
       smartSentry.captureError(err);
@@ -109,7 +110,7 @@
 
   // 预览附件
   const filePreviewRef = ref();
-  function onPrevFile(fileItem) {
+  function onPrevFile(fileItem: Attachment) {
     filePreviewRef.value.showPreview(fileItem);
   }
 </script>

@@ -51,7 +51,7 @@
       v-model:pageSize="queryForm.pageSize"
       :total="total"
       @change="ajaxQuery"
-      :show-total="(total) => `共${total}条`"
+      :show-total="(total: number) => `共${total}条`"
     />
     <a-modal v-model:open="visibleDiff" width="90%" title="数据比对" :footer="null">
       <div v-html="prettyHtml"></div>
@@ -59,6 +59,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { TraceRecord } from '/@/types/admin';
   import * as Diff from 'diff';
   import * as Diff2Html from 'diff2html';
   import 'diff2html/bundles/css/diff2html.min.css';
@@ -86,11 +87,12 @@
     pageNum: 1,
     pageSize: PAGE_SIZE,
     searchCount: true,
+    dataId: props.dataId,
     keywords: undefined,
   };
   const queryForm = reactive({ ...queryFormState });
   const tableLoading = ref(false);
-  const tableData = ref([]);
+  const tableData = ref<TraceRecord[]>([]);
   const total = ref(0);
 
   function onReload() {
@@ -143,11 +145,11 @@
   // diff
   const visibleDiff = ref(false);
   let prettyHtml = ref('');
-  function showDetail(record) {
+  function showDetail(record: TraceRecord) {
     visibleDiff.value = true;
     let diffOld = record.diffOld.replaceAll('<br/>', '\r\n');
     let diffNew = record.diffNew.replaceAll('<br/>', '\r\n');
-    const args = ['', diffOld, diffNew, '变更前', '变更后'];
+    const args: Parameters<typeof Diff.createPatch> = ['', diffOld, diffNew, '变更前', '变更后'];
 
     let diffPatch = Diff.createPatch(...args);
     let html = Diff2Html.html(diffPatch, {
@@ -163,12 +165,12 @@
       if (diffDiv.length > 0) {
         let left = diffDiv[0],
           right = diffDiv[1];
-        left.addEventListener('scroll', function (e) {
+        left.addEventListener('scroll', function (_e) {
           if (left.scrollLeft !== right.scrollLeft) {
             right.scrollLeft = left.scrollLeft;
           }
         });
-        right.addEventListener('scroll', function (e) {
+        right.addEventListener('scroll', function (_e) {
           if (left.scrollLeft !== right.scrollLeft) {
             left.scrollLeft = right.scrollLeft;
           }

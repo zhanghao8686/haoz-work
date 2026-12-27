@@ -88,7 +88,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryHelpDocList"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-card>
@@ -115,8 +115,8 @@
   const queryFormState = {
     helpDocCatalogId: props.helpDocCatalogId, //目录
     keywords: '', //标题、作者
-    createTimeBegin: null, //创建-开始时间
-    createTimeEnd: null, //创建-截止时间
+    createTimeBegin: null as string | null, //创建-开始时间
+    createTimeEnd: null as string | null, //创建-截止时间
     pageNum: 1,
     pageSize: PAGE_SIZE,
   };
@@ -207,14 +207,11 @@
   }
 
   // 发布日期选择
-  const publishDate = ref([]);
-  function publishDateChange(dates, dateStrings) {
-    queryForm.publishTimeBegin = dateStrings[0];
-    queryForm.publishTimeEnd = dateStrings[1];
-  }
+  const publishDate = ref<import('dayjs').Dayjs[]>([]);
+
   // 创建日期选择
-  const createDate = ref([]);
-  function createDateChange(dates, dateStrings) {
+  const createDate = ref<import('dayjs').Dayjs[]>([]);
+  function createDateChange(_dates: unknown, dateStrings: string[]) {
     queryForm.createTimeBegin = dateStrings[0];
     queryForm.createTimeEnd = dateStrings[1];
   }
@@ -223,14 +220,14 @@
 
   // 新建、编辑
   const helpDocFormDrawerRef = ref();
-  function addOrUpdate(helpDocId) {
+  function addOrUpdate(helpDocId?: number | string) {
     helpDocFormDrawerRef.value.showModal(helpDocId);
   }
 
   // ------------------ 删除 ------------------
 
   // 删除
-  function onDelete(helpDocId) {
+  function onDelete(helpDocId: number | string) {
     Modal.confirm({
       title: '提示',
       content: '确认删除此数据吗?',
@@ -241,7 +238,7 @@
   }
 
   // 删除API
-  async function deleteHelpDoc(helpDocId) {
+  async function deleteHelpDoc(helpDocId: number | string) {
     try {
       tableLoading.value = true;
       await helpDocApi.delete(helpDocId);

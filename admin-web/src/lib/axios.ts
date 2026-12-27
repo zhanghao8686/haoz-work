@@ -8,7 +8,7 @@
  * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
  */
 import { message, Modal } from 'ant-design-vue';
-import axios from 'axios';
+import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios';
 import { localRead } from '/@/utils/local-util';
 import { useUserStore } from '/@/store/modules/system/user';
 import { decryptData, encryptData } from './encrypt';
@@ -131,22 +131,22 @@ smartAxios.interceptors.response.use(
 /**
  * get请求
  */
-export const getRequest = (url, params) => {
-  return request({ url, method: 'get', params });
+export const getRequest = <T = AxiosResponse['data']>(url: string, params?: unknown) => {
+  return request<T>({ url, method: 'get', params });
 };
 
 /**
  * 通用请求封装
  * @param config
  */
-export const request = (config) => {
-  return smartAxios.request(config);
+export const request = <T = AxiosResponse['data']>(config: AxiosRequestConfig) => {
+  return smartAxios.request<unknown, { code: number; msg: string; data: T; encryptData?: string }>(config);
 };
 
 /**
  * post请求
  */
-export const postRequest = (url, data) => {
+export const postRequest = (url: string, data?: unknown) => {
   return request({
     data,
     url,
@@ -159,7 +159,7 @@ export const postRequest = (url, data) => {
 /**
  * 加密请求参数的post请求
  */
-export const postEncryptRequest = (url, data) => {
+export const postEncryptRequest = (url: string, data?: unknown) => {
   return request({
     data: { encryptData: encryptData(data) },
     url,
@@ -169,8 +169,8 @@ export const postEncryptRequest = (url, data) => {
 
 // ================================= 下载 =================================
 
-export const postDownload = function (url, data) {
-  request({
+export const postDownload = function (url: string, data?: unknown) {
+  smartAxios.request<Blob>({
     method: 'post',
     url,
     data,
@@ -187,8 +187,8 @@ export const postDownload = function (url, data) {
 /**
  * 文件下载
  */
-export const getDownload = function (url, params) {
-  request({
+export const getDownload = function (url: string, params?: unknown) {
+  smartAxios.request<Blob>({
     method: 'get',
     url,
     params,
@@ -202,23 +202,24 @@ export const getDownload = function (url, params) {
     });
 };
 
-function handleDownloadError(error) {
+function handleDownloadError(error: unknown) {
   if (error instanceof Blob) {
     const fileReader = new FileReader();
     fileReader.readAsText(error);
     fileReader.onload = () => {
       const msg = fileReader.result;
+      if (typeof msg !== 'string') return;
       const jsonMsg = JSON.parse(msg);
       message.destroy();
       message.error(jsonMsg.msg);
     };
   } else {
     message.destroy();
-    message.error('网络发生错误', error);
+    message.error('网络发生错误');
   }
 }
 
-function handleDownloadData(response) {
+function handleDownloadData(response: AxiosResponse<Blob>) {
   if (!response) {
     return;
   }

@@ -71,6 +71,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { EntityId, Employee } from '/@/types/admin';
   import EmployeeTableSelectModal from '/@/components/system/employee-table-select-modal/index.vue';
 
   import { message, Modal } from 'ant-design-vue';
@@ -90,7 +91,7 @@
     },
   });
 
-  const columns = reactive([
+  const columns = ref([
     {
       title: '姓名',
       dataIndex: 'actualName',
@@ -132,13 +133,13 @@
   const defaultQueryForm = {
     pageNum: 1,
     pageSize: PAGE_SIZE,
-    enterpriseId: undefined,
-    keyword: undefined,
+    enterpriseId: undefined as number | undefined,
+    keyword: undefined as string | undefined,
   };
   // 查询表单
   const queryForm = reactive({ ...defaultQueryForm });
   const total = ref(0);
-  const tableData = ref([]);
+  const tableData = ref<Employee[]>([]);
   const tableLoading = ref(false);
 
   function resetQueryEmployee() {
@@ -165,7 +166,7 @@
     }
   }
 
-  async function selectData(list) {
+  async function selectData(list: Employee[]) {
     if (_.isEmpty(list)) {
       message.warning('请选择员工');
       return;
@@ -192,14 +193,14 @@
   const selectEmployeeModal = ref();
   async function addEmployee() {
     let res = await enterpriseApi.employeeList([props.enterpriseId]);
-    let selectedIdList = res.data.map((e) => e.employeeId) || [];
+    let selectedIdList = res.data.map((e: Employee) => e.employeeId) || [];
     selectEmployeeModal.value.showModal(selectedIdList);
   }
 
   // --------------------------- 删除 ---------------------------
 
   // 删除员工方法
-  async function deleteEmployee(employeeId) {
+  async function deleteEmployee(employeeId: number | string) {
     Modal.confirm({
       title: '提示',
       content: '确定要删除该企业下的员工么？',
@@ -227,9 +228,9 @@
   }
 
   // 批量删除
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
   const hasSelected = computed(() => selectedRowKeyList.value.length > 0);
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 

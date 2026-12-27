@@ -25,6 +25,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { DataDictionary } from '/@/types/admin';
   import { ref, reactive } from 'vue';
   import { message } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -51,7 +52,7 @@
   // 是否展示
   const visible = ref(false);
 
-  function showModal(rowData) {
+  function showModal(rowData: DataDictionary) {
     Object.assign(form, formDefault);
     if (rowData) {
       Object.assign(form, rowData);
@@ -84,7 +85,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((_error: unknown) => {
         message.error('参数验证错误，请仔细填写表单数据!');
       });
   }

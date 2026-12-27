@@ -31,7 +31,7 @@
     </div>
     <div class="sider-right">
       <div class="selected-list">
-        <div class="list-item" v-for="(item, index) in selectedList" :key="item.id">
+        <div class="list-item" v-for="(item, index) in selectedList" :key="item.dataId">
           <div class="list-item-title">{{ item.dataName }}</div>
           <close-circle-two-tone @click="onRemove(index)" />
         </div>
@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { Employee, EntityId, VisibleRange } from '/@/types/admin';
   import { computed, nextTick, onMounted, ref, watch } from 'vue';
   import _ from 'lodash';
   import { NOTICE_VISIBLE_RANGE_DATA_TYPE_ENUM } from '/@/constants/business/oa/notice-const';
@@ -51,14 +52,23 @@
   const props = defineProps({
     // 已选择的员工数据列表
     employeeList: {
-      type: Array,
+      type: Array as import('vue').PropType<VisibleRange[]>,
       default: () => [],
     },
   });
 
   const emits = defineEmits(['onChange']);
 
-  const treeData = ref([]);
+  interface RecipientNode {
+    key: string;
+    id?: number;
+    name?: string;
+    departmentId?: number;
+    departmentName?: string;
+    dataType?: number;
+    children?: RecipientNode[];
+  }
+  const treeData = ref<RecipientNode[]>([]);
 
   // 查询部门树形
   async function queryDepartmentTree() {
@@ -81,7 +91,7 @@
   }
 
   // 递归构建部门员工树
-  function buildDepartmentEmployeeTree(departmentTree, employeeList) {
+  function buildDepartmentEmployeeTree(departmentTree: RecipientNode[], employeeList: Employee[]) {
     for (const department of departmentTree) {
       if (department.dataType && department.dataType === NOTICE_VISIBLE_RANGE_DATA_TYPE_ENUM.EMPLOYEE.value) {
         continue;
@@ -92,8 +102,8 @@
       department.key = 'department_' + department.departmentId;
       department.dataType = NOTICE_VISIBLE_RANGE_DATA_TYPE_ENUM.DEPARTMENT.value;
       let employeeChildren = employeeList
-        .filter((e) => e.departmentId === department.departmentId)
-        .map((e) =>
+        .filter((e: Employee) => e.departmentId === department.departmentId)
+        .map((e: Employee) =>
           Object.assign(
             {},
             {
@@ -113,13 +123,13 @@
   }
 
   // 设置默认展开的节点
-  const expandedKeys = ref([]);
+  const expandedKeys = ref<EntityId[]>([]);
   function setExpanded() {
     expandedKeys.value = [treeData.value[0].key];
   }
 
   // 选择的员工列表数据
-  const selectedList = ref([]);
+  const selectedList = ref<VisibleRange[]>([]);
 
   // 选择的员工列表Ids
   const selectedIds = computed(() => {
@@ -129,18 +139,18 @@
   watch(
     () => props.employeeList,
     (newVal) => {
-      selectedList.value = newVal;
+      selectedList.value = newVal ?? [];
     },
     { immediate: true }
   );
 
   // 检查是否已选
-  function checkExists(id) {
+  function checkExists(id: number | string) {
     return selectedIds.value.includes(id);
   }
 
   // 点击左边添加
-  function onSelectAdd(name, id, dataType) {
+  function onSelectAdd(name: string, id: number | string, _dataType: unknown) {
     if (checkExists(id)) {
       return;
     }
@@ -153,7 +163,7 @@
   }
 
   // 点击右边移除
-  function onRemove(index) {
+  function onRemove(index: number) {
     selectedList.value.splice(index, 1);
     onChangeEmit();
   }

@@ -14,67 +14,67 @@ export const employeeApi = {
   /**
    * 查询所有员工 @author 卓大
    */
-  queryAll: () => {
-    return getRequest('/employee/queryAll');
+  queryAll: (params?: { disabledFlag?: boolean }) => {
+    return getRequest<import('/@/types/admin').Employee[]>('/employee/queryAll', params);
   },
   /**
    * 员工管理查询
    */
-  queryEmployee: (params) => {
+  queryEmployee: (params: Record<string, unknown>) => {
     return postRequest('/employee/query', params);
   },
   /**
    * 添加员工
    */
-  addEmployee: (params) => {
+  addEmployee: (params: Record<string, unknown>) => {
     return postRequest('/employee/add', params);
   },
   /**
    * 更新员工信息
    */
-  updateEmployee: (params) => {
+  updateEmployee: (params: Record<string, unknown>) => {
     return postRequest('/employee/update', params);
   },
   /**
    * 更新员工个人中心信息
    */
-  updateCenter: (params) => {
+  updateCenter: (params: Record<string, unknown>) => {
     return postRequest('/employee/update/center', params);
   },
   /**
    * 更新登录人头像
    */
-  updateAvatar: (params) => {
+  updateAvatar: (params: Record<string, unknown>) => {
     return postRequest('/employee/update/avatar', params);
   },
   /**
    * 删除员工
    */
-  deleteEmployee: (employeeId) => {
+  deleteEmployee: (employeeId: string | number) => {
     return getRequest(`/employee/delete/${employeeId}`);
   },
   /**
    * 批量删除员工
    */
-  batchDeleteEmployee: (employeeIdList) => {
+  batchDeleteEmployee: (employeeIdList: Array<number | string>) => {
     return postRequest('/employee/update/batch/delete', employeeIdList);
   },
   /**
    * 批量调整员工部门
    */
-  batchUpdateDepartmentEmployee: (updateParam) => {
+  batchUpdateDepartmentEmployee: (updateParam: Record<string, unknown>) => {
     return postRequest('/employee/update/batch/department', updateParam);
   },
   /**
    * 重置员工密码
    */
-  resetPassword: (employeeId) => {
+  resetPassword: (employeeId: string | number) => {
     return getRequest(`/employee/update/password/reset/${employeeId}`);
   },
   /**
    * 修改密码
    */
-  updateEmployeePassword: (param) => {
+  updateEmployeePassword: (param: Record<string, unknown>) => {
     return postEncryptRequest('/employee/update/password', param);
   },
   /**
@@ -86,13 +86,13 @@ export const employeeApi = {
   /**
    * 更新员工禁用状态
    */
-  updateDisabled: (employeeId) => {
+  updateDisabled: (employeeId: string | number) => {
     return getRequest(`/employee/update/disabled/${employeeId}`);
   },
   /**
    * 查询员工-根据部门id
    */
-  queryEmployeeByDeptId: (departmentId) => {
+  queryEmployeeByDeptId: (departmentId: string | number) => {
     return getRequest(`/employee/getAllEmployeeByDepartmentId/${departmentId}`);
   },
 };

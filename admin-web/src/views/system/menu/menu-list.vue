@@ -153,6 +153,8 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
+  import type { MenuItem } from '/@/types/user';
   import { ExclamationCircleOutlined } from '@ant-design/icons-vue';
   import { message, Modal } from 'ant-design-vue';
   import _ from 'lodash';
@@ -187,7 +189,7 @@
   // ------------------------ table表格数据和查询方法 ------------------------
 
   const tableLoading = ref(false);
-  const tableData = ref([]);
+  const tableData = ref<MenuItem[]>([]);
 
   function resetQuery() {
     Object.assign(queryForm, queryFormState);
@@ -212,16 +214,16 @@
   }
 
   // -------------- 多选操作 --------------
-  const selectedRowKeys = ref([]);
-  let selectedRows = [];
+  const selectedRowKeys = ref<EntityId[]>([]);
+  let selectedRows: MenuItem[] = [];
   const hasSelected = computed(() => selectedRowKeys.value.length > 0);
 
-  function onSelectChange(keyArray, selectRows) {
+  function onSelectChange(keyArray: (string | number)[], selectRows: MenuItem[]) {
     selectedRowKeys.value = keyArray;
     selectedRows = selectRows;
   }
 
-  function singleDelete(record) {
+  function singleDelete(record: MenuItem) {
     confirmBatchDelete([record]);
   }
 
@@ -229,8 +231,8 @@
     confirmBatchDelete(selectedRows);
   }
 
-  function confirmBatchDelete(menuArray) {
-    const menuNameArray = menuArray.map((e) => e.menuName);
+  function confirmBatchDelete(menuArray: MenuItem[]) {
+    const menuNameArray = menuArray.map((e: MenuItem) => e.menuName);
     Modal.confirm({
       title: '确定要删除如下菜单吗?',
       icon: createVNode(ExclamationCircleOutlined),
@@ -239,7 +241,7 @@
       okType: 'danger',
       onOk() {
         console.log('OK');
-        const menuIdList = menuArray.map((e) => e.menuId);
+        const menuIdList = menuArray.map((e: MenuItem) => e.menuId);
         requestBatchDelete(menuIdList);
         selectedRows = [];
       },
@@ -247,7 +249,7 @@
       onCancel() {},
     });
 
-    async function requestBatchDelete(menuIdList) {
+    async function requestBatchDelete(menuIdList: number[]) {
       SmartLoading.show();
       try {
         await menuApi.batchDeleteMenu(menuIdList);
@@ -263,11 +265,11 @@
 
   // -------------- 添加、修改 右侧抽屉 --------------
   const menuOperateModal = ref();
-  function showDrawer(rowData) {
+  function showDrawer(rowData: MenuItem) {
     menuOperateModal.value.showDrawer(rowData);
   }
 
-  function showAddSub(rowData) {
+  function showAddSub(rowData: MenuItem) {
     const subData = {
       parentId: rowData.menuId,
       menuType: rowData.menuType === MENU_TYPE_ENUM.CATALOG.value ? MENU_TYPE_ENUM.MENU.value : MENU_TYPE_ENUM.POINTS.value,

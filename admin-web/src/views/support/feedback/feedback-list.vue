@@ -64,7 +64,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryList"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-card>
@@ -112,8 +112,8 @@
 
   // ----------------------- 查询参数 ------------------------------------
   const defaultQueryForm = {
-    startDate: undefined,
-    endDate: undefined,
+    startDate: undefined as string | undefined,
+    endDate: undefined as string | undefined,
     searchWord: undefined,
     pageNum: 1,
     pageSize: PAGE_SIZE,
@@ -143,7 +143,7 @@
   // 处理选择日期范围
   const chooseTimeRange = ref([]);
 
-  function changeCreateDate(value, dateString) {
+  function changeCreateDate(_value: unknown, dateString: string) {
     queryForm.startDate = dateString[0];
     queryForm.endDate = dateString[1];
   }

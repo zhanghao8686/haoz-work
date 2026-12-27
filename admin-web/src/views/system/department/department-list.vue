@@ -65,7 +65,8 @@
 </template>
 
 <script setup lang="ts">
-  import { onMounted, reactive, ref, watch, createVNode } from 'vue';
+  import type { EntityId, Department } from '/@/types/admin';
+  import { onMounted, reactive, ref, createVNode } from 'vue';
   import { departmentApi } from '/@/api/system/department-api';
   import { Modal } from 'ant-design-vue';
   import { ExclamationCircleOutlined } from '@ant-design/icons-vue';
@@ -84,13 +85,13 @@
 
   const topDepartmentId = ref();
   // 所有部门列表
-  const departmentList = ref([]);
+  const departmentList = ref<Department[]>([]);
   // 部门树形数据
-  const departmentTreeData = ref([]);
+  const departmentTreeData = ref<Department[]>([]);
   // 存放部门id和部门，用于查找
   const idInfoMap = ref(new Map());
   // 默认展开的行
-  const defaultExpandedRowList = reactive([]);
+  const defaultExpandedRowList = reactive<EntityId[]>([]);
 
   const columns = ref([
     {
@@ -139,7 +140,7 @@
       let res = await departmentApi.queryAllDepartment();
       let data = res.data;
 
-      data.forEach((e) => {
+      data.forEach((e: Department) => {
         idInfoMap.value.set(e.departmentId, e);
       });
 
@@ -151,7 +152,7 @@
         topDepartmentId.value = departmentTreeData.value[0].departmentId;
       }
 
-      defaultExpandedRowList.value = [];
+      defaultExpandedRowList.splice(0);
       defaultExpandedRowList.push(topDepartmentId.value);
     } catch (e) {
       smartSentry.captureError(e);
@@ -161,15 +162,15 @@
   }
 
   // 构建部门树
-  function buildDepartmentTree(data, parentId) {
-    let children = data.filter((e) => e.parentId === parentId) || [];
+  function buildDepartmentTree(data: Department[], parentId: number | string) {
+    let children = data.filter((e: Department) => e.parentId === parentId) || [];
     if (!_.isEmpty(children)) {
-      children.forEach((e) => {
+      children.forEach((e: Department) => {
         e.children = buildDepartmentTree(data, e.departmentId);
       });
       return children;
     }
-    return null;
+    return [];
   }
 
   // 重置
@@ -190,7 +191,7 @@
     }
     // 筛选出名称符合的部门
     let filterDepartment = originData.filter((e) => e.departmentName.indexOf(keywords.value) > -1);
-    let filterDepartmentList = [];
+    let filterDepartmentList: Department[] = [];
     // 循环筛选出的部门 构建部门树
     filterDepartment.forEach((e) => {
       recursionFilterDepartment(filterDepartmentList, e.departmentId, false);
@@ -199,9 +200,9 @@
   }
 
   // 根据ID递归筛选部门
-  function recursionFilterDepartment(resList, id, unshift) {
+  function recursionFilterDepartment(resList: Department[], id: number | string, unshift: boolean) {
     let info = idInfoMap.value.get(id);
-    if (!info || resList.some((e) => e.departmentId === id)) {
+    if (!info || resList.some((e: Department) => e.departmentId === id)) {
       return;
     }
     if (unshift) {
@@ -217,7 +218,7 @@
   // ----------------------- 表单操作：添加部门/修改部门/删除部门/上下移动 ---------------------
   const departmentFormModal = ref();
   // 添加
-  function addDepartment(e) {
+  function addDepartment(e: Department) {
     let data = {
       departmentId: 0,
       departmentName: '',
@@ -226,12 +227,12 @@
     departmentFormModal.value.showModal(data);
   }
   // 编辑
-  function updateDepartment(e) {
+  function updateDepartment(e: Department) {
     departmentFormModal.value.showModal(e);
   }
 
   // 删除
-  function deleteDepartment(id) {
+  function deleteDepartment(id: number | string) {
     Modal.confirm({
       title: '提醒',
       icon: createVNode(ExclamationCircleOutlined),

@@ -75,14 +75,14 @@
 </template>
 
 <script setup lang="ts">
+  import type { ColumnInfo, GeneratedField, QueryField, GeneratorConfig } from '/@/types/admin';
   import Sortable from 'sortablejs';
-  import { inject, nextTick, ref } from 'vue';
+  import { nextTick, ref } from 'vue';
   import SmartEnumSelect from '/@/components/framework/smart-enum-select/index.vue';
   import { CODE_QUERY_FIELD_QUERY_TYPE_ENUM } from '/@/constants/support/code-generator-const';
   import { convertLowerCamel } from '/@/utils/str-util';
 
   //------------------------ 全局数据 ---------------------
-  const tableInfo = inject('tableInfo');
 
   //------------------------ 表格渲染 ---------------------
 
@@ -124,13 +124,13 @@
     },
   ]);
 
-  const tableData = ref([]);
+  const tableData = ref<QueryField[]>([]);
 
-  const tableColumns = ref([]);
+  const tableColumns = ref<ColumnInfo[]>([]);
 
   let rowKeyCounter = 1;
   //初始化设置数据
-  function setData(tableColumnInfos, config) {
+  function setData(tableColumnInfos: ColumnInfo[], config: GeneratorConfig) {
     rowKeyCounter = 1;
     let data = config && config.queryFields ? config.queryFields : [];
     for (let index = 0; index < data.length; index++) {
@@ -158,7 +158,7 @@
     rowKeyCounter++;
   }
 
-  function onDelete(index) {
+  function onDelete(index: number) {
     // 以这种方式删除 列表才会重新渲染
     const tempList = [...tableData.value];
     tempList.splice(index, 1);
@@ -170,7 +170,8 @@
 
   //初始化拖拽
   function initDrag() {
-    let tbody = document.querySelector('#smartCodeQueryFieldsTable tbody');
+    let tbody = document.querySelector<HTMLElement>('#smartCodeQueryFieldsTable tbody');
+    if (!tbody) return;
     Sortable.create(tbody, {
       animation: 300,
       dragClass: 'smart-ghost-class', //设置拖拽样式类名
@@ -178,6 +179,7 @@
       chosenClass: 'smart-ghost-class', //设置选中样式类名
       handle: '.handle',
       onEnd: ({ oldIndex, newIndex }) => {
+        if (newIndex === undefined || oldIndex === undefined) return;
         const oldRow = tableData.value.splice(oldIndex - 1, 1)[0];
         tableData.value.splice(newIndex - 1, 0, oldRow);
       },
@@ -185,7 +187,7 @@
   }
 
   // -------------------  监听数据变化 -------------------
-  function onChangeQueryType(queryType, record) {
+  function onChangeQueryType(queryType: string | number, record: QueryField) {
     if (queryType === CODE_QUERY_FIELD_QUERY_TYPE_ENUM.LIKE.value) {
       record.columnNameList = [];
     } else {
@@ -193,11 +195,11 @@
     }
   }
 
-  function onSelectColumn(record) {
+  function onSelectColumn(record: QueryField) {
     if (Array.isArray(record.columnNameList)) {
       return;
     }
-    let columnName = record.columnNameList;
+    let columnName = record.columnNameList ?? '';
     let column = getConfigField(tableColumns.value, columnName);
 
     //表单
@@ -206,7 +208,7 @@
   }
 
   // 获取配置过的字段信息
-  function getConfigField(configFields, columnName) {
+  function getConfigField(configFields: GeneratedField[] | null, columnName: string) {
     if (!configFields) {
       return null;
     }

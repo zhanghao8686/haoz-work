@@ -33,10 +33,10 @@
 
   const departmentTree = ref();
   const visible = ref(false);
-  const employeeIdList = ref([]);
+  const employeeIdList = ref<number[]>([]);
 
   //显示
-  async function showModal(selectEmployeeId) {
+  async function showModal(selectEmployeeId: number[]) {
     employeeIdList.value = selectEmployeeId;
     visible.value = true;
   }

@@ -76,6 +76,7 @@
   </a-drawer>
 </template>
 <script setup lang="ts">
+  import type { Employee, Role } from '/@/types/admin';
   import { message } from 'ant-design-vue';
   import _ from 'lodash';
   import { nextTick, reactive, ref } from 'vue';
@@ -103,7 +104,7 @@
     visible.value = false;
   }
   // 显示
-  async function showDrawer(rowData) {
+  async function showDrawer(rowData: Employee) {
     Object.assign(form, formDefault);
     if (rowData && !_.isEmpty(rowData)) {
       Object.assign(form, rowData);
@@ -117,7 +118,7 @@
 
   // ----------------------- 表单显示 ---------------------
 
-  const roleList = ref([]); //角色列表
+  const roleList = ref<Role[]>([]); //角色列表
   async function queryAllRole() {
     let res = await roleApi.queryAll();
     roleList.value = res.data;
@@ -137,7 +138,7 @@
   const formDefault = {
     employeeId: undefined,
     actualName: undefined,
-    departmentId: undefined,
+    departmentId: undefined as number | undefined,
     disabledFlag: 0,
     leaveFlag: 0,
     gender: GENDER_ENUM.MAN.value,
@@ -178,7 +179,7 @@
   };
 
   // 校验表单
-  function validateForm(formRef) {
+  function validateForm(formRef: import('ant-design-vue').FormInstance) {
     return new Promise((resolve) => {
       formRef
         .validate()
@@ -192,7 +193,7 @@
   }
 
   // 提交数据
-  async function onSubmit(keepAdding) {
+  async function onSubmit(keepAdding: boolean) {
     let validateFormRes = await validateForm(formRef.value);
     if (!validateFormRes) {
       message.error('参数验证错误，请仔细填写表单数据!');
@@ -206,7 +207,7 @@
     }
   }
 
-  async function addEmployee(keepAdding) {
+  async function addEmployee(keepAdding: boolean) {
     try {
       let { data } = await employeeApi.addEmployee(form);
       message.success('添加成功');
@@ -223,9 +224,9 @@
       SmartLoading.hide();
     }
   }
-  async function updateEmployee(keepAdding) {
+  async function updateEmployee(keepAdding: boolean) {
     try {
-      let result = await employeeApi.updateEmployee(form);
+      await employeeApi.updateEmployee(form);
       message.success('更新成功');
       if (keepAdding) {
         reset();

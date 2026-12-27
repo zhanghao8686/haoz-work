@@ -47,13 +47,14 @@
         v-model:pageSize="queryParam.pageSize"
         :total="total"
         @change="queryList"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-modal>
 </template>
 
 <script setup lang="ts">
+  import type { EntityId, Employee } from '/@/types/admin';
   import { reactive, ref } from 'vue';
   import { PAGE_SIZE, PAGE_SIZE_OPTIONS } from '/@/constants/common-const';
   import { smartSentry } from '/@/lib/smart-sentry';
@@ -62,12 +63,11 @@
   // ---------------查询条件----------------
   const queryParamState = {
     searchWord: null,
-    keyword: null,
+    keyword: null as string | null,
     pageNum: 1,
     pageSize: PAGE_SIZE,
   };
 
-  const classId = ref();
   const queryParam = reactive({ ...queryParamState });
   const tableData = ref([]);
   let tableLoading = ref(false);
@@ -85,12 +85,12 @@
     Object.assign(queryParam, queryParamState);
     queryList();
   }
-  function showModal(receiverIdList) {
+  function showModal(receiverIdList: number[]) {
     selectedRowKeyList.value = receiverIdList;
     queryList();
     visible.value = true;
   }
-  function selectSearchWord(e) {
+  function selectSearchWord(_e: unknown) {
     queryParam.keyword = queryParam.searchWord;
   }
   const columns = [
@@ -121,9 +121,9 @@
   }
 
   // 选择成绩表
-  const selectedRowKeyList = ref([]);
-  const selectedRowsList = ref([]);
-  function onSelectChange(keyArray, selectedRows) {
+  const selectedRowKeyList = ref<EntityId[]>([]);
+  const selectedRowsList = ref<Employee[]>([]);
+  function onSelectChange(keyArray: (string | number)[], selectedRows: Employee[]) {
     selectedRowKeyList.value = keyArray;
     selectedRowsList.value = selectedRows;
   }

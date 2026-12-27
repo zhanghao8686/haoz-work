@@ -13,6 +13,7 @@
   </a-drawer>
 </template>
 <script setup lang="ts">
+  import type { UserMessage } from '/@/types/admin';
   import { reactive, ref } from 'vue';
   import { messageApi } from '/@/api/support/message-api';
   import { useUserStore } from '/@/store/modules/system/user';
@@ -28,13 +29,13 @@
 
   const showFlag = ref(false);
 
-  function show(data) {
+  function show(data: UserMessage) {
     Object.assign(messageDetail, data);
     showFlag.value = true;
     read(data);
   }
 
-  async function read(message) {
+  async function read(message: UserMessage) {
     if (!message.readFlag) {
       await messageApi.updateReadFlag(message.messageId);
       await useUserStore().queryUnreadMessageCount();

@@ -101,10 +101,11 @@
 </template>
 
 <script setup lang="ts">
-  import { reactive, ref, onMounted, watch, computed, nextTick } from 'vue';
+  import type { Attachment, VisibleRange } from '/@/types/admin';
+  import { reactive, ref, nextTick } from 'vue';
   import { message, Modal } from 'ant-design-vue';
   import _ from 'lodash';
-  import dayjs, { Dayjs } from 'dayjs';
+  import dayjs from 'dayjs';
   import { SmartLoading } from '/@/components/framework/smart-loading';
   import { FILE_FOLDER_TYPE_ENUM } from '/@/constants/support/file-const';
   import { noticeApi } from '/@/api/business/oa/notice-api';
@@ -118,7 +119,7 @@
   // ------------------ 显示，关闭 ------------------
   // 显示
   const visibleFlag = ref(false);
-  function showModal(noticeId) {
+  function showModal(noticeId: number | string) {
     Object.assign(formData, defaultFormData);
     releaseTime.value = null;
     defaultFileList.value = [];
@@ -146,17 +147,17 @@
 
   const defaultFormData = {
     noticeId: undefined,
-    noticeTypeId: undefined,
+    noticeTypeId: undefined as number | undefined,
     title: undefined, // 标题
     categoryId: undefined, // 分类
     source: undefined, // 来源
     documentNumber: undefined, // 文号
     author: undefined, // 作者
     allVisibleFlag: 1, // 是否全部可见
-    visibleRangeList: [], // 可见范围
+    visibleRangeList: [] as VisibleRange[], // 可见范围
     scheduledPublishFlag: false, // 是否定时发布
-    publishTime: undefined, // 发布时间
-    attachment: [], // 附件
+    publishTime: undefined as string | null | undefined, // 发布时间
+    attachment: [] as Attachment[], // 附件
     contentHtml: '', // html内容
     contentText: '', // 纯文本内容
   };
@@ -173,7 +174,7 @@
   };
 
   // 查询详情
-  async function getNoticeUpdate(noticeId) {
+  async function getNoticeUpdate(noticeId: number | string) {
     try {
       SmartLoading.show();
       const result = await noticeApi.getUpdateNoticeInfo(noticeId);
@@ -235,7 +236,7 @@
   // ------------------ 通知分类 ------------------
 
   // 查询分类列表
-  const noticeTypeList = ref([]);
+  const noticeTypeList = ref<{ noticeTypeId: number; noticeTypeName: string }[]>([]);
   async function queryNoticeTypeList() {
     try {
       const result = await noticeApi.getAllNoticeTypeList();
@@ -256,12 +257,12 @@
   }
 
   // 选择完成回调
-  function finishCanSelectedVisibleRange(selectedList) {
+  function finishCanSelectedVisibleRange(selectedList: VisibleRange[]) {
     formData.visibleRangeList = selectedList;
   }
 
   // 移除某个员工/部门
-  function removeVisibleItem(index) {
+  function removeVisibleItem(index: number) {
     Modal.confirm({
       title: '提示',
       content: '确定移除吗？',
@@ -273,19 +274,19 @@
 
   // ----------------------- 发布时间 ----------------------------
   const timeFormat = 'YYYY-MM-DD HH:mm:ss';
-  const releaseTime = ref(null);
-  function changeTime(date, dateString) {
+  const releaseTime = ref<import('dayjs').Dayjs | null>(null);
+  function changeTime(_date: unknown, dateString: string) {
     formData.publishTime = dateString;
   }
-  function changesSheduledPublishFlag(checked) {
+  function changesSheduledPublishFlag(checked: boolean) {
     releaseTime.value = checked ? dayjs() : null;
     formData.publishTime = checked ? dayjs().format(timeFormat) : null;
   }
 
   // ----------------------- 上传附件 ----------------------------
   // 已上传的附件列表
-  const defaultFileList = ref([]);
-  function changeAttachment(fileList) {
+  const defaultFileList = ref<Attachment[]>([]);
+  function changeAttachment(fileList: Attachment[]) {
     defaultFileList.value = fileList;
     formData.attachment = _.isEmpty(fileList) ? [] : fileList;
   }

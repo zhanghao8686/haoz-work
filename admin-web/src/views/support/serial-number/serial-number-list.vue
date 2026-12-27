@@ -60,6 +60,7 @@
   <SerialNumberRecordList ref="recordList" />
 </template>
 <script setup lang="ts">
+  import type { SerialRecord } from '/@/types/admin';
   import { onMounted, ref } from 'vue';
   import SerialNumberGenerateFormModal from './serial-number-generate-form-modal.vue';
   import SerialNumberRecordList from './serial-number-record-list.vue';
@@ -134,14 +135,14 @@
 
   // ------------------------------ 表格操作列： 生成 ------------------------------
   const generateForm = ref();
-  function generate(record) {
+  function generate(record: SerialRecord) {
     generateForm.value.showModal(record);
   }
 
   // ------------------------------ 表格操作列： 查看结果 ------------------------------
 
   const recordList = ref();
-  function showRecord(serialNumberId) {
+  function showRecord(serialNumberId: number | string) {
     recordList.value.showModal(serialNumberId);
   }
 </script>

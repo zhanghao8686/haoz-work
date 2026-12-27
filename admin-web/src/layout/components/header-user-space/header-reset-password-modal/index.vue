@@ -43,6 +43,7 @@
   const formDefault = {
     oldPassword: '',
     newPassword: '',
+    confirmPwd: '',
   };
   let form = reactive({
     ...formDefault,
@@ -67,7 +68,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

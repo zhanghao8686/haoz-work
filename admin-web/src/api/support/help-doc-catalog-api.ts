@@ -16,17 +16,17 @@ export const helpDocCatalogApi = {
   },
 
   //帮助文档目录-添加 @author zhuoda
-  add: (param) => {
+  add: (param: Record<string, unknown>) => {
     return postRequest('/support/helpDoc/helpDocCatalog/add', param);
   },
 
   //帮助文档目录-更新 @author zhuoda
-  update: (param) => {
+  update: (param: Record<string, unknown>) => {
     return postRequest('/support/helpDoc/helpDocCatalog/update', param);
   },
 
   //帮助文档目录-删除 @author zhuoda
-  delete: (helpDocCatalogId) => {
+  delete: (helpDocCatalogId: string | number) => {
     return getRequest(`/support/helpDoc/helpDocCatalog/delete/${helpDocCatalogId}`);
   },
 };

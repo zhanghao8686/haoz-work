@@ -4,7 +4,11 @@ import convertLegacyToken from 'ant-design-vue/lib/theme/convertLegacyToken';
 const { defaultAlgorithm, defaultSeed } = theme;
 
 const mapToken = defaultAlgorithm(defaultSeed);
-const token = convertLegacyToken.default(mapToken);
+// Vite 配置加载时 CommonJS 模块可能保留 default 包装。
+const convert = 'default' in convertLegacyToken && typeof convertLegacyToken.default === 'function'
+  ? convertLegacyToken.default
+  : convertLegacyToken;
+const token = convert(mapToken);
 
 export default {
   '@primary-color': token['primary-color'], // 全局主色

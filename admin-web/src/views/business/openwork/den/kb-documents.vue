@@ -10,7 +10,7 @@
           show-search
           option-filter-prop="label"
           @change="
-            (id) =>
+            (id: number | string) =>
               emit(
                 'library',
                 libraries.find((k) => k.id === id)

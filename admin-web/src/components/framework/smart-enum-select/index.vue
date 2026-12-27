@@ -26,6 +26,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { ref, watch, onMounted, getCurrentInstance } from 'vue';
 
   const props = defineProps({
@@ -60,10 +61,11 @@
     },
   });
 
-  const valueDescList = ref([]);
+  const valueDescList = ref<{ value: number | string; desc: string }[]>([]);
 
   onMounted(() => {
     const internalInstance = getCurrentInstance(); // 有效  全局
+    if (!internalInstance || !props.enumName) return;
     const smartEnumPlugin = internalInstance.appContext.config.globalProperties.$smartEnumPlugin;
     valueDescList.value = smartEnumPlugin.getValueDescList(props.enumName).filter((item) => !props.hiddenOption.includes(item.value));
   });
@@ -81,7 +83,7 @@
 
   const emit = defineEmits(['update:value', 'change']);
 
-  function handleChange(value) {
+  function handleChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit('change', value);
   }

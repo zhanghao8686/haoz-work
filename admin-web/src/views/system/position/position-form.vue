@@ -54,7 +54,7 @@
   // 是否显示
   const visibleFlag = ref(false);
 
-  function show(rowData) {
+  function show(rowData: { positionId: number; positionName: string }) {
     Object.assign(form, formDefault);
     if (rowData && !_.isEmpty(rowData)) {
       Object.assign(form, rowData);
@@ -69,7 +69,7 @@
         Array.from(domArr).forEach((item) => {
           if (item.childNodes && item.childNodes.length > 0) {
             Array.from(item.childNodes).forEach((child) => {
-              if (child.setAttribute) {
+              if (child instanceof Element) {
                 child.setAttribute('aria-hidden', 'false');
               }
             });

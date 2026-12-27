@@ -64,6 +64,8 @@
 </template>
 
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
+  import type { Attachment } from '/@/types/admin';
   import { nextTick, reactive, ref } from 'vue';
   import { message } from 'ant-design-vue';
   import _ from 'lodash';
@@ -81,7 +83,7 @@
   // ------------------ 显示，关闭 ------------------
   // 显示
   const visibleFlag = ref(false);
-  function showModal(helpDocId) {
+  function showModal(helpDocId: number | string) {
     Object.assign(formData, defaultFormData);
     defaultFileList.value = [];
     if (helpDocId) {
@@ -111,8 +113,8 @@
     title: undefined, // 标题
     author: undefined, // 作者
     sort: 0, // 排序
-    attachment: [], // 附件
-    relationIdList: [], //关联id集合
+    attachment: [] as Attachment[], // 附件
+    relationIdList: [] as number[], //关联id集合
     contentHtml: '', // html内容
     contentText: '', // 纯文本内容
   };
@@ -128,7 +130,7 @@
   };
 
   // 查询详情
-  async function getDetail(helpDocId) {
+  async function getDetail(helpDocId: number | string) {
     try {
       SmartLoading.show();
       const result = await helpDocApi.getDetail(helpDocId);
@@ -139,8 +141,8 @@
         defaultFileList.value = [];
       }
       Object.assign(formData, result.data);
-      formData.relationIdList = result.data.relationList ? result.data.relationList.map((e) => e.relationId) : [];
-      if (formData.relationIdList.length === 1 && formData.relationIdList[0].relationId === 0) {
+      formData.relationIdList = result.data.relationList ? result.data.relationList.map((e: { relationId: number }) => e.relationId) : [];
+      if (formData.relationIdList.length === 1 && formData.relationIdList[0] === 0) {
         relateHomeFlag.value = true;
       } else {
         relateHomeFlag.value = false;
@@ -170,7 +172,7 @@
   async function save() {
     try {
       SmartLoading.show();
-      let param = _.cloneDeep(formData);
+      const param = { ..._.cloneDeep(formData), relationList: [] as { relationId: number; relationName: string }[] };
       // 首页显示的话，为0
       if (relateHomeFlag.value) {
         param.relationList = [
@@ -181,7 +183,7 @@
         ];
       } else {
         let relationList = menuTreeSelect.value.getMenuListByIdList(formData.relationIdList);
-        param.relationList = relationList.map((e) => Object.assign({}, { relationId: e.menuId, relationName: e.menuName }));
+        param.relationList = relationList.map((e: MenuItem) => ({ relationId: e.menuId, relationName: e.menuName }));
       }
 
       if (param.helpDocId) {
@@ -201,8 +203,8 @@
 
   // ----------------------- 上传附件 ----------------------------
   // 已上传的附件列表
-  const defaultFileList = ref([]);
-  function changeAttachment(fileList) {
+  const defaultFileList = ref<Attachment[]>([]);
+  function changeAttachment(fileList: Attachment[]) {
     defaultFileList.value = fileList;
     formData.attachment = _.isEmpty(fileList) ? [] : fileList;
   }

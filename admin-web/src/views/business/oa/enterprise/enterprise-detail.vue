@@ -54,6 +54,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { Enterprise } from '/@/types/admin';
   import _ from 'lodash';
   import { computed, onMounted, ref } from 'vue';
   import { useRoute } from 'vue-router';
@@ -84,7 +85,7 @@
   }
 
   // 详情
-  let detail = ref({});
+  let detail = ref<Partial<Enterprise>>({});
 
   async function getDetail() {
     try {
@@ -120,7 +121,7 @@
       return '';
     }
     if (!_.isEmpty(detail.value.enterpriseLogo)) {
-      return detail.value.enterpriseLogo[0].fileUrl;
+      return detail.value.enterpriseLogo?.[0]?.fileUrl ?? '';
     }
     return '';
   });

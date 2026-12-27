@@ -31,7 +31,8 @@
   </a-sub-menu>
 </template>
 <script setup lang="ts">
-  const props = defineProps({
+  import type { MenuItem } from '/@/types/user';
+  defineProps({
     menuInfo: {
       type: Object,
       default: () => ({}),
@@ -39,7 +40,7 @@
   });
 
   const emits = defineEmits(['turnToPage']);
-  const turnToPage = (menu) => {
+  const turnToPage = (menu: MenuItem) => {
     emits('turnToPage', menu);
   };
 </script>

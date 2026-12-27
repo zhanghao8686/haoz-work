@@ -128,7 +128,7 @@
   </a-drawer>
 </template>
 <script setup lang="ts">
-  import { h, reactive, ref, watch } from 'vue';
+  import { h, reactive, ref } from 'vue';
   import { i18nList } from '/@/i18n/index';
   import { useI18n } from 'vue-i18n';
   import localStorageKeyConst from '/@/constants/local-storage-key-const';
@@ -177,16 +177,14 @@
   }
 
   function reset() {
-    for (const k in appDefaultConfig) {
-      formState[k] = appDefaultConfig[k];
-    }
+    Object.assign(formState, appDefaultConfig);
     appConfigStore.reset();
   }
 
   // ----------------- 表单数据实时保存到localstorage -----------------
 
   const appConfigStore = useAppConfigStore();
-  useAppConfigStore().$subscribe((mutation, state) => {
+  useAppConfigStore().$subscribe((_mutation, state) => {
     localSave(localStorageKeyConst.APP_CONFIG, JSON.stringify(state));
   });
 
@@ -235,111 +233,111 @@
 
   const { locale } = useI18n();
 
-  function changeLanguage(languageValue) {
+  function changeLanguage(languageValue: import('/@/types/config').LanguageType) {
     locale.value = languageValue;
     appConfigStore.$patch({
       language: languageValue,
     });
   }
 
-  function changePageTagLocation(e) {
+  function changePageTagLocation(e: { target: { value: string } }) {
     appConfigStore.$patch({
       pageTagLocation: e.target.value,
     });
   }
 
-  function changeLayout(e) {
+  function changeLayout(e: { target: { value: string } }) {
     appConfigStore.$patch({
       layout: e.target.value,
     });
   }
 
-  function changeColor(index) {
+  function changeColor(index: number) {
     formState.colorIndex = index;
     appConfigStore.$patch({
       colorIndex: index,
     });
   }
 
-  function changeSideMenuWidth(value) {
+  function changeSideMenuWidth(value: number) {
     appConfigStore.$patch({
       sideMenuWidth: value,
     });
   }
 
-  function changePageWidth(e) {
+  function changePageWidth(e: { target: { value: string } }) {
     appConfigStore.$patch({
       pageWidth: e.target.value,
     });
   }
 
-  function changeMenuTheme(e) {
+  function changeMenuTheme(e: { target: { value: import('/@/types/config').ThemeType } }) {
     appConfigStore.$patch({
       sideMenuTheme: e.target.value,
     });
   }
 
-  function changeCompactFlag(e) {
+  function changeCompactFlag(e: { target: { value: boolean } }) {
     appConfigStore.$patch({
       compactFlag: e.target.value,
     });
   }
 
-  function changeBorderRadius(e) {
+  function changeBorderRadius(e: number) {
     appConfigStore.$patch({
       borderRadius: e,
     });
   }
 
-  function changeBreadCrumbFlag(e) {
+  function changeBreadCrumbFlag(e: boolean) {
     appConfigStore.$patch({
       breadCrumbFlag: e,
     });
   }
 
-  function changePageTagFlag(e) {
+  function changePageTagFlag(e: boolean) {
     appConfigStore.$patch({
       pageTagFlag: e,
     });
   }
 
-  function changeMenuExpandFlag(e) {
+  function changeMenuExpandFlag(e: boolean) {
     appConfigStore.$patch({
       menuSingleExpandFlag: e,
     });
   }
 
-  function changePageTagStyle(e) {
+  function changePageTagStyle(e: { target: { value: string } }) {
     appConfigStore.$patch({
       pageTagStyle: e.target.value,
     });
   }
 
-  function changeFooterFlag(e) {
+  function changeFooterFlag(e: boolean) {
     appConfigStore.$patch({
       footerFlag: e,
     });
   }
 
-  function changeHelpDocFlag(e) {
+  function changeHelpDocFlag(e: boolean) {
     appConfigStore.$patch({
       helpDocFlag: e,
     });
   }
 
-  function changeHelpDocExpandFlag(e) {
+  function changeHelpDocExpandFlag(e: boolean) {
     appConfigStore.$patch({
       helpDocExpandFlag: e,
     });
   }
 
-  function changeWatermarkFlag(e) {
+  function changeWatermarkFlag(e: boolean) {
     appConfigStore.$patch({
       watermarkFlag: e,
     });
   }
 
-  function changeDarkMode(e) {
+  function changeDarkMode(e: boolean) {
     appConfigStore.$patch({
       darkModeFlag: e,
     });

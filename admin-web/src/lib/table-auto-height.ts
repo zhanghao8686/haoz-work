@@ -9,11 +9,11 @@
 
 import { useAppConfigStore } from '../store/modules/system/app-config';
 
-export function calcTableHeight(heightRef, removeRefArray, extraRemoveHeight) {
+export function calcTableHeight(heightRef: { value: number }, removeRefArray: { value?: { $el: HTMLElement } | null }[], extraRemoveHeight = 0) {
   let removeHeight = 0;
   if (removeRefArray && removeRefArray.length > 0) {
     for (const item of removeRefArray) {
-      removeHeight = removeHeight + item.value.$el.offsetHeight;
+      removeHeight = removeHeight + (item.value?.$el.offsetHeight ?? 0);
     }
   }
 
@@ -26,5 +26,6 @@ export function calcTableHeight(heightRef, removeRefArray, extraRemoveHeight) {
   }
 
   removeHeight = removeHeight + extraRemoveHeight + due;
-  heightRef.value = document.querySelector('#smartAdminLayoutContent').offsetHeight - removeHeight;
+  const element = document.querySelector<HTMLElement>('#smartAdminLayoutContent');
+  if (element) heightRef.value = element.offsetHeight - removeHeight;
 }

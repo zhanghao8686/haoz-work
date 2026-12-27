@@ -63,7 +63,7 @@
   </div>
 </template>
 <script setup lang="ts">
-  import { ref, useSlots, watch, onMounted, defineAsyncComponent } from 'vue';
+  import { ref, watch, onMounted, defineAsyncComponent } from 'vue';
   import dayjs from 'dayjs';
   import _ from 'lodash';
   import { defaultTimeRanges } from '/@/lib/default-time-ranges';
@@ -78,25 +78,25 @@
   });
 
   const components = {
-    'enum-select': defineAsyncComponent(() => import('/src/components/framework/smart-enum-select/index.vue')),
-    'dict-select': defineAsyncComponent(() => import('/src/components/support/dict-select/index.vue')),
-    'employee-select': defineAsyncComponent(() => import('/src/components/system/employee-select/index.vue')),
-    'enterprise-select': defineAsyncComponent(() => import('/src/components/business/oa/enterprise-select/index.vue')),
-    'boolean-select': defineAsyncComponent(() => import('/src/components/framework/boolean-select/index.vue')),
-    'category-tree': defineAsyncComponent(() => import('/src/components/business/category-tree-select/index.vue')),
+    'enum-select': defineAsyncComponent(() => import('/@/components/framework/smart-enum-select/index.vue')),
+    'dict-select': defineAsyncComponent(() => import('/@/components/support/dict-select/index.vue')),
+    'employee-select': defineAsyncComponent(() => import('/@/components/system/employee-select/index.vue')),
+    'enterprise-select': defineAsyncComponent(() => import('/@/components/business/oa/enterprise-select/index.vue')),
+    'boolean-select': defineAsyncComponent(() => import('/@/components/framework/boolean-select/index.vue')),
+    'category-tree': defineAsyncComponent(() => import('/@/components/business/category-tree-select/index.vue')),
   };
 
   const componentsKey = Object.keys(components);
 
-  function getComponent(key) {
-    return components[key];
+  function getComponent(key: number | string) {
+    return components[key as keyof typeof components];
   }
 
   watch(
     () => props.value,
     () => {
       if (props.column.filterOptions && (props.column.filterOptions.type === 'date-range' || props.column.filterOptions.type === 'datetime-range')) {
-        if (!_.isEmpty(props.value) && props.value.length === 2 && !_.isEmpty(props.value[0]) && !_.isEmpty(props.value[1])) {
+        if (Array.isArray(props.value) && props.value.length === 2 && !_.isEmpty(props.value[0]) && !_.isEmpty(props.value[1])) {
           createDateRange.value = [dayjs(props.value[0]), dayjs(props.value[1])];
         } else {
           createDateRange.value = [];
@@ -107,13 +107,12 @@
     }
   );
 
-  const slots = useSlots();
 
   const emits = defineEmits(['change', 'update:value']);
-  const createDateRange = ref([]);
-  const modelValue = ref(undefined);
+  const createDateRange = ref<import('dayjs').Dayjs[]>([]);
+  const modelValue = ref<typeof props.value>(undefined);
 
-  function changeCreateDate(dates, dateStrings) {
+  function changeCreateDate(_dates: unknown, dateStrings: string[]) {
     // emits('update:value',dates)
     emits('change', {
       type: props.column.filterOptions.type,
@@ -124,7 +123,7 @@
   }
 
   //是否立即查询
-  function change(search) {
+  function change(search: unknown) {
     let isSearch = true;
     if (search === 'no-search') {
       isSearch = false;
@@ -146,7 +145,7 @@
 
   onMounted(() => {
     if (props.column.filterOptions && (props.column.filterOptions.type === 'date-range' || props.column.filterOptions.type === 'datetime-range')) {
-      if (!_.isEmpty(props.value) && props.value.length === 2 && !_.isEmpty(props.value[0]) && !_.isEmpty(props.value[1])) {
+      if (Array.isArray(props.value) && props.value.length === 2 && !_.isEmpty(props.value[0]) && !_.isEmpty(props.value[1])) {
         createDateRange.value = [dayjs(props.value[0]), dayjs(props.value[1])];
       } else {
         createDateRange.value = [];

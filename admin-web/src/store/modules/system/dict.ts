@@ -4,13 +4,27 @@ import _ from 'lodash';
 import { dictApi } from '/@/api/support/dict-api';
 import { smartSentry } from '/@/lib/smart-sentry';
 
+interface Dictionary {
+  dictCode: string;
+  dictName: string;
+  disabledFlag: boolean;
+}
+interface DictionaryValue extends Dictionary {
+  dataLabel: string;
+  dataValue: string;
+  dictDisabledFlag: boolean;
+  dataStyle: string;
+  dictDataId: number;
+  valueCode: string;
+}
+
 export const useDictStore = defineStore({
   id: 'dict',
   state: () => ({
     // 字典code集合
-    dictList: [],
+    dictList: [] as Dictionary[],
     // 字典集合
-    dictMap: new Map(),
+    dictMap: new Map<string, DictionaryValue[]>(),
   }),
 
   actions: {
@@ -18,7 +32,7 @@ export const useDictStore = defineStore({
       return this.dictList;
     },
     // 获取字典数据
-    getDictData(dictCode) {
+    getDictData(dictCode: string) {
       if (!dictCode) {
         return [];
       }
@@ -27,35 +41,15 @@ export const useDictStore = defineStore({
     },
 
     // 获取字典的值名称
-    getDataList(dictCode, dataValue) {
-      if (_.isNil(dataValue) || _.isNaN(dataValue)) {
-        return '';
-      }
-
-      let dict = this.getDictData(dictCode);
-      if (dict.length === 0) {
-        return '';
-      }
-
-      // 是数字的话，需要特殊处理
-      if (_.isNumber(dataValue)) {
-        let target = _.find(dict, { dataValue: String(dataValue) });
-        return target ? target.dataLabel : '';
-      }
-
-      let valueArray = dataValue.split(DICT_SPLIT);
-      let result = [];
-      for (let item of valueArray) {
-        let target = _.find(dict, { dataValue: item });
-        if (target) {
-          result.push(target);
-        }
-      }
-      return result;
+    getDataList(dictCode: string, dataValue: number | string | undefined): DictionaryValue[] {
+      if (dataValue == null || Number.isNaN(dataValue)) return [];
+      const dictionary = this.getDictData(dictCode);
+      return String(dataValue).split(DICT_SPLIT).flatMap(value => {
+        const entry = dictionary.find(item => item.dataValue === value);
+        return entry ? [entry] : [];
+      });
     },
-
-    // 获取字典的值名称
-    getDataLabels(dictCode, dataValue) {
+    getDataLabels(dictCode: string, dataValue: number | string | undefined) {
       if (_.isNil(dataValue) || _.isNaN(dataValue)) {
         return '';
       }
@@ -91,7 +85,7 @@ export const useDictStore = defineStore({
       }
     },
     // 初始化字典
-    initData(dictDataList) {
+    initData(dictDataList: DictionaryValue[]) {
       this.dictMap.clear();
       this.dictList = [];
 
@@ -108,7 +102,7 @@ export const useDictStore = defineStore({
         dataArray.push(data);
       }
 
-      console.log(this.dictList,2)
+
     },
   },
 });

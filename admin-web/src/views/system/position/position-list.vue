@@ -64,7 +64,7 @@
       :pagination="false"
       :row-selection="{ selectedRowKeys: selectedRowKeyList, onChange: onSelectChange }"
     >
-      <template #bodyCell="{ text, record, column }">
+      <template #bodyCell="{ record, column }">
         <template v-if="column.dataIndex === 'action'">
           <div class="smart-table-operate">
             <a-button @click="showForm(record)" type="link">编辑</a-button>
@@ -86,7 +86,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryData"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
 
@@ -94,6 +94,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { reactive, ref, onMounted } from 'vue';
   import { message, Modal } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -143,7 +144,7 @@
   // ---------------------------- 查询数据表单和方法 ----------------------------
 
   const queryFormState = {
-    keywords: undefined, //关键字查询
+    keywords: undefined as string | undefined, //关键字查询
     pageNum: 1,
     pageSize: 10,
   };
@@ -183,13 +184,13 @@
   // ---------------------------- 添加/修改 ----------------------------
   const formRef = ref();
 
-  function showForm(data) {
+  function showForm(data: { positionId: number; positionName: string }) {
     formRef.value.show(data);
   }
 
   // ---------------------------- 单个删除 ----------------------------
   //确认删除
-  function onDelete(data) {
+  function onDelete(data: { positionId: number; positionName: string }) {
     Modal.confirm({
       title: '提示',
       content: '确定要删除选吗?',
@@ -204,7 +205,7 @@
   }
 
   //请求删除
-  async function requestDelete(data) {
+  async function requestDelete(data: { positionId: number; positionName: string }) {
     SmartLoading.show();
     try {
       await positionApi.delete(data.positionId);
@@ -220,9 +221,9 @@
   // ---------------------------- 批量删除 ----------------------------
 
   // 选择表格行
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
 
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 

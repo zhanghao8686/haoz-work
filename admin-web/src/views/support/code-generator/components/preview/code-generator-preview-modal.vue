@@ -37,6 +37,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { TableInfo } from '/@/types/admin';
   import { computed, nextTick, ref } from 'vue';
   import { codeGeneratorApi } from '/@/api/support/code-generator-api';
   import { JAVA_FILE_LIST, LANGUAGE_LIST, JS_FILE_LIST, TS_FILE_LIST } from '../../code-generator-util';
@@ -45,7 +46,6 @@
   import hljs from 'highlight.js';
   import 'highlight.js/styles/github-dark.css';
   import javascript from 'highlight.js/lib/languages/javascript';
-  import typescript from 'highlight.js/lib/languages/typescript';
   import java from 'highlight.js/lib/languages/java';
   import { message } from 'ant-design-vue';
 
@@ -53,7 +53,7 @@
 
   // 显示
   const visibleFlag = ref(false);
-  function showModal(tableInfo) {
+  function showModal(tableInfo: TableInfo) {
     tableName.value = tableInfo.tableName;
     tableComment.value = tableInfo.tableComment;
     visibleFlag.value = true;
@@ -95,7 +95,7 @@
     }
   }
 
-  function onChangeLanguageType(e) {
+  function onChangeLanguageType(e: { target: { value: string } }) {
     if (e.target.value === LANGUAGE_LIST[0]) {
       fileKey.value = JS_FILE_LIST[0];
     } else if (e.target.value === LANGUAGE_LIST[1]) {
@@ -108,13 +108,13 @@
 
   // ------------------ 下载代码 ------------------
 
-  function download(rowData) {
+  function download(_rowData: unknown) {
     codeGeneratorApi.downloadCode(tableName.value);
   }
 
   // ------------------ 查询代码 ------------------
   const codeClass = ref('language-javascript');
-  function onChangeTab(tab) {
+  function onChangeTab(tab: string) {
     let templateFile = tab;
 
     let language = getLanguage();
@@ -128,7 +128,7 @@
   }
 
   const resultCode = ref('');
-  async function generateCode(templateFile, tableName) {
+  async function generateCode(templateFile: string, tableName: string) {
     try {
       let result = await codeGeneratorApi.preview({
         templateFile,
@@ -136,13 +136,13 @@
       });
       resultCode.value = result.data;
       nextTick(() => {
-        document.querySelectorAll('pre code').forEach((block) => {
+        document.querySelectorAll<HTMLElement>('pre code').forEach((block) => {
           block.setAttribute('highlighted', 'true');
           hljs.highlightElement(block);
           lineNumbersBlock(block);
           block.innerHTML =
             "<div><div style='padding: 5px 0px 10px 20px;float:right'><span style='margin-right: 10px;padding: 5px;border: white solid 1px;color:white;border-radius: 2px'>" +
-            block.className.match(/(?<=language-).*(?= hljs)/).toString() +
+            (block.className.match(/(?<=language-).*(?= hljs)/)?.[0] ?? '') +
             "</span><button class='ant-btn ant-btn-sm' >复制代码</button></div>" +
             block.innerHTML +
             '</div>';
@@ -160,7 +160,7 @@
     }
   }
 
-  function copy(value) {
+  function copy(value: string) {
     let textarea = document.createElement('textarea');
     document.body.appendChild(textarea);
     textarea.value = value;

@@ -21,7 +21,7 @@
         <a-select ref="dataStyleSelect" v-model:value="form.dataStyle" :allowClear="true">
           <template v-for="item in DICT_DATA_STYLE_ENUM" :key="item.value">
             <a-select-option :value="item.value">
-              <div :style="{ color: token[item.color] }">{{ item.desc }}({{ item.value }})</div>
+              <div :style="{ color: String(token[item.color as keyof typeof token]) }">{{ item.desc }}({{ item.value }})</div>
             </a-select-option>
           </template>
         </a-select>
@@ -36,6 +36,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { EntityId, DictEntry } from '/@/types/admin';
   import { ref, reactive } from 'vue';
   import { message, theme } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -53,8 +54,8 @@
   const formRef = ref();
 
   const formDefault = {
-    dictId: undefined,
-    dictCode: undefined,
+    dictId: undefined as EntityId | undefined,
+    dictCode: undefined as string | undefined,
     dictDataId: undefined,
     sortOrder: 0,
     dataValue: '',
@@ -71,7 +72,7 @@
   // 是否展示
   const visible = ref(false);
 
-  function showModal(rowData, dictId, dictCode) {
+  function showModal(rowData: DictEntry, dictId: number | string, dictCode: string) {
     Object.assign(form, formDefault);
     if (rowData) {
       Object.assign(form, rowData);
@@ -106,7 +107,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

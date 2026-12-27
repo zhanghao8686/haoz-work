@@ -13,7 +13,7 @@ export const loginApi = {
   /**
    * 登录 @author 卓大
    */
-  login: (param) => {
+  login: (param: Record<string, unknown>) => {
     return postRequest('/login', param);
   },
 
@@ -35,13 +35,13 @@ export const loginApi = {
    * 获取登录信息 @author 卓大
    */
   getLoginInfo: () => {
-    return getRequest('/login/getLoginInfo');
+    return getRequest<import('/@/types/user').LoginResult>('/login/getLoginInfo');
   },
 
   /**
    * 获取邮箱登录验证码 @author 卓大
    */
-  sendLoginEmailCode: (loginName) => {
+  sendLoginEmailCode: (loginName: string) => {
     return getRequest(`/login/sendEmailCode/${loginName}`);
   },
 

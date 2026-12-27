@@ -22,7 +22,7 @@
   import TopMenu from './top-menu.vue';
   import { useUserStore } from '/@/store/modules/system/user';
 
-  const props = defineProps({
+  defineProps({
     placeholder: {
       type: String,
       default: '请选择',
@@ -39,7 +39,7 @@
   // 根据路由更新菜单展开和选中状态
   function updateSelectKeyAndOpenKey() {
     // 第一步，根据路由 更新选中 顶级菜单
-    let parentList = useUserStore().menuParentIdListMap.get(currentRoute.name) || [];
+    let parentList = useUserStore().menuParentIdListMap.get(String(currentRoute.name)) || [];
     if (parentList.length === 0) {
       topMenuRef.value.updateSelectKey(currentRoute.name);
       return;

@@ -73,7 +73,7 @@
         </template>
         <template v-if="column.dataIndex === 'disabledFlag'">
           <a-switch
-            @change="(checked) => handleChangeDisabled(checked, record)"
+            @change="(checked: boolean) => handleChangeDisabled(checked, record)"
             v-model:checked="record.enabled"
             checked-children="启用中"
             un-checked-children="已禁用"
@@ -98,7 +98,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="ajaxQuery"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
 
@@ -108,6 +108,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { DataDictionary, EntityId } from '/@/types/admin';
   import DictFormModal from './components/dict-form-modal.vue';
   import DictDataModal from './components/dict-data-modal.vue';
   import { onMounted, reactive, ref } from 'vue';
@@ -160,24 +161,24 @@
 
   const queryFormState = {
     keywords: '',
-    disabledFlag: null,
+    disabledFlag: undefined as boolean | undefined,
     pageNum: 1,
     pageSize: 10,
   };
   const queryForm = reactive({ ...queryFormState });
   const tableLoading = ref(false);
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
   const tableData = ref([]);
   const total = ref(0);
   const dictFormModalRef = ref();
   const dictDataModalRef = ref();
 
   // 显示操作记录弹窗
-  function showDictData(dict) {
+  function showDictData(dict: DataDictionary) {
     dictDataModalRef.value.showModal(dict.dictId, dict.dictCode);
   }
 
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 
@@ -207,7 +208,7 @@
   }
 
   // ----------------------- 启用/禁用 ------------------------
-  async function handleChangeDisabled(disabledFlag, dict) {
+  async function handleChangeDisabled(disabledFlag: boolean, dict: DataDictionary) {
     SmartLoading.show();
     try {
       await dictApi.updateDisabled(dict.dictId);
@@ -252,7 +253,7 @@
 
   // ---------------- 添加/更新 -----------------
 
-  function addOrUpdateDict(rowData) {
+  function addOrUpdateDict(rowData: DataDictionary) {
     dictFormModalRef.value.showModal(rowData);
   }
 

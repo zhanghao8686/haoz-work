@@ -38,7 +38,7 @@ import { smartSentry } from '/@/lib/smart-sentry';
   // ----------------------- 表单 隐藏 与 显示 ------------------------
   // 是否展示
   const visible = ref(false);
-  function showModal(tag) {
+  function showModal(tag: string) {
     form.tag = tag;
     form.identification = '';
     form.args = '';
@@ -82,7 +82,7 @@ import { smartSentry } from '/@/lib/smart-sentry';
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

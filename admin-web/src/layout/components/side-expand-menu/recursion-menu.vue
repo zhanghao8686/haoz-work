@@ -36,8 +36,9 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
+  import type { MenuItem } from '/@/types/user';
   import { ref } from 'vue';
-  import { HOME_PAGE_NAME } from '/@/constants/system/home-const';
   import SubMenu from './sub-menu.vue';
   import { router } from '/@/router';
   import _ from 'lodash';
@@ -46,11 +47,11 @@
   import { theme } from 'ant-design-vue';
 
   // 选中的顶级菜单
-  let topMenu = ref({});
+  let topMenu = ref<Partial<MenuItem>>({});
   menuEmitter.on('selectTopMenu', onSelectTopMenu);
 
   // 监听选中顶级菜单事件
-  function onSelectTopMenu(selectedTopMenu) {
+  function onSelectTopMenu(selectedTopMenu: MenuItem) {
     topMenu.value = selectedTopMenu;
     if (selectedTopMenu.children && selectedTopMenu.children.length > 0) {
       openKeys.value = _.map(selectedTopMenu.children, 'menuId').map((e) => e.toString());
@@ -61,10 +62,10 @@
   }
 
   //展开的菜单
-  const selectedKeys = ref([]);
-  const openKeys = ref([]);
+  const selectedKeys = ref<EntityId[]>([]);
+  const openKeys = ref<EntityId[]>([]);
 
-  function updateSelectKeyAndOpenKey(parentList, currentSelectKey) {
+  function updateSelectKeyAndOpenKey(parentList: { name: string; title: string }[], currentSelectKey: string) {
     if (!parentList) {
       return;
     }
@@ -74,14 +75,11 @@
   }
 
   // 页面跳转
-  function turnToPage(route) {
+  function turnToPage(route: MenuItem) {
     useUserStore().deleteKeepAliveIncludes(route.menuId.toString());
     router.push({ name: route.menuId.toString() });
   }
 
-  function goHome() {
-    router.push({ name: HOME_PAGE_NAME });
-  }
 
   defineExpose({ updateSelectKeyAndOpenKey });
 

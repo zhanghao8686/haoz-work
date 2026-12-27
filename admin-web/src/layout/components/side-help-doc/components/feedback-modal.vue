@@ -32,6 +32,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { Attachment } from '/@/types/admin';
 import { reactive, ref } from 'vue';
 import { SmartLoading } from '/@/components/framework/smart-loading';
 import { feedbackApi } from '/@/api/support/feedback-api';
@@ -58,7 +59,7 @@ function hide () {
 
 const formDefault = {
   feedbackContent:'',
-  feedbackAttachment: ''
+  feedbackAttachment: [] as Attachment[]
 }
 const form = reactive({ ...formDefault });
 
@@ -79,7 +80,7 @@ async function submit () {
   }
 }
 
-function changeAttachment (fileList) {
+function changeAttachment (fileList: Attachment[]) {
   form.feedbackAttachment = fileList;
 }
 </script>

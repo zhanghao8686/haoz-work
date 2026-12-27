@@ -64,7 +64,9 @@ async function getLoginInfo() {
     //更新用户信息到pinia
     useUserStore().setUserLoginInfo(res.data);
   } catch (e) {
-    message.error(e.data ? e.data.msg : e.message);
+    const data = e && typeof e === 'object' && 'data' in e ? e.data : null;
+    const detail = data && typeof data === 'object' && 'msg' in data ? data.msg : undefined;
+    message.error(typeof detail === 'string' ? detail : e instanceof Error ? e.message : '读取登录信息失败');
     smartSentry.captureError(e);
     initVue();
   }
@@ -89,7 +91,8 @@ async function initVue() {
   });
   // 注册图标组件
   Object.keys(antIcons).forEach((key) => {
-    app.component(key, antIcons[key]);
+    const icon = antIcons[key as keyof typeof antIcons];
+    if (icon && typeof icon === 'object' && 'name' in icon) app.component(key, icon);
   });
   //全局
   app.config.globalProperties.$antIcons = antIcons;

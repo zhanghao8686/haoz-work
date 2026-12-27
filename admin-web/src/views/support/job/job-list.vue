@@ -109,7 +109,7 @@
                   v-model:checked="record.enabledFlag"
                   checked-children="已启用"
                   un-checked-children="已禁用"
-                  @change="(checked) => handleEnabledUpdate(checked, record)"
+                  @change="(checked: boolean) => handleEnabledUpdate(checked, record)"
                   :loading="record.enabledLoading"
                 />
               </template>
@@ -136,7 +136,7 @@
               v-model:pageSize="queryForm.pageSize"
               :total="total"
               @change="queryJobList"
-              :show-total="(total) => `共${total}条`"
+              :show-total="(total: number) => `共${total}条`"
             />
           </div>
         </a-tab-pane>
@@ -152,6 +152,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { JobRecord } from '/@/types/admin';
   import { message, Modal } from 'ant-design-vue';
   import { onMounted, reactive, ref } from 'vue';
   import { jobApi } from '/@/api/support/job-api';
@@ -268,12 +269,12 @@
   }
 
   // 处理执行类展示 默认返回类
-  function handleJobClass(jobClass) {
+  function handleJobClass(jobClass: string) {
     return jobClass.split('.').pop();
   }
 
   // 上次处理结果展示
-  function handleExecuteResult(result) {
+  function handleExecuteResult(result: string) {
     let num = 400;
     return result ? result.substring(0, num) + (result.length > num ? ' ...' : '') : '';
   }
@@ -295,7 +296,7 @@
   onMounted(queryJobList);
 
   // 更新状态
-  async function handleEnabledUpdate(checked, record) {
+  async function handleEnabledUpdate(checked: boolean, record: JobRecord) {
     record.enabledLoading = true;
     try {
       let updateForm = {
@@ -316,7 +317,7 @@
   }
 
   // 查询任务详情
-  async function queryJobInfo(jobId) {
+  async function queryJobInfo(jobId: number | string) {
     try {
       let res = await jobApi.queryJobInfo(jobId);
       return res.data;
@@ -327,13 +328,13 @@
 
   // ------------------------------------ 执行记录 -------------------------------------
   const jobLogModal = ref();
-  function openJobLogModal(jobId, name) {
+  function openJobLogModal(jobId: number | string, name: string) {
     jobLogModal.value.show(jobId, name);
   }
 
   // ------------------------------------ 删除操作 -------------------------------------
 
-  function confirmDelete(jobId, jobName) {
+  function confirmDelete(jobId: number | string, jobName: string) {
     Modal.confirm({
       title: '警告',
       content: `确定要删除【${jobName}】任务吗?`,
@@ -347,7 +348,7 @@
     });
   }
 
-  async function deleteJob(jobId) {
+  async function deleteJob(jobId: number | string) {
     try {
       SmartLoading.show();
       await jobApi.deleteJob(jobId);
@@ -364,11 +365,11 @@
   const jobFormModal = ref();
 
   // 打开更新表单
-  function openUpdateModal(record) {
+  function openUpdateModal(record?: JobRecord) {
     jobFormModal.value.openUpdateModal(record);
   }
   // 打开执行表单
-  function openExecuteModal(record) {
+  function openExecuteModal(record: JobRecord) {
     jobFormModal.value.openExecuteModal(record);
   }
 </script>

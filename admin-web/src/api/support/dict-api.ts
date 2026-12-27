@@ -22,54 +22,54 @@ export const dictApi = {
   },
 
   // 分页查询 @author 1024创新实验室-主任-卓大
-  queryDict: (param) => {
+  queryDict: (param: Record<string, unknown>) => {
     return postRequest('/support/dict/queryPage', param);
   },
 
   // 添加 @author 1024创新实验室-主任-卓大
-  addDict: (param) => {
+  addDict: (param: Record<string, unknown>) => {
     return postRequest('/support/dict/add', param);
   },
 
   // 更新 @author 1024创新实验室-主任-卓大
-  updateDict: (param) => {
+  updateDict: (param: Record<string, unknown>) => {
     return postRequest('/support/dict/update', param);
   },
 
   // 字典-删除- @author 卓大
-  batchDeleteDict: (dictIdList) => {
+  batchDeleteDict: (dictIdList: Array<number | string>) => {
     return postRequest('/support/dict/batchDelete', dictIdList);
   },
 
   // 字典 启用 禁用 @author 1024创新实验室-主任-卓大
-  updateDisabled: (dictId) => {
+  updateDisabled: (dictId: string | number) => {
     return getRequest(`/support/dict/updateDisabled/${dictId}`);
   },
 
   // ------------- 查询字典数据 -------------
 
   // 字典数据 分页查询 @author 1024创新实验室-主任-卓大
-  queryDictData: (dictId) => {
+  queryDictData: (dictId: string | number) => {
     return getRequest(`/support/dict/dictData/queryDictData/${dictId}`);
   },
 
   // 字典数据 添加 - @author 卓大
-  addDictData: (param) => {
+  addDictData: (param: Record<string, unknown>) => {
     return postRequest('/support/dict/dictData/add', param);
   },
 
   // 字典数据 更新- @author 卓大
-  updateDictData: (param) => {
+  updateDictData: (param: Record<string, unknown>) => {
     return postRequest('/support/dict/dictData/update', param);
   },
 
   // 字典数据-删除- @author 卓大
-  batchDeleteDictData: (dictDataIdList) => {
+  batchDeleteDictData: (dictDataIdList: Array<number | string>) => {
     return postRequest('/support/dict/dictData/batchDelete', dictDataIdList);
   },
 
   // 字典数据 启用 禁用 @author 1024创新实验室-主任-卓大
-  updateDictDataDisabled: (dictDataId) => {
+  updateDictDataDisabled: (dictDataId: string | number) => {
     return getRequest(`/support/dict/dictData/updateDisabled/${dictDataId}`);
   },
 };

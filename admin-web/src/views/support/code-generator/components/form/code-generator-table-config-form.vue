@@ -85,6 +85,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { TableInfo, ColumnInfo } from '/@/types/admin';
   import { reactive, ref, provide, nextTick } from 'vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
   import { smartSentry } from '/@/lib/smart-sentry';
@@ -100,7 +101,7 @@
   // ------------------ 显示，关闭 ------------------
   // 显示
   const visibleFlag = ref(false);
-  function showModal(table) {
+  function showModal(table: TableInfo) {
     Object.assign(tableInfo, table);
     tableInfo.tableName = tableInfo.tableName.toLowerCase();
     tableInfo.createTime = table.createTime ? table.createTime : new Date();
@@ -125,7 +126,7 @@
   const tableFieldRef = ref();
 
   // ------------------ 表的列信息 、配置信息------------------
-  const tableColumns = ref([]);
+  const tableColumns = ref<ColumnInfo[]>([]);
   const tableConfig = ref({});
 
   // 查询表的列
@@ -161,7 +162,7 @@
   const tableInfo = reactive({
     tableName: '', //表名
     tableComment: '', //备注
-    createTime: '', //表创建时间
+    createTime: '' as string | Date, //表创建时间
     updateTime: '', //表修改时间
   });
 

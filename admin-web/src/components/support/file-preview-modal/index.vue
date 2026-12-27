@@ -23,6 +23,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { Attachment } from '/@/types/admin';
   import { ref } from 'vue';
   import { fileApi } from '/@/api/support/file-api';
   import { smartSentry } from '/@/lib/smart-sentry';
@@ -31,7 +32,7 @@
   const imgFileType = ['jpg', 'jpeg', 'png', 'gif'];
   const previewUrl = ref();
 
-  function showPreview(fileItem) {
+  function showPreview(fileItem: Attachment) {
     if (!fileItem.fileUrl) {
       (async () => {
         SmartLoading.show();
@@ -51,11 +52,11 @@
   }
 
   const visible = ref(false);
-  const setVisible = (value) => {
+  const setVisible = (value: boolean) => {
     visible.value = value;
   };
 
-  function showFile(fileItem) {
+  function showFile(fileItem: Attachment) {
     if (isImg(fileItem.fileType)) {
       previewUrl.value = fileItem.fileUrl;
       setVisible(true);
@@ -65,7 +66,7 @@
   }
 
   // 判断图片类型
-  function isImg(fileType) {
+  function isImg(fileType: string) {
     return imgFileType.includes(fileType);
   }
 

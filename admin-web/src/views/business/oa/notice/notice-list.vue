@@ -122,7 +122,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryNoticeList"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-card>
@@ -144,15 +144,15 @@
   import { TABLE_ID_CONST } from '/@/constants/support/table-id-const';
 
   const queryFormState = {
-    noticeTypeId: undefined, //分类
+    noticeTypeId: undefined as number | undefined, //分类
     keywords: '', //标题、作者、来源
     documentNumber: '', //文号
     createUserName: undefined, //创建人
     deletedFlag: undefined, //删除标识
-    createTimeBegin: null, //创建-开始时间
-    createTimeEnd: null, //创建-截止时间
-    publishTimeBegin: null, //发布-开始时间
-    publishTimeEnd: null, //发布-截止时间
+    createTimeBegin: null as string | null, //创建-开始时间
+    createTimeEnd: null as string | null, //创建-截止时间
+    publishTimeBegin: null as string | null, //发布-开始时间
+    publishTimeEnd: null as string | null, //发布-截止时间
     pageNum: 1,
     pageSize: PAGE_SIZE,
   };
@@ -242,7 +242,7 @@
   // ------------------ 通知分类 ------------------
 
   // 查询分类列表
-  const noticeTypeList = ref([]);
+  const noticeTypeList = ref<{ noticeTypeId: number; noticeTypeName: string }[]>([]);
   async function queryNoticeTypeList() {
     try {
       const result = await noticeApi.getAllNoticeTypeList();
@@ -292,14 +292,14 @@
   }
 
   // 发布日期选择
-  const publishDate = ref([]);
-  function publishDateChange(dates, dateStrings) {
+  const publishDate = ref<import('dayjs').Dayjs[]>([]);
+  function publishDateChange(_dates: unknown, dateStrings: string[]) {
     queryForm.publishTimeBegin = dateStrings[0];
     queryForm.publishTimeEnd = dateStrings[1];
   }
   // 创建日期选择
-  const createDate = ref([]);
-  function createDateChange(dates, dateStrings) {
+  const createDate = ref<import('dayjs').Dayjs[]>([]);
+  function createDateChange(_dates: unknown, dateStrings: string[]) {
     queryForm.createTimeBegin = dateStrings[0];
     queryForm.createTimeEnd = dateStrings[1];
   }
@@ -308,14 +308,14 @@
 
   // 新建、编辑
   const noticeFormDrawer = ref();
-  function addOrUpdate(noticeId) {
+  function addOrUpdate(noticeId?: number | string) {
     noticeFormDrawer.value.showModal(noticeId);
   }
 
   // ------------------ 删除 ------------------
 
   // 删除
-  function onDelete(noticeId) {
+  function onDelete(noticeId: number | string) {
     Modal.confirm({
       title: '提示',
       content: '确认删除此数据吗?',
@@ -326,7 +326,7 @@
   }
 
   // 删除API
-  async function deleteNotice(noticeId) {
+  async function deleteNotice(noticeId: number | string) {
     try {
       tableLoading.value = true;
       await noticeApi.deleteNotice(noticeId);
@@ -343,7 +343,7 @@
 
   // 进入详情
   const router = useRouter();
-  function toDetail(noticeId) {
+  function toDetail(noticeId: number | string) {
     router.push({
       path: '/oa/notice/notice-detail',
       query: { noticeId },

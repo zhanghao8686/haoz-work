@@ -72,13 +72,14 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryNoticeList"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-card>
 </template>
 
 <script setup lang="ts">
+  import type { Employee } from '/@/types/admin';
   import { onMounted, reactive, ref } from 'vue';
   import { useRouter } from 'vue-router';
   import { PAGE_SIZE, PAGE_SIZE_OPTIONS } from '/@/constants/common-const';
@@ -118,7 +119,7 @@
   // ------------------ 通知分类 ------------------
 
   // 查询分类列表
-  const noticeTypeList = ref([]);
+  const noticeTypeList = ref<{ noticeTypeId: number; noticeTypeName: string }[]>([]);
   async function queryNoticeTypeList() {
     try {
       const result = await noticeApi.getAllNoticeTypeList();
@@ -133,15 +134,15 @@
   const queryFormState = {
     noticeTypeId: undefined, //分类
     keywords: '', //标题、作者、来源
-    publishTimeBegin: null, //发布-开始时间
-    publishTimeEnd: null, //发布-截止时间
-    notViewFlag: false, //未读
+    publishTimeBegin: null as string | null, //发布-开始时间
+    publishTimeEnd: null as string | null, //发布-截止时间
+    notViewFlag: false as boolean | null, //未读
     pageNum: 1,
     pageSize: PAGE_SIZE,
   };
   const queryForm = reactive({ ...queryFormState });
 
-  const tableData = ref([]);
+  const tableData = ref<Employee[]>([]);
   const total = ref(0);
   const tableLoading = ref(false);
 
@@ -150,7 +151,7 @@
     queryNoticeList();
   });
 
-  function changeNotViewFlag(value) {
+  function changeNotViewFlag(value: number) {
     queryForm.notViewFlag = value === 0 ? null : true;
     onSearch();
   }
@@ -184,23 +185,20 @@
   }
 
   // 发布日期选择
-  const publishDate = ref([]);
-  function publishDateChange(dates, dateStrings) {
+  const publishDate = ref<import('dayjs').Dayjs[]>([]);
+  function publishDateChange(_dates: unknown, dateStrings: string[]) {
     queryForm.publishTimeBegin = dateStrings[0];
     queryForm.publishTimeEnd = dateStrings[1];
   }
   // 创建日期选择
-  const createDate = ref([]);
-  function createDateChange(dates, dateStrings) {
-    queryForm.createTimeBegin = dateStrings[0];
-    queryForm.createTimeEnd = dateStrings[1];
-  }
+  const createDate = ref<import('dayjs').Dayjs[]>([]);
+
 
   // ------------------ 详情 ------------------
 
   // 进入详情
   const router = useRouter();
-  function toDetail(noticeId) {
+  function toDetail(noticeId: number | string) {
     router.push({
       path: '/oa/notice/notice-employee-detail',
       query: { noticeId },

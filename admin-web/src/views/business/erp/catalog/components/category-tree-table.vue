@@ -48,6 +48,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { computed, onMounted, reactive, ref } from 'vue';
   import { message, Modal } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -110,8 +111,8 @@
     }
   }
 
-  const expandedRowKeys = ref([]);
-  function reloadList(parentId) {
+  const expandedRowKeys = ref<EntityId[]>([]);
+  function reloadList(parentId: number | string) {
     queryList();
     if (parentId) {
       expandedRowKeys.value.push(parentId);
@@ -123,20 +124,20 @@
     queryList,
   });
 
-  function changeExand(val) {
+  function changeExand(val: EntityId[]) {
     expandedRowKeys.value = val;
   }
 
   // ------------------------------ 添加 ------------------------------
 
   const formModal = ref();
-  function addCategory(parentId, rowData) {
+  function addCategory(parentId?: number | string, rowData?: { categoryId: number; categoryName: string }) {
     formModal.value.showModal(props.categoryType, parentId, rowData);
   }
 
   // ------------------------------ 删除 ------------------------------
 
-  function confirmDeleteCategory(categoryId) {
+  function confirmDeleteCategory(categoryId: number | string) {
     Modal.confirm({
       title: '提示',
       content: '确定要删除当前分类吗?',
@@ -149,7 +150,7 @@
       onCancel() {},
     });
   }
-  async function deleteCategory(categoryId) {
+  async function deleteCategory(categoryId: number | string) {
     try {
       SmartLoading.show();
       await categoryApi.deleteCategoryById(categoryId);

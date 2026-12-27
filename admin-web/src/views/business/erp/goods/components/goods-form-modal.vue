@@ -81,7 +81,7 @@
     //商品状态
     goodsStatus: GOODS_STATUS_ENUM.APPOINTMENT.value,
     //产地
-    place: [],
+    place: [] as string | string[],
     //商品价格
     price: undefined,
     //上架状态
@@ -102,13 +102,13 @@
   // 是否展示抽屉
   const visible = ref(false);
 
-  function showDrawer(rowData) {
+  function showDrawer(rowData: object) {
     Object.assign(form, formDefault);
     if (rowData && !_.isEmpty(rowData)) {
       Object.assign(form, rowData);
     }
     if (form.place && form.place.length > 0) {
-      form.place = form.place.split(',');
+      if (typeof form.place === 'string') form.place = form.place.split(',');
     }
     visible.value = true;
     nextTick(() => {
@@ -141,7 +141,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

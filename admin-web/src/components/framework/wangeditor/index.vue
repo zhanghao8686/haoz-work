@@ -30,11 +30,11 @@
   import { smartSentry } from '/@/lib/smart-sentry';
 
   //菜单
-  const editorConfig = { MENU_CONF: {} };
+
 
   //上传
   let customUpload = {
-    async customUpload(file, insertFn) {
+    async customUpload(file: File, insertFn: (url: string) => void) {
       try {
         const formData = new FormData();
         formData.append('file', file);
@@ -46,8 +46,7 @@
       }
     },
   };
-  editorConfig.MENU_CONF['uploadImage'] = customUpload;
-  editorConfig.MENU_CONF['uploadVideo'] = customUpload;
+  const editorConfig = { MENU_CONF: { uploadImage: customUpload, uploadVideo: customUpload } };
 
   // ----------------------- 以下是公用变量 emits props ----------------
   const editorHtml = ref();
@@ -72,10 +71,10 @@
   // 获取编辑器实例html
   const emit = defineEmits(['update:modelValue']);
   const editorRef = shallowRef();
-  const handleCreated = (editor) => {
+  const handleCreated = (editor: import('@wangeditor-next/editor').IDomEditor) => {
     editorRef.value = editor;
   };
-  const handleChange = (editor) => {
+  const handleChange = (_editor: unknown) => {
     emit('update:modelValue', editorHtml.value);
   };
 

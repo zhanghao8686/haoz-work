@@ -31,11 +31,12 @@
   </a-sub-menu>
 </template>
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
   let props = defineProps({
-    menuInfo: Object,
+    menuInfo: { type: Object as import('vue').PropType<MenuItem>, required: true },
   });
   const emits = defineEmits(['turnToPage']);
-  const turnToPage = (route) => {
+  const turnToPage = (route: MenuItem) => {
     emits('turnToPage', route);
   };
 </script>

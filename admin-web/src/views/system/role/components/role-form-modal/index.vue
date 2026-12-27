@@ -30,6 +30,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { Role } from '/@/types/admin';
   import { message } from 'ant-design-vue';
   import { reactive, ref } from 'vue';
   import { roleApi } from '/@/api/system/role-api';
@@ -45,7 +46,7 @@
   // ----------------------- modal 显示与隐藏 ---------------------
   const modalVisible = ref(false);
 
-  function showModal(role) {
+  function showModal(role: Role) {
     Object.assign(form, formDefault);
     if (role) {
       Object.assign(form, role);
@@ -98,7 +99,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((_error: unknown) => {
         message.error('参数验证错误，请仔细填写表单数据!');
       });
   }

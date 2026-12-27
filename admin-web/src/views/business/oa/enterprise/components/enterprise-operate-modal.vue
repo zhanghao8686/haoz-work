@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { Attachment, AreaOption, EntityId } from '/@/types/admin';
   import { message } from 'ant-design-vue';
   import _ from 'lodash';
   import { nextTick, reactive, ref } from 'vue';
@@ -87,7 +88,7 @@
   // 是否展示
   const visible = ref(false);
 
-  function showModal(enterpriseId) {
+  function showModal(enterpriseId: number | string) {
     Object.assign(form, formDefault);
     area.value = [];
     if (enterpriseId) {
@@ -101,7 +102,7 @@
         Array.from(domArr).forEach((item) => {
           if (item.childNodes && item.childNodes.length > 0) {
             Array.from(item.childNodes).forEach((child) => {
-              if (child.setAttribute) {
+              if (child instanceof Element) {
                 child.setAttribute('aria-hidden', 'false');
               }
             });
@@ -115,7 +116,7 @@
     visible.value = false;
   }
 
-  async function detail(enterpriseId) {
+  async function detail(enterpriseId: number | string) {
     try {
       let result = await enterpriseApi.detail(enterpriseId);
       let data = result.data;
@@ -155,18 +156,19 @@
   const formDefault = {
     enterpriseId: undefined,
     enterpriseName: undefined,
+    type: undefined as number | undefined,
     unifiedSocialCreditCode: undefined,
-    businessLicense: undefined,
+    businessLicense: undefined as Attachment[] | undefined,
     contact: undefined,
-    enterpriseLogo: undefined,
+    enterpriseLogo: undefined as Attachment[] | undefined,
     contactPhone: undefined,
     email: undefined,
-    province: undefined,
-    provinceName: undefined,
-    city: undefined,
-    cityName: undefined,
-    district: undefined,
-    districtName: undefined,
+    province: undefined as EntityId | undefined,
+    provinceName: undefined as string | undefined,
+    city: undefined as EntityId | undefined,
+    cityName: undefined as string | undefined,
+    district: undefined as EntityId | undefined,
+    districtName: undefined as string | undefined,
     address: undefined,
     disabledFlag: false,
   };
@@ -202,7 +204,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });
@@ -211,14 +213,14 @@
   // 状态
   const enabledChecked = ref(true);
 
-  function enabledCheckedChange(checked) {
+  function enabledCheckedChange(checked: boolean) {
     form.disabledFlag = !checked;
   }
 
   // 地区
-  const area = ref([]);
+  const area = ref<AreaOption[]>([]);
 
-  function changeArea(value, selectedOptions) {
+  function changeArea(_value: unknown, selectedOptions: AreaOption[]) {
     Object.assign(form, {
       province: '',
       provinceName: '',
@@ -241,11 +243,11 @@
     }
   }
 
-  function enterpriseLogoChange(fileList) {
+  function enterpriseLogoChange(fileList: Attachment[]) {
     form.enterpriseLogo = fileList;
   }
 
-  function businessLicenseChange(fileList) {
+  function businessLicenseChange(fileList: Attachment[]) {
     form.businessLicense = fileList;
   }
 </script>

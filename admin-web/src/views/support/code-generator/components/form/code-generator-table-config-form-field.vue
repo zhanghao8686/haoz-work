@@ -79,6 +79,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { ColumnInfo, GeneratedField, GeneratorConfig } from '/@/types/admin';
   import { inject, ref } from 'vue';
   import { checkExistEnum, convertJavaEnumName, getJavaType, getJsType, JavaTypeList, JsTypeList } from '../../code-generator-util';
   import DictCodeSelect from '/@/components/support/dict-code-select/index.vue';
@@ -92,7 +93,7 @@
   }
 
   //------------------------ 全局数据 ---------------------
-  const tableInfo = inject('tableInfo');
+  const tableInfo = inject<{ tableName: string; tableComment: string; createTime: string | Date }>('tableInfo', { tableName: '', tableComment: '', createTime: '' });
 
   //------------------------ 表格渲染 ---------------------
 
@@ -153,11 +154,11 @@
     },
   ]);
 
-  const tableData = ref([]);
+  const tableData = ref<GeneratedField[]>([]);
 
   // -------------------  表格数据 -------------------
   //初始化设置数据
-  function setData(tableColumns, config) {
+  function setData(tableColumns: ColumnInfo[], config: GeneratorConfig) {
     let fields = [];
     //基础信息
     let basic = config.basic;
@@ -173,7 +174,7 @@
     for (let column of tableColumns) {
       let configField = getConfigField(config.fields, column.columnName);
 
-      let field = {
+      let field: GeneratedField = {
         columnName: column.columnName,
         columnComment: column.columnComment,
         dataType: column.dataType,
@@ -199,7 +200,7 @@
   }
 
   // 获取配置过的字段信息
-  function getConfigField(configFields, columnName) {
+  function getConfigField(configFields: GeneratedField[] | null, columnName: string) {
     if (!configFields) {
       return null;
     }

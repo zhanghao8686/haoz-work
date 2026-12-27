@@ -1,14 +1,14 @@
 <template>
   <template v-if="props.showStyle">
     <template v-for="(item, index) in dataList" :key="item.dictDataId">
-      <span v-if="item.color" :style="{ color: token[item.color] }"> {{ item.dataLabel }} </span>
+      <span v-if="item.color" :style="{ color: String(token[item.color as keyof typeof token]) }"> {{ item.dataLabel }} </span>
       <span v-else>{{ item.dataLabel }}</span>
       {{ index < dataList.length - 1 ? ',' : '' }}
     </template>
   </template>
   <!--����ʾ���Ե���ɫ��ʾ-->
   <template v-else>
-    <span>{{ dataList }}</span>
+    <span>{{ labels }}</span>
   </template>
 </template>
 
@@ -19,27 +19,18 @@
   import { DICT_DATA_STYLE_ENUM } from '/@/constants/support/dict-const';
 
   const props = defineProps({
-    dictCode: String,
+    dictCode: { type: String, required: true },
     dataValue: [String, Number],
     showStyle: { type: Boolean, default: false },
   });
 
-  const dataList = computed(() => {
-    if (!props.showStyle) {
-      return useDictStore().getDataLabels(props.dictCode, props.dataValue);
-    }
-
-    let dictDataList = useDictStore().getDataList(props.dictCode, props.dataValue);
-    let dataList = [];
-    for (const item of dictDataList) {
-      if (item.dataStyle) {
-        dataList.push(Object.assign({}, item, { color: DICT_DATA_STYLE_ENUM[item.dataStyle.toUpperCase()].color }));
-      } else {
-        dataList.push(Object.assign({}, item));
-      }
-    }
-    return dataList;
-  });
+  const labels = computed(() => useDictStore().getDataLabels(props.dictCode, props.dataValue));
+  const dataList = computed(() =>
+    useDictStore().getDataList(props.dictCode, props.dataValue).map(item => {
+      const style = item.dataStyle?.toUpperCase() as keyof typeof DICT_DATA_STYLE_ENUM;
+      return { ...item, color: DICT_DATA_STYLE_ENUM[style]?.color };
+    })
+  );
 
   const { useToken } = theme;
   const { token } = useToken();

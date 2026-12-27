@@ -28,11 +28,12 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { computed, ref, watch } from 'vue';
   import { useDictStore } from '/@/store/modules/system/dict';
 
   const props = defineProps({
-    dictCode: String,
+    dictCode: { type: String, required: true },
     value: [Array, String, Number],
     mode: {
       type: String,
@@ -84,7 +85,7 @@
     (newValue) => {
       // 如果传入的值是被禁用或被隐藏的选项，则移除这些选项
       if (Array.isArray(newValue)) {
-        selectValue.value = newValue.filter((item) => !props.disabledOption.includes(item) && !props.hiddenOption.includes(item));
+        selectValue.value = (newValue ?? []).filter((item) => !props.disabledOption.includes(item) && !props.hiddenOption.includes(item));
       } else {
         selectValue.value = props.hiddenOption.includes(newValue) || props.disabledOption.includes(newValue) ? undefined : newValue;
       }
@@ -94,7 +95,7 @@
 
   const emit = defineEmits(['update:value', 'change']);
 
-  function onChange(value) {
+  function onChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit('change', value);
   }

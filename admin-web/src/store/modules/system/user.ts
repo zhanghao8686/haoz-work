@@ -7,6 +7,10 @@
  * @Email:     lab1024@163.com
  * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
  */
+import type { MenuItem, LoginResult, UserTagNav } from '/@/types/user';
+import type { RouteLocationNormalized, Router } from 'vue-router';
+
+type MenuParents = Array<{ name: string; title: string }>;
 import _ from 'lodash';
 import { defineStore } from 'pinia';
 import localKey from '/@/constants/local-storage-key-const';
@@ -22,7 +26,7 @@ export const useUserStore = defineStore({
   state: () => ({
     token: '',
     //员工id
-    employeeId: '',
+    employeeId: '' as string | number,
     // 头像
     avatar: '',
     //登录名
@@ -32,7 +36,7 @@ export const useUserStore = defineStore({
     //手机号
     phone: '',
     //部门id
-    departmentId: '',
+    departmentId: '' as string | number,
     //部门名词
     departmentName: '',
     //是否需要修改密码
@@ -48,19 +52,19 @@ export const useUserStore = defineStore({
     //上次登录时间
     lastLoginTime: '',
     //左侧菜单树形结构
-    menuTree: [],
+    menuTree: [] as MenuItem[],
     //存在页面路由的菜单集合
-    menuRouterList: [],
+    menuRouterList: [] as MenuItem[],
     //是否完成menuRouter初始化
     menuRouterInitFlag: false,
     //父类菜单集合
-    menuParentIdListMap: new Map(),
+    menuParentIdListMap: new Map<string, MenuParents>(),
     // 功能点集合
-    pointsList: [],
+    pointsList: [] as MenuItem[],
     // 标签页
-    tagNav: null,
+    tagNav: null as UserTagNav[] | null,
     // 缓存
-    keepAliveIncludes: [],
+    keepAliveIncludes: [] as string[],
     // 未读消息数量
     unreadMessageCount: 0,
     // 待办工作数
@@ -118,7 +122,9 @@ export const useUserStore = defineStore({
   actions: {
     logout() {
       this.token = '';
-      this.menuList = [];
+      this.menuTree = [];
+      this.menuRouterList = [];
+      this.pointsList = [];
       this.tagNav = [];
       this.unreadMessageCount = 0;
       localRemove(localKey.USER_TOKEN);
@@ -142,14 +148,14 @@ export const useUserStore = defineStore({
       try {
         let localToBeDoneList = localRead(localKey.TO_BE_DONE);
         if (localToBeDoneList) {
-          this.toBeDoneCount = JSON.parse(localToBeDoneList).filter((e) => !e.doneFlag).length;
+          this.toBeDoneCount = JSON.parse(localToBeDoneList).filter((e: { doneFlag: boolean }) => !e.doneFlag).length;
         }
       } catch (err) {
         smartSentry.captureError(err);
       }
     },
     //设置登录信息
-    setUserLoginInfo(data) {
+    setUserLoginInfo(data: LoginResult) {
       // 用户基本信息
       this.token = data.token;
       this.employeeId = data.employeeId;
@@ -184,45 +190,40 @@ export const useUserStore = defineStore({
       this.queryToBeDoneList();
     },
 
-    setToken(token) {
+    setToken(token: string) {
       this.token = token;
     },
 
     //设置标签页
-    setTagNav(route, from) {
+    setTagNav(route: RouteLocationNormalized, from: RouteLocationNormalized) {
       if (_.isNull(this.tagNav)) {
         let localTagNav = localRead(localKey.USER_TAG_NAV) || '';
         this.tagNav = localTagNav ? JSON.parse(localTagNav) : [];
       }
       // name唯一标识
       let name = route.name;
-      if (!name || name === HOME_PAGE_NAME || name === '403' || name === '404') {
+      if (typeof name !== 'string' || !name || name === HOME_PAGE_NAME || name === '403' || name === '404') {
         return;
       }
       let findTag = (this.tagNav || []).find((e) => e.menuName === name);
       if (findTag) {
-        // @ts-ignore
-        findTag.fromMenuName = from.name;
+        findTag.fromMenuName = typeof from.name === 'string' ? from.name : undefined;
         findTag.fromMenuQuery = from.query;
         findTag.menuQuery = route.query;
       } else {
-        // @ts-ignore
-        this.tagNav.push({
-          // @ts-ignore
+        (this.tagNav ??= []).push({
           menuName: name,
-          // @ts-ignore
-          menuTitle: route.meta.title,
+          menuTitle: String(route.meta.title ?? name),
           menuQuery: route.query,
-          menuIcon:route.meta.icon,
-          // @ts-ignore
-          fromMenuName: from.name,
+          menuIcon: typeof route.meta.icon === 'string' ? route.meta.icon : undefined,
+          fromMenuName: typeof from.name === 'string' ? from.name : undefined,
           fromMenuQuery: from.query,
         });
       }
       localSave(localKey.USER_TAG_NAV, JSON.stringify(this.tagNav));
     },
     //关闭标签页
-    closeTagNav(menuName, closeAll) {
+    closeTagNav(menuName: string | null, closeAll = false) {
       if (_.isEmpty(this.getTagNav)) return;
       if (closeAll && !menuName) {
         this.tagNav = [];
@@ -240,13 +241,13 @@ export const useUserStore = defineStore({
           }
         } else {
           (this.tagNav || []).splice(findIndex, 1);
-          this.deleteKeepAliveIncludes(menuName);
+          if (menuName) this.deleteKeepAliveIncludes(menuName);
         }
       }
       localSave(localKey.USER_TAG_NAV, JSON.stringify(this.tagNav));
     },
     //关闭页面
-    closePage(route, router, path) {
+    closePage(route: RouteLocationNormalized, router: Router, path?: string) {
       if (!this.getTagNav || _.isEmpty(this.getTagNav)) return;
       if (path) {
         router.push({ path });
@@ -266,10 +267,10 @@ export const useUserStore = defineStore({
           }
         }
       }
-      this.closeTagNav(route.name, false);
+      if (typeof route.name === 'string') this.closeTagNav(route.name, false);
     },
     // 加入缓存
-    pushKeepAliveIncludes(val) {
+    pushKeepAliveIncludes(val?: string) {
       if (!val) {
         return;
       }
@@ -284,7 +285,7 @@ export const useUserStore = defineStore({
       }
     },
     // 删除缓存
-    deleteKeepAliveIncludes(val) {
+    deleteKeepAliveIncludes(val?: string) {
       if (!this.keepAliveIncludes || !val) {
         return;
       }
@@ -294,7 +295,7 @@ export const useUserStore = defineStore({
       }
     },
     // 清空缓存
-    clearKeepAliveIncludes(val) {
+    clearKeepAliveIncludes(val?: string) {
       if (!val || !this.keepAliveIncludes.includes(val)) {
         this.keepAliveIncludes = [];
         return;
@@ -307,13 +308,13 @@ export const useUserStore = defineStore({
 /**
  * 构建菜单父级集合
  */
-function buildMenuParentIdListMap(menuTree) {
-  let menuParentIdListMap = new Map();
+function buildMenuParentIdListMap(menuTree: MenuItem[]) {
+  let menuParentIdListMap = new Map<string, MenuParents>();
   recursiveBuildMenuParentIdListMap(menuTree, [], menuParentIdListMap);
   return menuParentIdListMap;
 }
 
-function recursiveBuildMenuParentIdListMap(menuList, parentMenuList, menuParentIdListMap) {
+function recursiveBuildMenuParentIdListMap(menuList: MenuItem[], parentMenuList: MenuParents, menuParentIdListMap: Map<string, MenuParents>) {
   for (const e of menuList) {
     // 顶级parentMenuList清空
     if (e.parentId === 0) {
@@ -321,7 +322,7 @@ function recursiveBuildMenuParentIdListMap(menuList, parentMenuList, menuParentI
     }
     let menuIdStr = e.menuId.toString();
     let cloneParentMenuList = _.cloneDeep(parentMenuList);
-    if (!_.isEmpty(e.children) && e.menuName) {
+    if (e.children?.length && e.menuName) {
       // 递归
       cloneParentMenuList.push({ name: menuIdStr, title: e.menuName });
       recursiveBuildMenuParentIdListMap(e.children, cloneParentMenuList, menuParentIdListMap);
@@ -337,7 +338,7 @@ function recursiveBuildMenuParentIdListMap(menuList, parentMenuList, menuParentI
  * @param  menuList
  * @returns
  */
-function buildMenuTree(menuList) {
+function buildMenuTree(menuList: MenuItem[]) {
   //1 获取所有 有效的 目录和菜单
   let catalogAndMenuList = menuList.filter((menu) => menu.menuType !== MENU_TYPE_ENUM.POINTS.value && menu.visibleFlag && !menu.disabledFlag);
 
@@ -349,7 +350,7 @@ function buildMenuTree(menuList) {
   return topCatalogList;
 }
 
-function buildMenuChildren(menu, allMenuList) {
+function buildMenuChildren(menu: MenuItem, allMenuList: MenuItem[]) {
   let children = allMenuList.filter((e) => e.parentId === menu.menuId);
   if (children.length === 0) {
     return;

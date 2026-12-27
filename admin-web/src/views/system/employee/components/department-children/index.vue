@@ -35,7 +35,7 @@
     selectedDepartmentChildren: Array,
   });
 
-  function selectTree(id) {
+  function selectTree(id: number | string) {
     emitter.emit('selectTree', id);
   }
 </script>

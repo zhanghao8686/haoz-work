@@ -16,15 +16,15 @@
       </div>
 
       <!--不keepAlive的iframe使用单个iframe组件-->
-      <IframeIndex v-if="iframeNotKeepAlivePageFlag" :key="route.name" :name="route.name" :url="route.meta.frameUrl" />
+      <IframeIndex v-if="iframeNotKeepAlivePageFlag" :key="String(route.name)" :name="String(route.name)" :url="String(route.meta.frameUrl ?? '')" />
 
       <!--keepAlive的iframe 每个页面一个iframe组件-->
       <IframeIndex
         v-for="item in keepAliveIframePages"
         v-show="route.name === item.name"
         :key="item.name"
-        :name="item.name"
-        :url="item.meta.frameUrl"
+        :name="String(item.name)"
+        :url="String(item.meta?.frameUrl ?? '')"
       />
 
       <!--非iframe使用router-view-->
@@ -35,7 +35,7 @@
       >
         <router-view v-slot="{ Component }">
           <keep-alive :include="keepAliveIncludes">
-            <component :is="Component" :key="route.name" />
+            <component :is="Component" :key="String(route.name)" />
           </keep-alive>
         </router-view>
       </div>
@@ -60,8 +60,6 @@
   import IframeIndex from '/@/components/framework/iframe/iframe-index.vue';
   import watermark from '../lib/smart-watermark';
   import { useUserStore } from '/@/store/modules/system/user';
-  import { useRouter } from 'vue-router';
-  import { HOME_PAGE_NAME } from '/@/constants/system/home-const';
   import { LAYOUT_ELEMENT_IDS } from '/@/layout/layout-const';
   import MenuLocationBreadcrumb from './components/menu-location-breadcrumb/index.vue';
   import { theme as antDesignTheme } from 'ant-design-vue';
@@ -117,14 +115,14 @@
   watch(
     () => contentTop.value,
     () => {
-      let dom = document.querySelector('.admin-layout-content');
-      contentBoxHeight.value = dom.offsetHeight - 20 - contentTop.value.split('px')[0];
+      let dom = document.querySelector<HTMLElement>('.admin-layout-content');
+      if (dom) contentBoxHeight.value = dom.offsetHeight - 20 - Number.parseFloat(contentTop.value);
     }
   );
 
   onMounted(() => {
-    let dom = document.querySelector('.admin-layout-content');
-    contentBoxHeight.value = dom.offsetHeight - 20 - contentTop.value.split('px')[0];
+    let dom = document.querySelector<HTMLElement>('.admin-layout-content');
+    if (dom) contentBoxHeight.value = dom.offsetHeight - 20 - Number.parseFloat(contentTop.value);
   });
 
   //页面初始化的时候加载水印
@@ -152,11 +150,7 @@
     return document.getElementById(LAYOUT_ELEMENT_IDS.main);
   };
 
-  const router = useRouter();
 
-  function goHome() {
-    router.push({ name: HOME_PAGE_NAME });
-  }
 
   window.addEventListener('resize', function () {
     windowHeight.value = window.innerHeight;

@@ -5,7 +5,7 @@
         <IconSelect @updateIcon="selectIcon">
           <template #iconSelect>
             <a-input v-model:value="form.icon" placeholder="请输入菜单图标" style="width: 200px" />
-            <component :is="$antIcons[form.icon]" class="smart-margin-left15" style="font-size: 20px" />
+            <component :is="$antIcons[form.icon ?? '']" class="smart-margin-left15" style="font-size: 20px" />
           </template>
         </IconSelect>
       </a-form-item>
@@ -38,7 +38,7 @@
   const formRef = ref();
 
   const formDefault = {
-    icon: undefined,
+    icon: undefined as string | undefined,
     title: '',
     path: '',
   };
@@ -55,7 +55,7 @@
     visible.value = true;
   }
 
-  function selectIcon(icon) {
+  function selectIcon(icon: string) {
     form.icon = icon;
   }
 
@@ -71,7 +71,7 @@
         emit('addQuickEntry', _.cloneDeep(form));
         onClose();
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

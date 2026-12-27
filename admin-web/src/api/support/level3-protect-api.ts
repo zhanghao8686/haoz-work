@@ -18,7 +18,7 @@ export const level3ProtectApi = {
   /**
    * 更新三级等保配置 @author 1024创新实验室-主任-卓大
    */
-  updateConfig: (form) => {
+  updateConfig: (form: Record<string, unknown>) => {
     return postRequest('/support/protect/level3protect/updateConfig', form);
   },
 };

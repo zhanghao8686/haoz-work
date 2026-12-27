@@ -15,11 +15,11 @@ export const reloadApi = {
     return getRequest('/support/reload/query');
   },
   // 获取reload result @author 卓大
-  queryReloadResult: (tag) => {
+  queryReloadResult: (tag: string) => {
     return getRequest(`/support/reload/result/${tag}`);
   },
   // 执行reload @author 卓大
-  reload: (reloadForm) => {
+  reload: (reloadForm: Record<string, unknown>) => {
     return postRequest('/support/reload/update', reloadForm);
   },
 };

@@ -71,12 +71,13 @@
         v-model:pageSize="params.pageSize"
         :total="total"
         @change="queryEmployee"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { Employee, EntityId } from '/@/types/admin';
   import { message } from 'ant-design-vue';
   import { computed, reactive, ref } from 'vue';
   import { employeeApi } from '/@/api/system/employee-api';
@@ -93,7 +94,7 @@
   // ----------------------- modal  显示与隐藏 ---------------------
 
   const visible = ref(false);
-  async function showModal(selectEmployeeId) {
+  async function showModal(selectEmployeeId: EntityId[]) {
     originalRowKeyList.value = selectEmployeeId || [];
     selectedRowKeyList.value = selectEmployeeId || [];
     visible.value = true;
@@ -144,11 +145,11 @@
   }
 
   // ----------------------- 员工表格选择 ---------------------
-  const originalRowKeyList = ref([]);
-  let selectedRowKeyList = ref([]);
+  const originalRowKeyList = ref<EntityId[]>([]);
+  let selectedRowKeyList = ref<EntityId[]>([]);
   const hasSelected = computed(() => selectedRowKeyList.value.length !== originalRowKeyList.value.length);
 
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 
@@ -163,7 +164,7 @@
     closeModal();
   }
 
-  function getCheckboxProps(record) {
+  function getCheckboxProps(record: Employee) {
     return {
       // 角色员工列表的添加员工弹窗中 禁止添加选择已存在该角色的员工
       disabled: originalRowKeyList.value.includes(record.employeeId),

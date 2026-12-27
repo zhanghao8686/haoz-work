@@ -44,7 +44,7 @@ export const JavaTypeList = [
   'LocalDateTime', //
 ];
 
-export function getJavaType(dataType) {
+export function getJavaType(dataType: string) {
   return JavaTypeMap.get(dataType);
 }
 
@@ -89,7 +89,7 @@ export const JsTypeList = [
   'Date', //
 ];
 
-export function getJsType(dataType) {
+export function getJsType(dataType: string) {
   return JsTypeMap.get(dataType);
 }
 
@@ -128,7 +128,7 @@ FrontComponentMap.set('datetime', 'DateTime');
 FrontComponentMap.set('datetime2', 'DateTime');
 FrontComponentMap.set('timestamp without time zone', 'DateTime');
 
-export function getFrontComponent(dataType) {
+export function getFrontComponent(dataType: string) {
   return FrontComponentMap.get(dataType);
 }
 
@@ -176,14 +176,14 @@ export const JAVA_FILE_LIST = [
 
 // -------------------------------- 枚举enum --------------------------------
 
-export function convertJavaEnumName(moduleName, columnName) {
+export function convertJavaEnumName(moduleName: string, columnName: string) {
   return moduleName + convertUpperCamel(columnName) + 'Enum';
 }
 
 /**
  * 检测是否有枚举
  */
-export function checkExistEnum(comment) {
+export function checkExistEnum(comment: string) {
   if (!comment) {
     return false;
   }

@@ -35,11 +35,12 @@
   </a-card>
 
   <a-card title="记录" size="small" class="smart-margin-top10">
-    <NoticeViewRecordList ref="noticeViewRecordList" :noticeId="route.query.noticeId" />
+    <NoticeViewRecordList ref="noticeViewRecordList" :noticeId="String(route.query.noticeId ?? '')" />
   </a-card>
 </template>
 
 <script setup lang="ts">
+  import type { Notice } from '/@/types/admin';
   import { onMounted, ref } from 'vue';
   import { useRoute } from 'vue-router';
   import NoticeViewRecordList from './components/notice-view-record-list.vue';
@@ -50,10 +51,10 @@
 
   const route = useRoute();
 
-  const noticeDetail = ref({});
+  const noticeDetail = ref<Partial<Notice>>({});
 
   onMounted(() => {
-    if (route.query.noticeId) {
+    if (String(route.query.noticeId ?? '')) {
       queryNoticeDetail();
     }
   });
@@ -64,7 +65,7 @@
   async function queryNoticeDetail() {
     try {
       SmartLoading.show();
-      const result = await noticeApi.view(route.query.noticeId);
+      const result = await noticeApi.view(String(route.query.noticeId ?? ''));
       noticeDetail.value = result.data;
 
       noticeViewRecordList.value.onSearch();
@@ -76,10 +77,6 @@
   }
 
   // 点击编辑
-  const noticeFormDrawerRef = ref();
-  function onEdit() {
-    noticeFormDrawerRef.value.showModal(noticeDetail.value.noticeId);
-  }
 
   // 打印
   function print() {
@@ -88,7 +85,8 @@
     let eprnstr = '<!--endprint-->';
     let prnhtml = bdhtml.substr(bdhtml.indexOf(sprnstr));
     prnhtml = prnhtml.substring(0, prnhtml.indexOf(eprnstr));
-    let newWin = window.open(''); //新打开一个空窗口
+    const newWin = window.open('');
+    if (!newWin) return; //新打开一个空窗口
     newWin.document.body.innerHTML = prnhtml;
     newWin.document.close(); //在IE浏览器中使用必须添加这一句
     newWin.focus(); //在IE浏览器中使用必须添加这一句

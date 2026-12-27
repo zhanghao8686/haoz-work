@@ -22,7 +22,6 @@
 </template>
 <script setup lang="ts">
   import { onMounted, ref, nextTick } from 'vue';
-  import { Modal } from 'ant-design-vue';
   import { v4 as uuid } from 'uuid';
   import SmartCopyIcon from '/@/components/framework/smart-copy-icon/index.vue';
 
@@ -43,7 +42,8 @@
     className.value = props.classKey + uuid();
     nextTick(() => {
       let doc = document.querySelector(`.${className.value}`);
-      let fontSize = window.getComputedStyle(doc).fontSize.replace('px', '');
+      if (!doc) return;
+    let fontSize = window.getComputedStyle(doc).fontSize.replace('px', '');
       let clientWidth = doc.clientWidth;
       let span = document.createElement('span');
       document.body.appendChild(span);
@@ -55,13 +55,6 @@
     });
   });
 
-  function showModel() {
-    Modal.info({
-      content: props.text,
-      icon: '',
-      okText: '关闭',
-    });
-  }
 </script>
 
 <style lang="less" scoped>

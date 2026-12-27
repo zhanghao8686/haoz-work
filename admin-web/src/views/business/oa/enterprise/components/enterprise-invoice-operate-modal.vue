@@ -32,6 +32,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { Invoice } from '/@/types/admin';
   import { ref, reactive } from 'vue';
   import { message } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -52,11 +53,11 @@
   const visible = ref(false);
   const enabledChecked = ref(true);
 
-  function enabledCheckedChange(checked) {
+  function enabledCheckedChange(checked: boolean) {
     form.disabledFlag = !checked;
   }
 
-  function showModal(rowData) {
+  function showModal(rowData: Invoice) {
     Object.assign(form, formDefault);
     if (rowData) {
       Object.assign(form, rowData);
@@ -79,7 +80,7 @@
 
   const formDefault = {
     invoiceId: undefined,
-    enterpriseId: undefined,
+    enterpriseId: undefined as number | undefined,
     bankName: '',
     accountNumber: '',
     invoiceHeads: '',
@@ -115,7 +116,7 @@
           SmartLoading.hide();
         }
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

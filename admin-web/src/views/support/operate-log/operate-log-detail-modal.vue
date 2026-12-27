@@ -60,6 +60,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { OperateLog } from '/@/types/admin';
   import { reactive, ref } from 'vue';
   import { JsonViewer } from 'vue3-json-viewer';
   import { operateLogApi } from '/@/api/support/operate-log-api';
@@ -73,31 +74,26 @@
 
   const visible = ref(false);
 
-  function show(operateLogId) {
+  function show(operateLogId: number | string) {
     visible.value = true;
     clear(detail);
     getDetail(operateLogId);
   }
 
-  const clear = (info) => {
-    const keys = Object.keys(info);
-    let obj = {};
-    keys.forEach((item) => {
-      obj[item] = '';
-    });
-    Object.assign(info, obj);
+  const clear = (info: Partial<OperateLog>) => {
+    for (const key of Object.keys(info) as (keyof OperateLog)[]) delete info[key];
   };
 
   function close() {
     visible.value = false;
   }
 
-  let detail = reactive({
+  let detail = reactive<Partial<OperateLog>>({
     param: '',
     url: '',
   });
 
-  async function getDetail(operateLogId) {
+  async function getDetail(operateLogId: number | string) {
     try {
       SmartLoading.show();
       let res = await operateLogApi.detail(operateLogId);

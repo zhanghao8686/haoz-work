@@ -56,7 +56,7 @@
       row-key="employeeId"
       bordered
     >
-      <template #bodyCell="{ text, record, index, column }">
+      <template #bodyCell="{ text, record, column }">
         <template v-if="column.dataIndex === 'administratorFlag'">
           <a-tag color="error" v-if="text">超管</a-tag>
         </template>
@@ -103,6 +103,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { EntityId, Employee } from '/@/types/admin';
   import { ExclamationCircleOutlined } from '@ant-design/icons-vue';
   import { message, Modal } from 'ant-design-vue';
   import _ from 'lodash';
@@ -127,7 +128,7 @@
 
   //-------------回显账号密码信息----------
   let employeePasswordDialog = ref();
-  function showAccount(accountName, passWord) {
+  function showAccount(accountName: string, passWord: string) {
     employeePasswordDialog.value.showModal(accountName, passWord);
   }
 
@@ -196,9 +197,9 @@
   const tableData = ref();
 
   let defaultParams = {
-    departmentId: undefined,
+    departmentId: undefined as number | undefined,
     disabledFlag: false,
-    keyword: undefined,
+    keyword: undefined as string | undefined,
     searchCount: undefined,
     pageNum: 1,
     pageSize: PAGE_SIZE,
@@ -236,7 +237,7 @@
   }
 
   // 根据关键字 查询
-  async function queryEmployeeByKeyword(allDepartment) {
+  async function queryEmployeeByKeyword(allDepartment: boolean) {
     tableLoading.value = true;
     try {
       params.pageNum = 1;
@@ -270,12 +271,12 @@
 
   // ----------------------- 多选操作 ---------------------
 
-  let selectedRowKeys = ref([]);
-  let selectedRows = ref([]);
+  let selectedRowKeys = ref<EntityId[]>([]);
+  let selectedRows = ref<Employee[]>([]);
   // 是否有选中：用于 批量操作按钮的禁用
   const hasSelected = computed(() => selectedRowKeys.value.length > 0);
 
-  function onSelectChange(keyArray, selectRows) {
+  function onSelectChange(keyArray: (string | number)[], selectRows: Employee[]) {
     selectedRowKeys.value = keyArray;
     selectedRows.value = selectRows;
   }
@@ -330,8 +331,8 @@
   const employeeFormModal = ref(); //组件
 
   // 展示编辑弹窗
-  function showDrawer(rowData) {
-    let params = {};
+  function showDrawer(rowData: Employee) {
+    let params: { disabledFlag?: number | boolean; departmentId?: number } = {};
     if (rowData) {
       params = _.cloneDeep(rowData);
       params.disabledFlag = params.disabledFlag ? 1 : 0;
@@ -342,7 +343,7 @@
   }
 
   // 重置密码
-  function resetPassword(id, name) {
+  function resetPassword(id: number | string, name: string) {
     Modal.confirm({
       title: '提醒',
       icon: createVNode(ExclamationCircleOutlined),
@@ -368,7 +369,7 @@
   }
 
   // 禁用 / 启用
-  function updateDisabled(id, disabledFlag) {
+  function updateDisabled(id: number | string, disabledFlag: boolean) {
     Modal.confirm({
       title: '提醒',
       icon: createVNode(ExclamationCircleOutlined),

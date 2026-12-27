@@ -79,7 +79,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="ajaxQuery"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
   </a-card>
@@ -95,9 +95,9 @@
 
   //------------------------ 时间选择 ---------------------
   const defaultChooseTimeRange = defaultTimeRanges;
-  const createDateRange = ref([]);
+  const createDateRange = ref<import('dayjs').Dayjs[]>([]);
   // 时间变动
-  function changeCreateDate(dates, dateStrings) {
+  function changeCreateDate(_dates: unknown, dateStrings: string[]) {
     queryForm.startDate = dateStrings[0];
     queryForm.endDate = dateStrings[1];
   }
@@ -136,8 +136,8 @@
     pageNum: 1,
     pageSize: 10,
     keywords: '',
-    startDate: undefined,
-    endDate: undefined,
+    startDate: undefined as string | undefined,
+    endDate: undefined as string | undefined,
   };
   const queryForm = reactive({ ...queryFormState });
   const tableLoading = ref(false);

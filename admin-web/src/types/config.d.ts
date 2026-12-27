@@ -3,7 +3,7 @@
  */
 import type { IconStyleKey, ThemePresetKey } from '/@/theme/presets';
 
-export type LanguageType = 'zh_CN' | 'en' | 'ru' | 'ja' | 'ko';
+export type LanguageType = 'zh_CN' | 'en_US';
 
 export type LayoutType = 'side' | 'side-expand';
 

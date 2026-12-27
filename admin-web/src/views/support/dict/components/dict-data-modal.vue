@@ -67,12 +67,12 @@
     >
       <template #bodyCell="{ record, column }">
         <template v-if="column.dataIndex === 'dataLabel'">
-          <span v-if="record.color" :style="{ color: token[record.color] }">{{ record.dataLabel }}</span>
+          <span v-if="record.color" :style="{ color: String(token[record.color as keyof typeof token]) }">{{ record.dataLabel }}</span>
           <span v-else> {{ record.dataLabel }} </span>
         </template>
         <template v-if="column.dataIndex === 'disabledFlag'">
           <a-switch
-            @change="(checked) => handleChangeDisabled(checked, record)"
+            @change="(checked: boolean) => handleChangeDisabled(checked, record)"
             v-model:checked="record.enabled"
             checked-children="启用中"
             un-checked-children="已禁用"
@@ -89,6 +89,7 @@
   </a-drawer>
 </template>
 <script setup lang="ts">
+  import type { EntityId, DictEntry } from '/@/types/admin';
   import { reactive, ref } from 'vue';
   import DictDataFormModal from './dict-data-form-modal.vue';
   import { dictApi } from '/@/api/support/dict-api';
@@ -104,10 +105,10 @@
 
   // 是否展示抽屉
   const visible = ref(false);
-  const dictId = ref(undefined);
-  const dictCode = ref(undefined);
+  const dictId = ref<EntityId>();
+  const dictCode = ref<string>();
 
-  function showModal(id, code) {
+  function showModal(id: number | string, code: string) {
     dictId.value = id;
     dictCode.value = code;
     visible.value = true;
@@ -158,15 +159,15 @@
   ]);
 
   // ----------------------- 表格 查询 ------------------------
-  const keywords = ref(undefined);
-  const disabledFlag = ref(null);
+  const keywords = ref<string>();
+  const disabledFlag = ref<boolean>();
 
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
   const tableLoading = ref(false);
-  const dictDataList = ref([]);
-  const tableData = ref([]);
+  const dictDataList = ref<DictEntry[]>([]);
+  const tableData = ref<DictEntry[]>([]);
 
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 
@@ -175,29 +176,30 @@
       let keywordsFilterFlag = true;
       if (keywords.value) {
         keywordsFilterFlag =
-          (item.dataValue && _.includes(item.dataValue.toLowerCase(), keywords.value.toLowerCase())) ||
-          (item.dataLabel && _.includes(item.dataLabel.toLowerCase(), keywords.value.toLowerCase())) ||
-          (item.remark && _.includes(item.remark.toLowerCase(), keywords.value.toLowerCase()));
+          (!!item.dataValue && _.includes(item.dataValue.toLowerCase(), keywords.value.toLowerCase())) ||
+          (!!item.dataLabel && _.includes(item.dataLabel.toLowerCase(), keywords.value.toLowerCase())) ||
+          (!!item.remark && _.includes(item.remark.toLowerCase(), keywords.value.toLowerCase()));
       }
-      let disabledFilterFlag = _.isNull(disabledFlag.value) ? true : item.disabledFlag === disabledFlag.value;
+      let disabledFilterFlag = _.isNil(disabledFlag.value) ? true : item.disabledFlag === disabledFlag.value;
       return disabledFilterFlag && keywordsFilterFlag;
     });
   }
 
   function resetQuery() {
-    keywords.value = null;
-    disabledFlag.value = null;
+    keywords.value = undefined;
+    disabledFlag.value = undefined;
     queryData();
   }
 
   async function queryData() {
     try {
       tableLoading.value = true;
-      let responseData = await dictApi.queryDictData(dictId.value);
-      responseData.data.map((e) => {
+      if (dictId.value == null) return;
+      const responseData = await dictApi.queryDictData(dictId.value);
+      responseData.data.map((e: DictEntry) => {
         e.enabled = !e.disabledFlag;
         if (e.dataStyle) {
-          e.color = DICT_DATA_STYLE_ENUM[e.dataStyle.toUpperCase()].color;
+          e.color = DICT_DATA_STYLE_ENUM[e.dataStyle.toUpperCase() as keyof typeof DICT_DATA_STYLE_ENUM]?.color;
         }
       });
       dictDataList.value = responseData.data;
@@ -210,7 +212,7 @@
   }
 
   // ----------------------- 启用/禁用 ------------------------
-  async function handleChangeDisabled(disabledFlag, dictData) {
+  async function handleChangeDisabled(disabledFlag: boolean, dictData: DictEntry) {
     SmartLoading.show();
     try {
       await dictApi.updateDictDataDisabled(dictData.dictDataId);
@@ -255,7 +257,7 @@
   // ----------------------- 弹窗表单操作 ------------------------
 
   const dictDataFormModalRef = ref();
-  function addOrUpdateData(rowData) {
+  function addOrUpdateData(rowData: DictEntry) {
     dictDataFormModalRef.value.showModal(rowData, dictId.value, dictCode.value);
   }
 

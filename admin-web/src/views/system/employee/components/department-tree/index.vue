@@ -35,11 +35,11 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { EntityId, Department } from '/@/types/admin';
   import { onMounted, onUnmounted, ref, watch } from 'vue';
   import _ from 'lodash';
   import { departmentApi } from '/@/api/system/department-api';
   import departmentEmitter from '../../department-mitt';
-  import { smartSentry } from '/@/lib/smart-sentry';
 
   const DEPARTMENT_PARENT_ID = 0;
 
@@ -68,9 +68,9 @@
   // ----------------------- 部门树的展示 ---------------------
   const topDepartmentId = ref();
   // 所有部门列表
-  const departmentList = ref([]);
+  const departmentList = ref<Department[]>([]);
   // 部门树形数据
-  const departmentTreeData = ref([]);
+  const departmentTreeData = ref<Department[]>([]);
   // 存放部门id和部门，用于查找
   const idInfoMap = ref(new Map());
 
@@ -79,12 +79,6 @@
   });
 
   // 刷新
-  async function refresh() {
-    await queryDepartmentTree();
-    if (currentSelectedDepartmentId.value) {
-      selectTree(currentSelectedDepartmentId.value);
-    }
-  }
 
   // 查询部门列表并构建 部门树
   async function queryDepartmentTree() {
@@ -93,7 +87,7 @@
     departmentList.value = data;
     departmentTreeData.value = buildDepartmentTree(data, DEPARTMENT_PARENT_ID);
 
-    data.forEach((e) => {
+    data.forEach((e: Department) => {
       idInfoMap.value.set(e.departmentId, e);
     });
 
@@ -106,9 +100,9 @@
   }
 
   // 构建部门树
-  function buildDepartmentTree(data, parentId) {
-    let children = data.filter((e) => e.parentId === parentId) || [];
-    children.forEach((e) => {
+  function buildDepartmentTree(data: Department[], parentId: number | string) {
+    let children = data.filter((e: Department) => e.parentId === parentId) || [];
+    children.forEach((e: Department) => {
       e.children = buildDepartmentTree(data, e.departmentId);
     });
     updateDepartmentPreIdAndNextId(children);
@@ -116,7 +110,7 @@
   }
 
   // 更新树的前置id和后置id
-  function updateDepartmentPreIdAndNextId(data) {
+  function updateDepartmentPreIdAndNextId(data: Department[]) {
     for (let index = 0; index < data.length; index++) {
       if (index === 0) {
         data[index].nextId = data.length > 1 ? data[1].departmentId : undefined;
@@ -135,20 +129,19 @@
   }
 
   // ----------------------- 树的选中 ---------------------
-  const selectedKeys = ref([]);
-  const checkedKeys = ref([]);
-  const breadcrumb = ref([]);
-  const currentSelectedDepartmentId = ref();
-  const selectedDepartmentChildren = ref([]);
+  const selectedKeys = ref<EntityId[]>([]);
+  const checkedKeys = ref<EntityId[]>([]);
+  const breadcrumb = ref<string[]>([]);
+  const selectedDepartmentChildren = ref<Department[]>([]);
 
   departmentEmitter.on('selectTree', selectTree);
 
-  function selectTree(id) {
+  function selectTree(id: number | string) {
     selectedKeys.value = [id];
     treeSelectChange(selectedKeys.value);
   }
 
-  function treeSelectChange(idList) {
+  function treeSelectChange(idList: (string | number)[]) {
     if (_.isEmpty(idList)) {
       breadcrumb.value = [];
       selectedDepartmentChildren.value = [];
@@ -156,7 +149,7 @@
     }
     let id = idList[0];
     selectedDepartmentChildren.value = departmentList.value.filter((e) => e.parentId == id);
-    let filterDepartmentList = [];
+    let filterDepartmentList: Department[] = [];
     recursionFilterDepartment(filterDepartmentList, id, true);
     breadcrumb.value = filterDepartmentList.map((e) => e.departmentName);
   }
@@ -182,7 +175,7 @@
     }
     // 筛选出名称符合的部门
     let filterDepartment = originData.filter((e) => e.departmentName.indexOf(keywords.value) > -1);
-    let filterDepartmentList = [];
+    let filterDepartmentList: Department[] = [];
     // 循环筛选出的部门 构建部门树
     filterDepartment.forEach((e) => {
       recursionFilterDepartment(filterDepartmentList, e.departmentId, false);
@@ -192,9 +185,9 @@
   }
 
   // 根据ID递归筛选部门
-  function recursionFilterDepartment(resList, id, unshift) {
+  function recursionFilterDepartment(resList: Department[], id: number | string, unshift: boolean) {
     let info = idInfoMap.value.get(id);
-    if (!info || resList.some((e) => e.departmentId == id)) {
+    if (!info || resList.some((e: Department) => e.departmentId == id)) {
       return;
     }
     if (unshift) {

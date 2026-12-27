@@ -24,6 +24,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { onMounted, ref, watch } from 'vue';
   import { smartSentry } from '/@/lib/smart-sentry';
   import { positionApi } from '/@/api/system/position-api';
@@ -51,7 +52,7 @@
   // =========== 查询数据 =============
 
   //员工列表数据
-  const positionList = ref([]);
+  const positionList = ref<{ positionId: number; positionName: string }[]>([]);
   async function query() {
     try {
       let resp = await positionApi.queryList();
@@ -72,7 +73,7 @@
     }
   );
 
-  function onChange(value) {
+  function onChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit('change', value);
   }

@@ -30,6 +30,7 @@
   <RoleFormModal ref="roleFormModal" @refresh="queryAllRole" />
 </template>
 <script setup lang="ts">
+  import type { EntityId, Role } from '/@/types/admin';
   import { message, Modal } from 'ant-design-vue';
   import _ from 'lodash';
   import { computed, onMounted, ref } from 'vue';
@@ -39,7 +40,7 @@
   import { smartSentry } from '/@/lib/smart-sentry';
 
   // ----------------------- 角色列表显示 ---------------------
-  const roleList = ref([]);
+  const roleList = ref<Role[]>([]);
 
   onMounted(queryAllRole);
 
@@ -52,7 +53,7 @@
     }
   }
 
-  let selectedKeys = ref([]);
+  let selectedKeys = ref<EntityId[]>([]);
   const selectRoleId = computed(() => {
     if (!selectedKeys.value && _.isEmpty(selectedKeys.value)) {
       return null;
@@ -63,12 +64,12 @@
   const roleFormModal = ref();
 
   // 显示表单框
-  function showRoleFormModal(role) {
+  function showRoleFormModal(role: Role) {
     roleFormModal.value.showModal(role);
   }
 
   // 删除角色
-  function deleteRole(roleId) {
+  function deleteRole(roleId: number | string) {
     if (!roleId) {
       return;
     }

@@ -74,7 +74,7 @@
           v-model:pageSize="queryForm.pageSize"
           :total="total"
           @change="ajaxQuery"
-          :show-total="(total) => `共${total}条`"
+          :show-total="(total: number) => `共${total}条`"
         />
       </div>
     </a-card>
@@ -84,6 +84,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { TableInfo, GeneratedField } from '/@/types/admin';
   import { onMounted, reactive, ref } from 'vue';
   import { codeGeneratorApi } from '/@/api/support/code-generator-api';
   import { PAGE_SIZE_OPTIONS } from '/@/constants/common-const';
@@ -133,7 +134,7 @@
   const queryForm = reactive({ ...queryFormState });
 
   const tableLoading = ref(false);
-  const tableData = ref([]);
+  const tableData = ref<GeneratedField[]>([]);
   const total = ref(0);
 
   function resetQuery() {
@@ -163,20 +164,20 @@
   // ------------------------- 表单操作 弹窗 ------------------------------
 
   const codeGeneratorTableConfigFormRef = ref();
-  function showConfig(rowData) {
+  function showConfig(rowData: TableInfo) {
     codeGeneratorTableConfigFormRef.value.showModal(rowData);
   }
 
   // ------------------------- 预览 弹窗 ------------------------------
 
   const codeGeneratorPreviewModalRef = ref();
-  function showPreview(rowData) {
+  function showPreview(rowData: TableInfo) {
     codeGeneratorPreviewModalRef.value.showModal(rowData);
   }
 
   // ------------------------- 下载 ------------------------------
 
-  function download(rowData) {
+  function download(rowData: TableInfo) {
     codeGeneratorApi.downloadCode(rowData.tableName);
   }
 

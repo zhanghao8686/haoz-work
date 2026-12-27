@@ -55,13 +55,8 @@
   </a-card>
 </template>
 <script setup lang="ts">
-  import { onMounted, reactive, ref } from 'vue';
-  import { heartBeatApi } from '/@/api/support/heart-beat-api';
-  import { PAGE_SIZE_OPTIONS } from '/@/constants/common-const';
-  import { defaultTimeRanges } from '/@/lib/default-time-ranges';
+  import { onMounted, ref } from 'vue';
   import { smartSentry } from '/@/lib/smart-sentry';
-  import TableOperator from '/@/components/support/table-operator/index.vue';
-  import { TABLE_ID_CONST } from '/@/constants/support/table-id-const';
   import { dataMaskingApi } from '/@/api/support/data-masking-api';
 
   //------------------------ 表格渲染 ---------------------

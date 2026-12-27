@@ -11,32 +11,32 @@ import {postRequest, getRequest, postDownload} from '/@/lib/axios';
 
 export const enterpriseApi = {
     // 新建企业 @author 开云
-    create: (param) => {
+    create: (param: Record<string, unknown>) => {
         return postRequest('/oa/enterprise/create', param);
     },
 
     // 删除企业 @author 开云
-    delete: (enterpriseId) => {
+    delete: (enterpriseId: string | number) => {
         return getRequest(`/oa/enterprise/delete/${enterpriseId}`);
     },
 
     // 查询企业详情 @author 开云
-    detail: (enterpriseId) => {
+    detail: (enterpriseId: string | number) => {
         return getRequest(`/oa/enterprise/get/${enterpriseId}`);
     },
 
     // 分页查询企业模块 @author 开云
-    pageQuery: (param) => {
+    pageQuery: (param: Record<string, unknown>) => {
         return postRequest('/oa/enterprise/page/query', param);
     },
 
     // 导出企业数据excel @author 卓大
-    exportExcel: (param) => {
+    exportExcel: (param: Record<string, unknown>) => {
         return postDownload('/oa/enterprise/exportExcel', param);
     },
 
     //企业列表查询 含数据范围 @author 开云
-    queryList: (type) => {
+    queryList: (type?: number) => {
         let query = '';
         if (type) {
             query = `?type=${type}`;
@@ -45,24 +45,24 @@ export const enterpriseApi = {
     },
 
     // 编辑企业 @author 开云
-    update: (param) => {
+    update: (param: Record<string, unknown>) => {
         return postRequest('/oa/enterprise/update', param);
     },
     // 企业全部员工List @author yandy
-    employeeList: (param) => {
+    employeeList: (param: number[]) => {
         return postRequest('/oa/enterprise/employee/list', param);
     },
     // 分页查询企业员工List @author 卓大
-    queryPageEmployeeList: (param) => {
+    queryPageEmployeeList: (param: Record<string, unknown>) => {
         return postRequest('/oa/enterprise/employee/queryPage', param);
     },
     // 添加员工 @author yandy
-    addEmployee: (param) => {
+    addEmployee: (param: Record<string, unknown>) => {
         return postRequest('/oa/enterprise/employee/add', param);
     },
 
     // 删除员工 @author yandy
-    deleteEmployee: (param) => {
+    deleteEmployee: (param: Record<string, unknown>) => {
         return postRequest('/oa/enterprise/employee/delete', param);
     },
 

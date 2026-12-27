@@ -25,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId, Employee } from '/@/types/admin';
   import { onMounted, ref, watch } from 'vue';
   import { employeeApi } from '/@/api/system/employee-api';
   import { smartSentry } from '/@/lib/smart-sentry';
@@ -62,23 +63,21 @@
   // =========== 查询数据 =============
 
   //员工列表数据
-  const employeeList = ref([]);
+  const employeeList = ref<Employee[]>([]);
+  let requestVersion = 0;
+  /** 切换筛选后，较早发出的请求不能覆盖最新的列表。 */
   async function query() {
+    const version = ++requestVersion;
     try {
-      let params = {};
-      if (props.roleId) {
-        params = { roleId: props.roleId };
-      }
-      if (null != props.disabledFlag) {
-        params.disabledFlag = props.disabledFlag;
-      }
-      let resp = await employeeApi.queryAll(params);
-      employeeList.value = resp.data;
+      const disabledFlag = props.disabledFlag == null ? undefined : Boolean(props.disabledFlag);
+      const resp = await employeeApi.queryAll({ disabledFlag });
+      if (version === requestVersion) employeeList.value = resp.data;
     } catch (e) {
       smartSentry.captureError(e);
     }
   }
   onMounted(query);
+  watch(() => props.disabledFlag, query);
 
   // =========== 选择 监听、事件 =============
 
@@ -90,7 +89,7 @@
     }
   );
 
-  function onChange(value) {
+  function onChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit('change', value);
   }

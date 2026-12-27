@@ -1,3 +1,4 @@
+import type { TableColumn } from '/@/types/admin';
 /*
  *  表格列设置
  *
@@ -15,15 +16,13 @@ import _ from 'lodash';
  * @param {*} originalTableColumnArray
  * @param {*} userTableColumnArray
  */
-export function mergeColumn(originalTableColumnArray, userTableColumnArray) {
+export function mergeColumn(originalTableColumnArray: TableColumn[], userTableColumnArray?: Partial<TableColumn>[] | null) {
   let saveFlag = false;
-  if (!userTableColumnArray) {
-    return originalTableColumnArray;
-  }
 
   //第一步：将用户的列数据转为Map，以后备使用
-  let userTableColumnMap = new Map();
-  for (const item of userTableColumnArray) {
+  let userTableColumnMap = new Map<string, Partial<TableColumn>>();
+  for (const item of userTableColumnArray ?? []) {
+    if (!item.columnKey) continue;
     userTableColumnMap.set(item.columnKey, item);
   }
 
@@ -39,8 +38,8 @@ export function mergeColumn(originalTableColumnArray, userTableColumnArray) {
     // 如果用户存在此列，则覆盖 sort和width、showFlag字段
     let userColumn = userTableColumnMap.get(fontColumn.columnKey);
     if (userColumn) {
-      fontColumn.sort = userColumn.sort;
-      fontColumn.showFlag = userColumn.showFlag;
+      fontColumn.sort = userColumn.sort ?? fontColumnSort;
+      fontColumn.showFlag = userColumn.showFlag ?? true;
       if (fontColumn.dragAndDropFlag) {
         saveFlag = true;
         delete fontColumn.dragAndDropFlag;

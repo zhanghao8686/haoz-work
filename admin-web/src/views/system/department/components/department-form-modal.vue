@@ -28,6 +28,7 @@
   </a-modal>
 </template>
 <script setup lang="ts">
+  import type { Department } from '/@/types/admin';
   import message from 'ant-design-vue/lib/message';
   import { nextTick, reactive, ref } from 'vue';
   import { departmentApi } from '/@/api/system/department-api';
@@ -46,7 +47,7 @@ defineExpose({
 const emits = defineEmits(['refresh']);
 
   const visible = ref(false);
-  function showModal(data) {
+  function showModal(data: Department) {
     visible.value = true;
     updateFormData(data);
     nextTick(() => {
@@ -56,7 +57,7 @@ const emits = defineEmits(['refresh']);
         Array.from(domArr).forEach((item) => {
           if (item.childNodes && item.childNodes.length > 0) {
             Array.from(item.childNodes).forEach((child) => {
-              if (child.setAttribute) {
+              if (child instanceof Element) {
                 child.setAttribute('aria-hidden', 'false');
               }
             });
@@ -74,10 +75,10 @@ const emits = defineEmits(['refresh']);
   const formRef = ref();
   const departmentTreeSelect = ref();
   const defaultDepartmentForm = {
-    id: undefined,
+    departmentId: undefined as number | undefined,
     managerId: undefined, //部门负责人
     departmentName: undefined,
-    parentId: undefined,
+    parentId: undefined as number | undefined,
     sort: 0,
   };
   const employeeSelect = ref();
@@ -94,7 +95,7 @@ const rules = {
   ],
 };
 // 更新表单数据
-function updateFormData(data) {
+function updateFormData(data: Department) {
   Object.assign(formState, defaultDepartmentForm);
   if (data) {
     Object.assign(formState, data);

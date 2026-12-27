@@ -75,6 +75,7 @@
   </div>
 </template>
 <script setup lang="ts">
+  import type { EntityId, Employee } from '/@/types/admin';
   import { message, Modal } from 'ant-design-vue';
   import _ from 'lodash';
   import { computed, inject, onMounted, reactive, ref, watch } from 'vue';
@@ -85,7 +86,7 @@
   import { smartSentry } from '/@/lib/smart-sentry';
 
   // ----------------------- 以下是字段定义 emits props ---------------------
-  let selectRoleId = inject('selectRoleId');
+  let selectRoleId = inject<import('vue').Ref<number>>('selectRoleId', ref(0));
 
   // ----------------------- 员工列表：显示和搜索 ------------------------
   watch(
@@ -98,15 +99,15 @@
   const defaultQueryForm = {
     pageNum: 1,
     pageSize: PAGE_SIZE,
-    roleId: undefined,
-    keywords: undefined,
+    roleId: undefined as number | undefined,
+    keywords: undefined as string | undefined,
   };
   // 查询表单
   const queryForm = reactive({ ...defaultQueryForm });
   // 总数
   const total = ref(0);
   // 表格数据
-  const tableData = ref([]);
+  const tableData = ref<Employee[]>([]);
   // 表格loading效果
   const tableLoading = ref(false);
 
@@ -167,11 +168,11 @@
 
   async function addRoleEmployee() {
     let res = await roleApi.getRoleAllEmployee(selectRoleId.value);
-    let selectedIdList = res.data.map((e) => e.employeeId) || [];
+    let selectedIdList = res.data.map((e: Employee) => e.employeeId) || [];
     selectEmployeeModal.value.showModal(selectedIdList);
   }
 
-  async function selectData(list) {
+  async function selectData(list: Employee[]) {
     if (_.isEmpty(list)) {
       message.warning('请选择角色人员');
       return;
@@ -194,7 +195,7 @@
 
   // ----------------------- 移除成员 ---------------------------------
   // 删除角色成员方法
-  async function deleteEmployeeRole(employeeId) {
+  async function deleteEmployeeRole(employeeId: number | string) {
     Modal.confirm({
       title: '提示',
       content: '确定要删除该角色成员么？',
@@ -219,10 +220,10 @@
 
   // ----------------------- 批量删除 ---------------------------------
 
-  const selectedRowKeyList = ref([]);
+  const selectedRowKeyList = ref<EntityId[]>([]);
   const hasSelected = computed(() => selectedRowKeyList.value.length > 0);
 
-  function onSelectChange(selectedRowKeys) {
+  function onSelectChange(selectedRowKeys: (string | number)[]) {
     selectedRowKeyList.value = selectedRowKeys;
   }
 

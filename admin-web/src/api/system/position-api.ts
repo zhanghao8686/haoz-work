@@ -12,21 +12,21 @@ export const positionApi = {
   /**
    * 分页查询  @author  kaiyun
    */
-  queryPage : (param) => {
+  queryPage : (param: Record<string, unknown>) => {
     return postRequest('/position/queryPage', param);
   },
 
   /**
    * 增加  @author  kaiyun
    */
-  add: (param) => {
+  add: (param: Record<string, unknown>) => {
       return postRequest('/position/add', param);
   },
 
   /**
    * 修改  @author  kaiyun
    */
-  update: (param) => {
+  update: (param: Record<string, unknown>) => {
       return postRequest('/position/update', param);
   },
 
@@ -34,14 +34,14 @@ export const positionApi = {
   /**
    * 删除  @author  kaiyun
    */
-  delete: (id) => {
+  delete: (id: string | number) => {
       return getRequest(`/position/delete/${id}`);
   },
 
   /**
    * 批量删除  @author  kaiyun
    */
-  batchDelete: (idList) => {
+  batchDelete: (idList: Array<number | string>) => {
     return postRequest('/position/batchDelete', idList);
   },
 

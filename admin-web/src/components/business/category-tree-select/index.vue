@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId } from '/@/types/admin';
   import { ref, watch, onMounted } from 'vue';
   import { categoryApi } from '/@/api/business/category/category-api';
   import { smartSentry } from '/@/lib/smart-sentry';
@@ -77,7 +78,7 @@
     }
   );
 
-  function onChange(value) {
+  function onChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit('change', value);
   }

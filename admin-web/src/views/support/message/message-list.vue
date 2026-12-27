@@ -78,7 +78,7 @@
         v-model:pageSize="queryForm.pageSize"
         :total="total"
         @change="queryData"
-        :show-total="(total) => `共${total}条`"
+        :show-total="(total: number) => `共${total}条`"
       />
     </div>
 
@@ -86,6 +86,7 @@
   </a-card>
 </template>
 <script setup lang="ts">
+  import type { UserMessage } from '/@/types/admin';
   import { onMounted, reactive, ref } from 'vue';
   import { message, Modal } from 'ant-design-vue';
   import { SmartLoading } from '/@/components/framework/smart-loading';
@@ -152,12 +153,12 @@
     pageNum: 1,
     pageSize: 10,
     createTime: [],
-    readFlag: null,
-    startDate: null,
-    endDate: null,
-    messageType: null,
+    readFlag: undefined as number | undefined,
+    startDate: null as string | null,
+    endDate: null as string | null,
+    messageType: undefined as number | undefined,
   };
-  function onChangeCreateTime(dates, dateStrings) {
+  function onChangeCreateTime(_dates: unknown, dateStrings: string[]) {
     queryForm.startDate = dateStrings[0];
     queryForm.endDate = dateStrings[1];
   }
@@ -202,12 +203,12 @@
   // ---------------------------- 添加/修改 ----------------------------
   const formRef = ref();
 
-  function showForm(data) {
+  function showForm(data: UserMessage) {
     formRef.value.show(data);
   }
 
   //确认删除
-  function onDelete(data) {
+  function onDelete(data: UserMessage) {
     Modal.confirm({
       title: '提示',
       content: '确定要删除选吗?',
@@ -221,7 +222,7 @@
     });
   }
 
-  async function requestDelete(data) {
+  async function requestDelete(data: UserMessage) {
     try {
       SmartLoading.show();
       await messageApi.deleteMessage(data.messageId);

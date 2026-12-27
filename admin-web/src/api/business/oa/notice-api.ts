@@ -15,60 +15,60 @@ export const noticeApi = {
   },
 
   // 通知公告类型-添加 @author zhuoda
-  addNoticeType(name) {
+  addNoticeType(name: string) {
     return getRequest(`/oa/noticeType/add/${name}`);
   },
 
   // 通知公告类型-修改 @author zhuoda
-  updateNoticeType(noticeTypeId, name) {
+  updateNoticeType(noticeTypeId: number | string, name: string) {
     return getRequest(`/oa/noticeType/update/${noticeTypeId}/${name}`);
   },
   // 通知公告类型-删除 @author zhuoda
-  deleteNoticeType(noticeTypeId) {
+  deleteNoticeType(noticeTypeId: number | string) {
     return getRequest(`/oa/noticeType/delete/${noticeTypeId}`);
   },
 
   // ---------------- 通知公告管理 -----------------------
 
   // 通知公告-分页查询 @author zhuoda
-  queryNotice(param) {
+  queryNotice(param: Record<string, unknown>) {
     return postRequest('/oa/notice/query', param);
   },
 
   // 通知公告-添加 @author zhuoda
-  addNotice(param) {
+  addNotice(param: Record<string, unknown>) {
     return postRequest('/oa/notice/add', param);
   },
 
   // 通知公告-更新 @author zhuoda
-  updateNotice(param) {
+  updateNotice(param: Record<string, unknown>) {
     return postRequest('/oa/notice/update', param);
   },
 
   // 通知公告-删除 @author zhuoda
-  deleteNotice(noticeId) {
+  deleteNotice(noticeId: number | string) {
     return getRequest(`/oa/notice/delete/${noticeId}`);
   },
 
   // 通知公告-更新详情 @author zhuoda
-  getUpdateNoticeInfo(noticeId) {
+  getUpdateNoticeInfo(noticeId: number | string) {
     return getRequest(`/oa/notice/getUpdateVO/${noticeId}`);
   },
 
   // --------------------- 【员工】查看 通知公告 -------------------------
 
   // 通知公告-员工-查看详情 @author zhuoda
-  view(noticeId) {
+  view(noticeId: number | string) {
     return getRequest(`/oa/notice/employee/view/${noticeId}`);
   },
 
   // 通知公告-员工-查询 @author zhuoda
-  queryEmployeeNotice(param) {
+  queryEmployeeNotice(param: Record<string, unknown>) {
     return postRequest('/oa/notice/employee/query', param);
   },
 
   // 【员工】通知公告-查询 查看记录 @author zhuoda
-  queryViewRecord(param) {
+  queryViewRecord(param: Record<string, unknown>) {
     return postRequest('/oa/notice/employee/queryViewRecord', param);
   },
 };

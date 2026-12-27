@@ -28,6 +28,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId, Enterprise } from '/@/types/admin';
   import { onMounted, ref, watch } from 'vue';
   import { enterpriseApi } from '/@/api/business/oa/enterprise-api';
 
@@ -70,12 +71,12 @@
     }
   );
 
-  function handleChange(value) {
+  function handleChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit('change', value);
   }
 
-  const dataList = ref([]);
+  const dataList = ref<Enterprise[]>([]);
 
   async function queryData() {
     let res = await enterpriseApi.queryList(props.type);

@@ -12,16 +12,17 @@
   <li v-for="module in props.tree" :key="module.menuId">
     <div class="menu" :style="{ marginLeft: `${props.index * 4}%` }">
       <a-checkbox @change="selectCheckbox(module)" class="checked-box-label" :value="module.menuId">{{ module.menuName }} </a-checkbox>
-      <div v-if="module.children && module.children.some((e) => e.menuType === MENU_TYPE_ENUM.POINTS.value)">
+      <div v-if="module.children && module.children.some((e: MenuItem) => e.menuType === MENU_TYPE_ENUM.POINTS.value)">
         <RoleTreePoint :tree="module.children" @selectCheckbox="selectCheckbox" />
       </div>
     </div>
-    <template v-if="module.children && !module.children.some((e) => e.menuType === MENU_TYPE_ENUM.POINTS.value)">
+    <template v-if="module.children && !module.children.some((e: MenuItem) => e.menuType === MENU_TYPE_ENUM.POINTS.value)">
       <RoleTreeMenu :tree="module.children" :index="props.index + 1" />
     </template>
   </li>
 </template>
 <script setup lang="ts">
+  import type { MenuItem } from '/@/types/user';
   import { MENU_TYPE_ENUM } from '/@/constants/system/menu-const';
   import { useRoleStore } from '/@/store/modules/system/role';
   import RoleTreePoint from './role-tree-point.vue';
@@ -29,7 +30,7 @@
 
   const props = defineProps({
     tree: {
-      type: Array,
+      type: Array as import('vue').PropType<MenuItem[]>,
       default: () => [],
     },
     index: {
@@ -39,7 +40,7 @@
   });
   defineEmits(['update:value']);
   let roleStore = useRoleStore();
-  function selectCheckbox(module) {
+  function selectCheckbox(module: MenuItem) {
     if (!module.menuId) {
       return;
     }

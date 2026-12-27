@@ -27,19 +27,19 @@ export const departmentApi = {
   /**
    * 添加部门 @author 卓大
    */
-  addDepartment: (param) => {
+  addDepartment: (param: Record<string, unknown>) => {
     return postRequest('/department/add', param);
   },
   /**
    * 更新部门信息 @author 卓大
    */
-  updateDepartment: (param) => {
+  updateDepartment: (param: Record<string, unknown>) => {
     return postRequest('/department/update', param);
   },
   /**
    * 删除
    */
-  deleteDepartment: (departmentId) => {
+  deleteDepartment: (departmentId: string | number) => {
     return getRequest(`/department/delete/${departmentId}`);
   },
 };

@@ -8,35 +8,35 @@ import { postRequest, getRequest } from '/@/lib/axios';
 
 export const jobApi = {
   // 分页查询 @huke
-  queryJob: (param) => {
+  queryJob: (param: Record<string, unknown>) => {
     return postRequest('/support/job/query', param);
   },
   // 定时任务-查询详情 @huke
-  queryJobInfo: (param) => {
+  queryJobInfo: (param: string | number) => {
     return getRequest(`/support/job/${param}`);
   },
   // 执行任务 @huke
-  executeJob: (param) => {
+  executeJob: (param: Record<string, unknown>) => {
     return postRequest('/support/job/execute', param);
   },
   // 定时任务-新增-任务信息 @huke
-  addJob: (param) => {
+  addJob: (param: Record<string, unknown>) => {
     return postRequest('/support/job/add', param);
   },
   // 定时任务-更新-任务信息 @huke
-  updateJob: (param) => {
+  updateJob: (param: Record<string, unknown>) => {
     return postRequest('/support/job/update', param);
   },
   // 定时任务-更新-开启状态 @huke
-  updateJobEnabled: (param) => {
+  updateJobEnabled: (param: Record<string, unknown>) => {
     return postRequest('/support/job/update/enabled', param);
   },
   // 定时任务-执行记录-分页查询 @huke
-  queryJobLog: (param) => {
+  queryJobLog: (param: Record<string, unknown>) => {
     return postRequest('/support/job/log/query', param);
   },
   // 定时任务-删除  @zhuoda
-  deleteJob: (param) => {
+  deleteJob: (param: string | number) => {
     return getRequest(`/support/job/delete?jobId=${param}`);
   },
 };

@@ -11,9 +11,9 @@
 import { useDictStore } from '/@/store/modules/system/dict';
 
 export default {
-  install: (app) => {
+  install: (app: import('vue').App) => {
 
-    const dictPlugin = {};
+    const dictPlugin = { getDataLabels: useDictStore().getDataLabels };
 
     /**
      * 根据枚举值获取描述
@@ -21,7 +21,7 @@ export default {
      * @param {*} value     值
      * @returns
      */
-    dictPlugin.getDataLabels = function (dictCode, value) {
+    dictPlugin.getDataLabels = function (dictCode: string, value: string | number) {
       return useDictStore().getDataLabels(dictCode, value);
     };
 

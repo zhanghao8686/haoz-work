@@ -34,7 +34,8 @@
 </template>
 
 <script setup lang="ts">
-  import { reactive, ref, onMounted, watch, computed, nextTick } from 'vue';
+  import type { Department, EntityId, VisibleRange } from '/@/types/admin';
+  import { ref, onMounted, watch, computed } from 'vue';
   import _ from 'lodash';
   import { NOTICE_VISIBLE_RANGE_DATA_TYPE_ENUM } from '/@/constants/business/oa/notice-const';
   import { departmentApi } from '/@/api/system/department-api';
@@ -43,14 +44,14 @@
   const props = defineProps({
     // 已选择的部门数据列表
     departmentList: {
-      type: Array,
+      type: Array as import('vue').PropType<VisibleRange[]>,
       default: () => [],
     },
   });
 
   const emits = defineEmits(['onChange']);
 
-  const treeData = ref([]);
+  const treeData = ref<Department[]>([]);
   async function queryDepartmentTree() {
     try {
       const result = await departmentApi.queryDepartmentTree();
@@ -64,13 +65,13 @@
   }
 
   // 设置默认展开的节点
-  const expandedKeys = ref([]);
+  const expandedKeys = ref<EntityId[]>([]);
   function setExpanded() {
     expandedKeys.value = [treeData.value[0].departmentId];
   }
 
   // 选择的部门列表数据
-  const selectedList = ref([]);
+  const selectedList = ref<VisibleRange[]>([]);
 
   // 选择的部门列表Ids
   const selectedIds = computed(() => {
@@ -80,18 +81,18 @@
   watch(
     () => props.departmentList,
     (newVal) => {
-      selectedList.value = newVal;
+      selectedList.value = newVal ?? [];
     },
     { immediate: true }
   );
 
   // 检查是否已选
-  function checkExists(dataId) {
+  function checkExists(dataId: number | string) {
     return selectedIds.value.includes(dataId);
   }
 
   // 点击左边添加
-  function onSelectAdd(name, departmentId) {
+  function onSelectAdd(name: string, departmentId: number | string) {
     if (checkExists(departmentId)) {
       return;
     }
@@ -104,7 +105,7 @@
   }
 
   // 点击右边移除
-  function onRemove(index) {
+  function onRemove(index: number) {
     selectedList.value.splice(index, 1);
     onChangeEmit();
   }

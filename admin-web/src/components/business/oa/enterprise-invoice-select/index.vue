@@ -27,6 +27,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { EntityId, Invoice } from '/@/types/admin';
   import { onMounted, ref, watch } from 'vue';
   import { invoiceApi } from '/@/api/business/oa/invoice-api';
   import _ from 'lodash';
@@ -75,12 +76,12 @@
   // 箭头货主ID变化
   watch(
     () => props.enterpriseId,
-    (newValue) => {
+    (_newValue) => {
       queryData();
     }
   );
 
-  function handleChange(value) {
+  function handleChange(value: EntityId | EntityId[] | undefined) {
     emit('update:value', value);
     emit(
       'change',
@@ -91,7 +92,7 @@
 
   // ------------------------ 数据查询 ------------------------
 
-  const dataList = ref([]);
+  const dataList = ref<Invoice[]>([]);
   async function queryData() {
     if (!props.enterpriseId) {
       return;

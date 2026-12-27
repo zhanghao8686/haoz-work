@@ -17,7 +17,7 @@
             <template #tab>
               <span class="smart-page-tag-span">
                 <home-outlined v-if="item.menuName === HOME_PAGE_NAME" class="smart-page-tag-close smart-page-tag-icon" />
-                <component class="smart-page-tag-icon" v-else :is="$antIcons[item.menuIcon]" />
+                <component class="smart-page-tag-icon" v-else :is="$antIcons[item.menuIcon ?? '']" />
                 {{ item.menuTitle }}
                 <close-outlined @click.stop="closeTag(item, false)" v-if="item.menuName !== HOME_PAGE_NAME" class="smart-page-tag-close" />
               </span>
@@ -51,6 +51,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { UserTagNav } from '/@/types/user';
   import { AppstoreOutlined, CloseOutlined } from '@ant-design/icons-vue';
   import { computed, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
@@ -70,14 +71,14 @@
 
   watch(
     () => route.name,
-    (newValue, oldValue) => {
+    (newValue, _oldValue) => {
       selectedKey.value = newValue;
     },
     { immediate: true }
   );
 
   //选择某个标签页
-  function selectTab(name) {
+  function selectTab(name: string) {
     if (selectedKey.value === name) {
       return;
     }
@@ -92,7 +93,7 @@
   }
 
   //通过菜单关闭
-  function closeByMenu(closeAll) {
+  function closeByMenu(closeAll: boolean) {
     let find = tagNav.value.find((e) => e.menuName === selectedKey.value);
     if (!find || closeAll) {
       closeTag(null, true);
@@ -102,7 +103,7 @@
   }
 
   //直接关闭
-  function closeTag(item, closeAll) {
+  function closeTag(item: UserTagNav | null, closeAll: boolean) {
     // 关闭单个tag
     if (item && !closeAll) {
       let goName = HOME_PAGE_NAME;

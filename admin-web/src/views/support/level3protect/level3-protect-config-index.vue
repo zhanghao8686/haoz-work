@@ -212,7 +212,7 @@
     formRef.value
       .validate()
       .then(save)
-      .catch((error) => {
+      .catch((_error: unknown) => {
         message.error('参数验证错误，请仔细填写表单数据!');
       });
   }

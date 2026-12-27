@@ -92,7 +92,10 @@
   // 组件ref
   const formRef = ref();
 
-  const formDefault = {
+  type ProfileForm = Partial<Pick<import('/@/types/user').LoginResult,
+    'employeeId' | 'avatar' | 'loginName' | 'actualName' | 'gender' | 'phone' | 'departmentId' |
+    'email' | 'positionId' | 'disabledFlag' | 'remark'>>;
+  const formDefault: ProfileForm = {
     // 员工ID
     employeeId: undefined,
     // 头像
@@ -163,7 +166,7 @@
   const maxSize = ref(10);
   const folder = ref(FILE_FOLDER_TYPE_ENUM.COMMON.value);
   let updateAvatarLoading = ref(false);
-  function beforeUpload(file, files) {
+  function beforeUpload(file: File, _files: unknown) {
     const suffixIndex = file.name.lastIndexOf('.');
     const fileSuffix = file.name.substring(suffixIndex <= -1 ? 0 : suffixIndex);
     if (accept.value.indexOf(fileSuffix) === -1) {
@@ -179,7 +182,7 @@
     return true;
   }
 
-  async function customRequest(options) {
+  async function customRequest(options: { file: File }) {
     updateAvatarLoading.value = true;
     try {
       const formData = new FormData();
@@ -222,7 +225,7 @@
       .then(() => {
         updateEmployee();
       })
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.log('error', error);
         message.error('参数验证错误，请仔细填写表单数据!');
       });

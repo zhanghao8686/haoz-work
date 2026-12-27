@@ -72,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+  import type { UserMessage, Todo } from '/@/types/admin';
   import { computed, ref } from 'vue';
   import { BellOutlined } from '@ant-design/icons-vue';
   import { useUserStore } from '/@/store/modules/system/user';
@@ -113,7 +114,7 @@
   });
 
   // 消息列表
-  const messageList = ref([]);
+  const messageList = ref<UserMessage[]>([]);
 
   // 查询我的未读消息
   async function queryMessage() {
@@ -136,7 +137,7 @@
 
   const messageDetailModalRef = ref();
 
-  function showMessageDetail(data) {
+  function showMessageDetail(data: UserMessage) {
     messageDetailModalRef.value.show(data);
     closeMessage();
   }
@@ -156,14 +157,14 @@
   });
 
   // 待办工作列表
-  const toBeDoneList = ref([]);
+  const toBeDoneList = ref<Todo[]>([]);
 
   const loadToBeDoneList = async () => {
     try {
       loading.value = true;
       let localToBeDoneList = localRead(localKey.TO_BE_DONE);
       if (localToBeDoneList) {
-        toBeDoneList.value = JSON.parse(localToBeDoneList).filter((e) => !e.doneFlag);
+        toBeDoneList.value = JSON.parse(localToBeDoneList).filter((e: Todo) => !e.doneFlag);
       }
     } catch (err) {
       smartSentry.captureError(err);
@@ -173,7 +174,7 @@
   };
 
   // ------------------------- 时间计算  -------------------------
-  function timeago(dateStr) {
+  function timeago(dateStr: string) {
     let dateTimeStamp = dayjs(dateStr).toDate().getTime();
     let result = '';
     let minute = 1000 * 60; //把分，时，天，周，半个月，一个月用毫秒表示
@@ -193,15 +194,15 @@
     let weekC = diffValue / week;
     let monthC = diffValue / month;
     if (monthC >= 1 && monthC <= 3) {
-      result = ' ' + parseInt(monthC) + '月前';
+      result = ' ' + Math.trunc(monthC) + '月前';
     } else if (weekC >= 1 && weekC <= 3) {
-      result = ' ' + parseInt(weekC) + '周前';
+      result = ' ' + Math.trunc(weekC) + '周前';
     } else if (dayC >= 1 && dayC <= 6) {
-      result = ' ' + parseInt(dayC) + '天前';
+      result = ' ' + Math.trunc(dayC) + '天前';
     } else if (hourC >= 1 && hourC <= 23) {
-      result = ' ' + parseInt(hourC) + '小时前';
+      result = ' ' + Math.trunc(hourC) + '小时前';
     } else if (minC >= 1 && minC <= 59) {
-      result = ' ' + parseInt(minC) + '分钟前';
+      result = ' ' + Math.trunc(minC) + '分钟前';
     } else if (diffValue >= 0 && diffValue <= minute) {
       result = '刚刚';
     } else {

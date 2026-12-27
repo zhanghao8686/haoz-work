@@ -15,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -37,9 +36,7 @@ public class DenUserLibraryController {
     @GetMapping
     public Map<String, Object> getMyLibrary() {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        List<DenLibraryItemVO> items = libraryService.listMyLibrary(ctx.getOrganizationId(), ctx.getUserId());
-        List<DenLibraryItemVO> skills = items.stream().filter(i -> "skill".equals(i.getItemType())).toList();
-        return Map.of("items", items, "skills", skills, "plugins", List.of());
+        return libraryService.inventory(ctx);
     }
 
     /**

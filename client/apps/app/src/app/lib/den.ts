@@ -232,6 +232,8 @@ import {
   parseDenLibraryAccessGrants,
   parseDenLibraryConfigObjectVersion,
   parseDenLibraryItems,
+  readPersonalEntry,
+  type PersonalLibraryEntry,
   parseDenLibraryOrgDirectory,
   parseDenLibraryPluginFiles,
   parseDenPluginListAccess,
@@ -4409,7 +4411,35 @@ export function createDenClient(options: {
 
     async listMeLibraryItems(orgId: string): Promise<DenLibraryItem[]> {
       const payload = await requestJson<unknown>(baseUrls, "/v1/me/library", { method: "GET", token, organizationId: orgId });
-      return parseDenLibraryItems(payload);
+      const items = parseDenLibraryItems(payload);
+      verifyInventory(payload, "items", items.length, (row) => !isRecord(row) || row.type === "plugin" || row.type === "connection");
+      return items;
+    },
+
+    /** 列举历史个人资料，过滤来自组织授权的插件和连接。 */
+    async listPersonalLibraryEntries(orgId: string): Promise<PersonalLibraryEntry[]> {
+      const payload = await requestJson<unknown>(baseUrls, "/v1/me/library", { method: "GET", token, organizationId: orgId });
+      const rows = isRecord(payload) && Array.isArray(payload.items) ? payload.items : [];
+      const entries = rows.map(readPersonalEntry).filter((row): row is PersonalLibraryEntry => row !== null);
+      verifyInventory(payload, "items", entries.length, (row) => isRecord(row) && "itemType" in row);
+      return entries;
+    },
+
+    /** 创建或按 ID 修改本人在当前组织的条目。 */
+    async savePersonalLibraryEntry(orgId: string, entry: Omit<PersonalLibraryEntry, "id"> & { id?: string }) {
+      const payload = await requestJson<unknown>(baseUrls, "/v1/me/library", {
+        method: "POST", token, organizationId: orgId, body: entry,
+      });
+      const saved = readPersonalEntry(payload);
+      if (!saved || (entry.id && entry.id !== saved.id)) throw new DenApiError(502, "invalid_library_item", "个人资料保存结果无效");
+      return saved;
+    },
+
+    /** 服务端校验条目归属后才能删除。 */
+    async deletePersonalLibraryEntry(orgId: string, entryId: string): Promise<void> {
+      await requestJson<unknown>(baseUrls, `/v1/me/library/${encodeURIComponent(entryId)}`, {
+        method: "DELETE", token, organizationId: orgId,
+      });
     },
 
     async getLibraryOrgDirectory(orgId: string): Promise<DenLibraryOrgDirectory> {

@@ -236,3 +236,21 @@ export function parseDenLibraryConfigObjectVersion(payload: unknown): DenLibrary
   if (!item || typeof item.id !== "string") return null;
   return { id: item.id, rawSourceText: readString(item.rawSourceText) };
 }
+
+
+/** 原有个人文本独立同步，不作为可执行插件或连接使用。 */
+export type PersonalLibraryEntry = {
+  id: string;
+  itemType: "prompt" | "skill" | "snippet" | "config";
+  name: string;
+  content: Record<string, unknown>;
+};
+
+/** 只有包含完整个人文本字段的条目才能进入旧版资料清单。 */
+export function readPersonalEntry(value: unknown): PersonalLibraryEntry | null {
+  if (!isRecord(value) || typeof value.id !== "string" || !value.id || typeof value.name !== "string"
+    || !isRecord(value.content) || value.type === "plugin" || value.type === "connection") return null;
+  const { itemType, id, name, content } = value;
+  if (itemType !== "prompt" && itemType !== "skill" && itemType !== "snippet" && itemType !== "config") return null;
+  return { id, name, itemType, content };
+}

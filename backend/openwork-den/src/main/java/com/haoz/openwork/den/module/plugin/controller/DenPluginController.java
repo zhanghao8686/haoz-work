@@ -4,12 +4,12 @@ import com.haoz.openwork.common.context.DenRequestContext;
 import com.haoz.openwork.common.context.DenRequestContextHolder;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.haoz.openwork.den.module.auth.domain.vo.DenSimpleOkVO;
-import com.haoz.openwork.den.module.plugin.domain.form.DenPluginAccessGrantForm;
-import com.haoz.openwork.den.module.plugin.domain.form.DenPluginSaveForm;
 import com.haoz.openwork.den.module.plugin.domain.vo.DenMarketplaceVO;
-import com.haoz.openwork.den.module.plugin.domain.vo.DenPluginAccessVO;
 import com.haoz.openwork.den.module.plugin.domain.vo.DenPluginVO;
 import com.haoz.openwork.den.module.plugin.service.DenPluginService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.haoz.openwork.den.module.plugin.service.DenPluginClientService;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,6 +35,7 @@ import java.util.Map;
 public class DenPluginController {
 
     private final DenPluginService pluginService;
+    private final DenPluginClientService client;
 
     /**
      * 查询当前组织可见插件列表（支持 status 过滤与 includeAccess=true 返回授权明细）。
@@ -47,6 +48,14 @@ public class DenPluginController {
         boolean isAdmin = isOrgAdmin(ctx);
         List<DenPluginVO> items = pluginService.listPlugins(
                 ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), status, includeAccess && isAdmin, isAdmin);
+        if (isAdmin && includeAccess) {
+            var members = client.members(ctx.getOrganizationId());
+            return Map.of("plugins", items, "items", items.stream().map(plugin -> {
+                var entry = client.fields(plugin);
+                entry.put("access", client.access(plugin, members));
+                return entry;
+            }).toList());
+        }
         return Map.of("plugins", items, "items", items);
     }
 
@@ -54,17 +63,18 @@ public class DenPluginController {
      * 新建或更新企业受管插件（仅组织 owner / admin 可操作）。
      */
     @PostMapping("/plugins")
-    public DenPluginVO savePlugin(@RequestBody DenPluginSaveForm form) {
-        DenRequestContext ctx = requireOrgAdmin();
-        return pluginService.savePlugin(ctx.getOrganizationId(), form, ctx.getUserId());
+    public Map<String, Object> savePlugin(@RequestBody JsonNode body) {
+        return client.create(requireOrgAdmin(), body);
     }
 
     /**
      * 查询当前成员可见的已解析插件清单（GET /v1/resolved-plugins）。
      */
     @GetMapping("/resolved-plugins")
-    public Map<String, Object> listResolvedPlugins() {
+    public Map<String, Object> listResolvedPlugins(
+            @RequestParam(value = "pluginIds", required = false) List<String> ids) {
         DenRequestContext ctx = DenRequestContextHolder.require();
+        if (ids != null) return client.batch(ctx, ids);
         List<DenPluginVO> items = pluginService.listPlugins(
                 ctx.getOrganizationId(), ctx.getUserId(), ctx.getRole(), "active", false, false);
         return Map.of("plugins", items);
@@ -76,7 +86,28 @@ public class DenPluginController {
     @GetMapping("/plugins/{pluginId}/resolved")
     public Object resolvePlugin(@PathVariable("pluginId") String pluginId) {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        return pluginService.resolvePluginById(ctx.getOrganizationId(), pluginId, ctx.getUserId(), ctx.getRole());
+        return client.resolve(ctx, pluginId);
+    }
+
+    /** 新版员工端在文件摘要缺少正文时按配置 ID 补读。 */
+    @Operation(summary = "读取授权插件文件的最新版本")
+    @GetMapping("/config-objects/{id}/versions/latest")
+    public Map<String, Object> latest(@PathVariable("id") String id) {
+        return client.latest(DenRequestContextHolder.require(), id);
+    }
+
+    /** 只有组织管理员可以修改共享技能正文。 */
+    @Operation(summary = "更新插件文件的最新版本")
+    @PostMapping("/config-objects/{id}/versions")
+    public Map<String, Object> edit(@PathVariable("id") String id, @RequestBody JsonNode body) {
+        return client.edit(requireOrgAdmin(), id, body);
+    }
+
+    /** 文件预览与插件解析共用鉴权，已撤销的成员不能通过文件路径取回正文。 */
+    @Operation(summary = "读取当前成员可见的插件文件")
+    @GetMapping("/plugins/{pluginId}/config-objects")
+    public Map<String, Object> files(@PathVariable("pluginId") String pluginId) {
+        return Map.of("items", client.resolve(DenRequestContextHolder.require(), pluginId).get("items"));
     }
 
     /**
@@ -125,20 +156,19 @@ public class DenPluginController {
      * 查询插件的成员/角色授权列表（仅组织管理员）。
      */
     @GetMapping("/plugins/{pluginId}/access")
-    public Map<String, List<DenPluginAccessVO>> listAccess(@PathVariable("pluginId") String pluginId) {
+    public Map<String, Object> listAccess(@PathVariable("pluginId") String pluginId) {
         DenRequestContext ctx = requireOrgAdmin();
-        return Map.of("grants", pluginService.listAccessGrants(ctx.getOrganizationId(), pluginId));
+        var plugin = pluginService.withAccess(ctx.getOrganizationId(), pluginId);
+        return Map.of("grants", plugin.getAccessGrants(), "items", client.access(plugin, client.members(ctx.getOrganizationId())));
     }
 
     /**
      * 为插件添加成员或角色授权（仅组织管理员）。
      */
     @PostMapping("/plugins/{pluginId}/access")
-    public DenPluginAccessVO grantAccess(
-            @PathVariable("pluginId") String pluginId,
-            @RequestBody DenPluginAccessGrantForm form) {
-        DenRequestContext ctx = requireOrgAdmin();
-        return pluginService.grantAccess(ctx.getOrganizationId(), pluginId, form, ctx.getUserId());
+    public Map<String, Object> grantAccess(
+            @PathVariable("pluginId") String pluginId, @RequestBody JsonNode body) {
+        return client.grant(requireOrgAdmin(), pluginId, body);
     }
 
     /**
@@ -149,7 +179,11 @@ public class DenPluginController {
             @PathVariable("pluginId") String pluginId,
             @PathVariable("grantId") String grantId) {
         DenRequestContext ctx = requireOrgAdmin();
-        pluginService.revokeAccess(ctx.getOrganizationId(), pluginId, grantId, ctx.getUserId());
+        if (grantId.equals("org_all_" + pluginId)) {
+            pluginService.setOrgWide(ctx.getOrganizationId(), pluginId, false, ctx.getUserId());
+        } else {
+            pluginService.revokeAccess(ctx.getOrganizationId(), pluginId, grantId, ctx.getUserId());
+        }
         return DenSimpleOkVO.builder().ok(true).success(true).message("已撤销授权").build();
     }
 

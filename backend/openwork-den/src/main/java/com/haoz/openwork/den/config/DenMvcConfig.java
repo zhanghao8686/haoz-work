@@ -34,7 +34,7 @@ public class DenMvcConfig implements WebMvcConfigurer {
                 );
         registry.addInterceptor(managedWorkInterceptor)
                 .addPathPatterns("/v1/kb/**", "/v1/mcp-connections/**", "/v1/plugins/**", "/v1/resolved-plugins",
-                        "/v1/marketplaces/**", "/v1/org/resources", "/v1/tool-approvals/**", "/v1/me/library/**",
+                        "/v1/marketplaces/**", "/v1/org/resources", "/v1/tool-approvals/**", "/v1/config-objects/**", "/v1/me/library/**",
                         "/v1/relay/**", "/v1/remote-devices/**", "/v1/computers/**")
                 .excludePathPatterns("/v1/relay/ws", "/v1/mcp-connections/oauth/callback");
     }

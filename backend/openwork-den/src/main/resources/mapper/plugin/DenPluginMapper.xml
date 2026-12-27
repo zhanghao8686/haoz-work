@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.haoz.openwork.den.module.plugin.dao.DenPluginDao">
+    <!-- 历史配置对象没有独立表。仅按当前组织、启用状态和配置编号定位所属插件。 -->
+    <select id="componentPlugins" resultType="string">
+        SELECT id FROM den.den_plugin
+        WHERE organization_id = #{org} AND status = 'active'
+          AND config_objects_json @> jsonb_build_array(jsonb_build_object('id', CAST(#{component} AS text)))
+        LIMIT 2
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <!-- 串行处理同一个插件的授权，两个相同的请求返回同一个授权编号。 -->
+    <select id="lockPlugin" resultType="string">
+        SELECT id FROM den.den_plugin WHERE organization_id = #{org} AND id = #{id} FOR UPDATE
+    </select>
+</mapper>

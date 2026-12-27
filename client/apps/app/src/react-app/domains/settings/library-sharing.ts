@@ -81,7 +81,7 @@ export function libraryCloudItemTaxonomy(kinds: string[], componentCount: number
 }
 
 export function isOwnedLibraryPlugin(item: Pick<DenLibraryPluginItem, "role" | "edges">) {
-  return item.role === "owner" || item.edges.some((edge) => edge.kind === "mine");
+  return item.role === "manager" || item.role === "owner" || item.edges.some((edge) => edge.kind === "mine");
 }
 
 export function libraryConnectionAudience(edges: DenLibraryAccessEdge[], organizationName: string): string {

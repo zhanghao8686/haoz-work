@@ -21,6 +21,7 @@ public class DenLibraryItemSaveForm {
     /**
      * 条目类型（prompt / skill / snippet / config）
      */
+    @com.fasterxml.jackson.annotation.JsonAlias("type")
     private String itemType;
 
     /**

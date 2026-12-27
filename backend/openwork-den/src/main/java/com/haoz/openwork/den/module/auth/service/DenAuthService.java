@@ -330,7 +330,14 @@ public class DenAuthService implements DenSessionResolver, DenSessionFacade {
         DenOrganizationEntity org = organizationService.requireActiveOrganization(ctx.getOrganizationId());
         DenOrganizationMemberEntity membership = organizationService.requireActiveMembership(org.getId(), ctx.getUserId());
 
+        boolean admin = "owner".equals(membership.getRole()) || "admin".equals(membership.getRole());
+        var directory = admin ? organizationService.listOrganizationMembers(org.getId()).stream()
+                .filter(member -> "active".equals(member.status()))
+                .map(member -> new DenCurrentOrgVO.DirectoryMember(member.memberId(),
+                        new DenCurrentOrgVO.DirectoryUser(member.displayName(), member.email()))).toList()
+                : List.<DenCurrentOrgVO.DirectoryMember>of();
         return DenCurrentOrgVO.builder()
+                .members(directory)
                 .organization(buildOrgVO(org, membership.getRole()))
                 .currentMember(new DenCurrentOrgVO.CurrentMember(membership.getId(), ctx.getUserId()))
                 .role(membership.getRole())

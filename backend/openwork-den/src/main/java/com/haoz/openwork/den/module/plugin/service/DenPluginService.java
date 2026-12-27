@@ -1,6 +1,7 @@
 package com.haoz.openwork.den.module.plugin.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.haoz.openwork.common.exception.DenApiException;
@@ -59,6 +60,9 @@ public class DenPluginService {
         LambdaQueryWrapper<DenPluginEntity> wrapper = new LambdaQueryWrapper<DenPluginEntity>()
                 .eq(DenPluginEntity::getOrganizationId, orgId)
                 .orderByDesc(DenPluginEntity::getUpdateTime);
+        if (!adminView && StringUtils.isNotBlank(status) && !"active".equalsIgnoreCase(status.trim())) {
+            return List.of();
+        }
         if (StringUtils.isNotBlank(status)) {
             wrapper.eq(DenPluginEntity::getStatus, status.trim().toLowerCase(Locale.ROOT));
         } else if (!adminView) {
@@ -170,7 +174,7 @@ public class DenPluginService {
      */
     @Transactional(rollbackFor = Exception.class)
     public DenPluginAccessVO grantAccess(String orgId, String pluginId, DenPluginAccessGrantForm form, String actorId) {
-        requirePlugin(orgId, pluginId);
+        if (pluginDao.lockPlugin(orgId, pluginId) == null) throw DenApiException.notFound("插件不存在");
         if (form == null || StringUtils.isBlank(form.getSubjectType()) || StringUtils.isBlank(form.getSubjectId())) {
             throw DenApiException.badRequest("invalid_grant", "请填写授权主体类型与主体标识");
         }
@@ -180,6 +184,7 @@ public class DenPluginService {
         }
         String subjectId = form.getSubjectId().trim();
         DenPluginAccessEntity existing = accessDao.selectOne(new LambdaQueryWrapper<DenPluginAccessEntity>()
+                .eq(DenPluginAccessEntity::getOrganizationId, orgId)
                 .eq(DenPluginAccessEntity::getPluginId, pluginId)
                 .eq(DenPluginAccessEntity::getSubjectType, subjectType)
                 .eq(DenPluginAccessEntity::getSubjectId, subjectId));
@@ -298,6 +303,35 @@ public class DenPluginService {
         return toMarketplaceVO(market, plugins);
     }
 
+    /** 配置 ID 必须唯一命中当前组织内的活动插件，再执行和插件详情相同的权限校验。 */
+    public DenPluginVO byComponent(String org, String user, String role, String component, boolean lock) {
+        var ids = pluginDao.componentPlugins(org, component, lock);
+        if (ids.size() != 1) throw DenApiException.notFound("未找到唯一的配置对象");
+        Object resolved = resolvePluginById(org, ids.get(0), user, role);
+        if (!(resolved instanceof DenPluginVO plugin)) throw DenApiException.notFound("插件不可用");
+        return plugin;
+    }
+
+    /** 管理员切换全员范围时只更新访问模式，防止覆盖并发修改的插件内容。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void setOrgWide(String org, String plugin, boolean enabled, String actor) {
+        requirePlugin(org, plugin);
+        String mode = enabled ? "org_all" : "restricted";
+        int changed = pluginDao.update(null, new LambdaUpdateWrapper<DenPluginEntity>()
+                .eq(DenPluginEntity::getOrganizationId, org).eq(DenPluginEntity::getId, plugin)
+                .ne(DenPluginEntity::getAccessMode, mode)
+                .set(DenPluginEntity::getAccessMode, mode).set(DenPluginEntity::getUpdateTime, LocalDateTime.now()));
+        if (changed > 0) {
+            auditLogService.record(org, actor, enabled ? "plugin.grant_access" : "plugin.revoke_access",
+                    "plugin", plugin, Map.of("accessMode", mode));
+        }
+    }
+
+    /** 只在核对组织后加载单个插件的管理授权。 */
+    public DenPluginVO withAccess(String org, String plugin) {
+        return toPluginVO(requirePlugin(org, plugin), true);
+    }
+
     private DenPluginEntity requirePlugin(String orgId, String pluginId) {
         DenPluginEntity entity = pluginDao.selectOne(new LambdaQueryWrapper<DenPluginEntity>()
                 .eq(DenPluginEntity::getId, pluginId)
@@ -313,6 +347,7 @@ public class DenPluginService {
             return true;
         }
         return accessDao.selectCount(new LambdaQueryWrapper<DenPluginAccessEntity>()
+                .eq(DenPluginAccessEntity::getOrganizationId, plugin.getOrganizationId())
                 .eq(DenPluginAccessEntity::getPluginId, plugin.getId())
                 .and(w -> w.eq(DenPluginAccessEntity::getSubjectType, "user").eq(DenPluginAccessEntity::getSubjectId, userId)
                         .or()
@@ -322,6 +357,7 @@ public class DenPluginService {
     private DenPluginVO toPluginVO(DenPluginEntity e, boolean includeAccess) {
         List<DenPluginAccessVO> grants = includeAccess
                 ? accessDao.selectList(new LambdaQueryWrapper<DenPluginAccessEntity>()
+                        .eq(DenPluginAccessEntity::getOrganizationId, e.getOrganizationId())
                         .eq(DenPluginAccessEntity::getPluginId, e.getId())).stream().map(this::toAccessVO).toList()
                 : null;
         return DenPluginVO.builder()

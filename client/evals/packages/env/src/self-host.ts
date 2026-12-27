@@ -1,3 +1,4 @@
+import { fixtureDirectory } from "../../../fixture-directory.ts";
 import { execFile, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
@@ -59,18 +60,17 @@ function cleanUrl(value: string): string {
 // mirrored from server.ts (keep in sync)
 function spawnService(
   label: string,
-  script: "dev:den:api" | "dev:den:web",
   port: number,
   env: NodeJS.ProcessEnv,
   logPath: string,
 ): SpawnedService {
-  const logFd = openSync(logPath, "a");
   const prepared = process.env.OPENWORK_EVAL_DEN_RUNTIME_PREPARED === "1";
   const args = prepared
     ? label === "den-api"
-      ? ["--filter", "@openwork-ee/den-api", "exec", "tsx", "src/main.ts"]
-      : ["--filter", "@openwork-ee/den-web", "exec", "next", "start", "--hostname", "127.0.0.1", "--port", String(port)]
-    : [script];
+      ? ["--dir", fixtureDirectory("den-api"), "exec", "tsx", "src/main.ts"]
+      : ["--dir", fixtureDirectory("den-web"), "exec", "next", "start", "--hostname", "127.0.0.1", "--port", String(port)]
+    : ["--dir", fixtureDirectory(label), "dev:local"];
+  const logFd = openSync(logPath, "a");
   const child = spawn("pnpm", args, {
     cwd: REPO_ROOT,
     env: prepared && label === "den-api" ? { ...env, PORT: String(port) } : env,
@@ -138,10 +138,10 @@ async function runDbPush(databaseUrl: string): Promise<void> {
   try {
     const commands = process.env.OPENWORK_EVAL_DEN_RUNTIME_PREPARED === "1"
       ? [
-          ["--filter", "@openwork-ee/den-db", "exec", "node", "--import", "tsx", "./node_modules/drizzle-kit/bin.cjs", "push", "--config", "drizzle.config.ts"],
-          ["--filter", "@openwork-ee/den-db", "exec", "node", "--import", "tsx", "scripts/ensure-schema-repairs.ts"],
+          ["--dir", fixtureDirectory("den-db"), "exec", "node", "--import", "tsx", "./node_modules/drizzle-kit/bin.cjs", "push", "--config", "drizzle.config.ts"],
+          ["--dir", fixtureDirectory("den-db"), "exec", "node", "--import", "tsx", "scripts/ensure-schema-repairs.ts"],
         ]
-      : [["--filter", "@openwork-ee/den-db", "db:push"]];
+      : [["--dir", fixtureDirectory("den-db"), "db:push"]];
     for (const args of commands) {
       await execFileAsync("pnpm", args, {
         cwd: REPO_ROOT,
@@ -231,12 +231,12 @@ export async function selfHostServer(options: SelfHostServerOptions): Promise<Se
       await rm(join(REPO_ROOT, "ee", "apps", "den-web", ".next", "dev"), { recursive: true, force: true });
     }
 
-    const api = spawnService("den-api", "dev:den:api", apiPort, {
+    const api = spawnService("den-api", apiPort, {
       ...commonEnv,
       DEN_BIND_HOST: "127.0.0.1",
     }, join(logsDir, "api.log"));
     services.push(api);
-    const web = spawnService("den-web", "dev:den:web", webPort, {
+    const web = spawnService("den-web", webPort, {
       DEN_WEB_HOST: "127.0.0.1",
       ...commonEnv,
       DEN_API_BASE: `http://127.0.0.1:${apiPort}`,

@@ -66,7 +66,7 @@ If the workplace has no sample Slack yet (an older deployment of the workshop), 
 
 ## Try it
 
-- API: `pnpm --filter @openwork-ee/den-api exec node --conditions=development --import tsx --test test/api/sandbox-slack.api.test.ts`
+- API: upstream den-api exec task
 - Workshop: `node --test evals/packages/open-workplace/src/workshop-slack.test.mjs`
 
 ## What to watch

@@ -22,31 +22,40 @@ STRICT_GPL_RE = re.compile(r"\bGPL\b|General Public License", re.I)
 SAFE_DUAL_RE = re.compile(r"Apache|MIT|BSD|EPL|EDL|CDDL|LGPL|Classpath|MPL", re.I)
 
 
-def extract_licenses(pom_path: Path) -> list[str]:
-    if not pom_path.exists():
-        return []
-    try:
-        tree = ET.parse(pom_path)
-        root = tree.getroot()
-        ns = {"m": root.tag.split("}")[0].strip("{")} if "}" in root.tag else {}
-        xpath = ".//m:licenses/m:license/m:name" if ns else ".//licenses/license/name"
-        return [el.text.strip() for el in root.findall(xpath, ns) if el.text and el.text.strip()]
-    except Exception:
-        return []
+def extract_licenses(pom_path: Path, repo: Path = M2_REPO) -> list[str]:
+    """只查当前项目的声明和本地父链，避免误用插件许可或解析任意外部路径。"""
+    seen = set()
+    while pom_path.is_file() and pom_path not in seen:
+        seen.add(pom_path)
+        try:
+            root = ET.parse(pom_path).getroot()
+        except (ET.ParseError, OSError):
+            return []
+        names = [el.text.strip() for el in root.findall("./{*}licenses/{*}license/{*}name")
+                 if el.text and el.text.strip()]
+        if names:
+            return names
+        coords = [(root.findtext("./{*}parent/{*}" + key) or "").strip()
+                  for key in ("groupId", "artifactId", "version")]
+        if not all(re.fullmatch(r"[\w-][\w.+-]*", value) for value in coords):
+            return []
+        group, artifact, version = coords
+        pom_path = repo.joinpath(*group.split("."), artifact, version, f"{artifact}-{version}.pom")
+    return []
 
 
 def main() -> int:
+    """检查直接和传递依赖，无法确认许可时阻断验收。"""
     proc = subprocess.run(
-        ["mvn", "-f", str(POM), "test-compile", "dependency:list", "-DoutputAbsoluteArtifactFilename=false", "-DexcludeTransitive=false"],
+        ["mvn", *(["-o"] if "--offline" in sys.argv else []), "-B", "-ntp", "-f", str(POM), "test-compile", "dependency:list", "-DoutputAbsoluteArtifactFilename=false", "-DexcludeTransitive=false"],
         capture_output=True,
         text=True,
     )
     if proc.returncode != 0:
-        print(proc.stdout)
-        print(proc.stderr, file=sys.stderr)
+        print("Maven 依赖清单生成失败，请单独排查构建环境。", file=sys.stderr)
         return proc.returncode
 
-    dep_re = re.compile(r"\[INFO\]\s+([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):jar:([A-Za-z0-9_.-]+):([a-z]+)")
+    dep_re = re.compile(r"\[INFO\]\s+([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):jar:(?:[\w.-]+:)?([\w.+-]+):(compile|provided|runtime|test|system)\b")
     deps: set[tuple[str, str, str, str]] = set()
     for line in proc.stdout.splitlines():
         m = dep_re.search(line)
@@ -55,13 +64,19 @@ def main() -> int:
             if g != "com.haoz.openwork":
                 deps.add((g, a, v, scope))
 
+    if not deps:
+        print("未识别到外部依赖，无法验收。", file=sys.stderr)
+        return 1
     forbidden_hits = []
+    unknown = []
     gpl_warnings = []
     license_counts: dict[str, int] = {}
 
     for g, a, v, scope in sorted(deps):
         pom_file = M2_REPO / Path(*g.split(".")) / a / v / f"{a}-{v}.pom"
         licenses = extract_licenses(pom_file)
+        if not licenses:
+            unknown.append(f"{g}:{a}:{v}")
         joined = " | ".join(licenses) if licenses else "UNSPECIFIED_IN_LOCAL_POM"
         license_counts[joined] = license_counts.get(joined, 0) + 1
         if any(p.search(joined) for p in FORBIDDEN_PATTERNS):
@@ -79,12 +94,16 @@ def main() -> int:
         for w in gpl_warnings:
             print("  !", w)
 
+    if unknown:
+        print("待核实许可 " + ", ".join(sorted(set(unknown))), file=sys.stderr)
     if forbidden_hits:
         print("\n[失败] 检测到禁止的 AGPL / EE 依赖:", file=sys.stderr)
         for h in forbidden_hits:
             print("  X", h, file=sys.stderr)
         return 1
 
+    if unknown:
+        return 1
     print("\n[PASS] 零 AGPL / OpenWork EE 依赖命中。")
     return 0
 

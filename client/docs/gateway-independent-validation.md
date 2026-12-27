@@ -275,7 +275,7 @@ Final follow-up commands all exited **0**, with zero failed/skipped tests:
 | `ee/apps/den-api` | `pnpm run test:gateway-deployment` | 29 + 2 passed |
 | `ee/apps/den-api` | `pnpm exec bun test --conditions development test/inference-provider-config.test.ts` | 13 passed |
 | Both runtime directories | `pnpm exec tsc -p tsconfig.json --noEmit --pretty false` | Both passed |
-| root | `pnpm --filter @openwork-ee/utils build` | ESM/declarations passed |
+| root | upstream utils build task | ESM/declarations passed |
 | root, temporary Helm 3.19.0 on PATH | `helm lint packaging/helm/openwork-ee` | Passed |
 | root, same PATH | `for suite in packaging/helm/openwork-ee/tests/*.sh; do bash "$suite" || exit $?; done` | All 9 suites; includes 74 Gateway + 22 upgrade/bootstrap cases |
 | isolated scratch validation | Strict Kubernetes 1.31 schemas and rebuilt parser in network-disabled containers | 8 cases, 72 valid resources, 14 parser containers |

@@ -76,7 +76,7 @@ Safe at any moment: cards for artifacts stop being listed and the two routes ans
 
 ## Verification
 
-`pnpm --filter @openwork-ee/headless-runner test:conversation` (the launch is
-kept), `pnpm --filter @openwork-ee/workbot test:steps` (listed once, only when
+upstream headless-runner test:conversation task (the launch is
+kept), upstream workbot test:steps task (listed once, only when
 on) and `test:artifact-ui` (the card, and what the artifact's page may ask for).
 The fixture screen runs a small artifact end to end. Not run against a live Den.

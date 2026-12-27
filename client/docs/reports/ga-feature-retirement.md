@@ -50,7 +50,7 @@ After the gates are removed, rollback is a code revert and redeploy, not the ret
 - Node `24.22.1`: `pnpm --filter @openwork/features test` — 22 passed, zero failures/skips. The same updated regression suite against a detached `0dcf407af6` control gives 21 passed / 1 expected failure (`libraryDetailBreadcrumbs` is still active on the baseline). Temporary control worktree removed.
 - Node `24.22.1`: `pnpm features:check` — passed (registry, generated Helm values/schema and guard rules).
 - Node `24.22.1`: `pnpm check:ui-guardrails` — zero new violations.
-- Node `24.22.1`: `pnpm --filter @openwork-ee/den-web typecheck` — passed.
+- Node `24.22.1`: upstream den-web typecheck task — passed.
 - Helm render with legacy `libraryDetailBreadcrumbs=false`, `sessionTokenHashing=false` and `sandboxOrgs=false` values — passed; old values files still validate.
 - Independent read-only review found no actionable safety bugs in registry, Den web or client compatibility boundaries.
 - The Library navigation proof expected obsolete list-style skill disclosures. Keep the compact list preview-free and verify skill content only after opening its detail page. The breadcrumb proof now waits for the actual current-page crumb rather than a category button also present in the background. No list-preview UI was added.

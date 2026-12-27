@@ -65,7 +65,7 @@ If the workplace has no Microsoft 365 sign-in yet (an older deployment of the wo
 
 ## Try it
 
-- API: `pnpm --filter @openwork-ee/den-api exec node --conditions=development --import tsx --test test/api/sandbox-microsoft-365.api.test.ts`
+- API: upstream den-api exec task
 - Workshop: `node --test evals/packages/open-workplace/src/workshop-microsoft.test.mjs`
 - End to end (Den web, real browser consent, Workbot's Calendar route): `evals/proofs/sandbox-microsoft-365.proof.test.ts`
 

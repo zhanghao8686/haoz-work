@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isBuildAffected } from "./build-inputs.mjs";
@@ -22,16 +22,10 @@ function job(source, id) {
   return lines.slice(start, next === -1 ? undefined : next).join("\n");
 }
 
-test("Daytona service launchers retain runtime options while enabling workspace source imports", () => {
-  const launches = [...read(".devcontainer/start-daytona-server.sh").matchAll(/^\s+NODE_OPTIONS="([^"]+)" \\$/gm)];
-  assert.equal(launches.length, 2, "check both Den API and the AI Gateway");
-  for (const [, value] of launches) {
-    assert.equal(value, "${NODE_OPTIONS:-} --conditions=development");
-    const observed = execFileSync("bash", ["-c", `NODE_OPTIONS="${value}"\nprintf '%s' "$NODE_OPTIONS"`], {
-      encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "--trace-warnings --max-old-space-size=1024" },
-    });
-    assert.equal(observed, "--trace-warnings --max-old-space-size=1024 --conditions=development");
-  }
+test("Daytona builds and previews the mounted client with the caller's Node options", () => {
+  const start = read(".devcontainer/start-daytona-server.sh");
+  assert.ok(start.includes("pnpm build:web") && start.includes("pnpm --filter @openwork/app exec vite preview"));
+  assert.doesNotMatch(start, /NODE_OPTIONS=|git clone/);
 });
 
 const scopedBuilds = [
@@ -63,34 +57,14 @@ for (const [name, target, build] of scopedBuilds) {
   });
 }
 
-test("SDK and API contract keep dependency setup and every generation/audit/lint assertion", () => {
+test("SDK typecheck, build and managed contracts use the client workspace", () => {
   const sdk = job(workflow("ci-sdk"), "generated-sdk");
   const contract = job(workflow("api-contract"), "openapi-snapshot-and-lint");
-  for (const source of [sdk, contract]) {
-    assert.match(source, /image: mysql:8\.4/);
-    assert.match(source, /DEN_DB_ENCRYPTION_KEY:/);
-    const install = source.split("\n").find((line) => line.includes("pnpm install"));
-    assert.ok(install.includes("--frozen-lockfile"));
-    for (const filter of ["@openwork-ee/den-api...", "@different-ai/openwork-workspace", "@openwork/sdk"]) {
-      assert.ok(install.includes(`--filter "${filter}"`), `Missing install filter ${filter}`);
-    }
-  }
-  assert.match(sdk, /pnpm install --frozen-lockfile --ignore-scripts/);
+  for (const source of [sdk, contract]) assert.ok(source.includes("uses: ./.github/actions/setup-tests"));
   assert.match(sdk, /run: pnpm sdk:check/);
   assert.match(sdk, /run: pnpm sdk:build/);
-  for (const command of [
-    "run: pnpm den:contract",
-    "run: pnpm --filter @openwork-ee/den-db exec node --conditions=development --import tsx ./node_modules/drizzle-kit/bin.cjs push --force",
-    "run: pnpm --filter @openwork-ee/den-api audit:coverage",
-    "run: pnpm api:lint --json tmp/spectral-report.json",
-  ]) assert.ok(contract.includes(command), `Missing contract check: ${command}`);
-  assert.match(contract, /name: den-api-contract/);
-  assert.match(contract, /packages\/docs\/openapi\.json/);
-  assert.match(contract, /packages\/sdk\/src\/gen\/\*\*\/\*\.ts/);
-  assert.match(contract, /if-no-files-found: error/);
-  assert.match(contract, /if: \$\{\{ !cancelled\(\) \}\}/);
-  assert.match(contract, /if: \$\{\{ always\(\) \}\}/);
-  assert.match(contract, /name: spectral-report/);
+  assert.ok(contract.includes("run: node scripts/check-mit-compliance.mjs"));
+  assert.ok(contract.includes("run: node scripts/check-api-contract.mjs"));
 });
 
 test("runtime pushes cannot evict another selected push, while scheduled/manual HEAD promotion stays intact", () => {
@@ -145,23 +119,16 @@ test("runtime/SDK/contract/API-docs inputs exclude unrelated landing, docs and s
     assert.equal(isBuildAffected(target, null), true, `${target}: unknown diff`);
   }
   for (const [target, paths] of [
-    ["runtime", ["apps/app/src/react-app/app.tsx", "apps/server/src/server.ts", "packages/types/src/index.ts", "packages/opencode-plugin/src/plugin.ts", "packages/remote-sessions/src/index.ts", "ee/apps/den-worker-runtime/Dockerfile.daytona-snapshot", "scripts/create-daytona-openwork-snapshot.sh", ".github/workflows/dev-daytona-snapshot.yml"]],
-    ["sdk", ["ee/apps/den-api/src/app.ts", "packages/sdk/script/generate.mjs", "scripts/den-contract.mjs", ".github/workflows/ci-sdk.yml"]],
-    ["den-contract", ["ee/apps/den-api/src/app.ts", ".spectral.yaml", "scripts/api-lint.mjs", ".github/workflows/api-contract.yml"]],
-    ["api-docs", ["ee/apps/den-api/src/app.ts", "scripts/den-contract.mjs", ".github/scripts/runtime-scope.mjs", ".github/workflows/refresh-api-docs.yml"]],
+    ["runtime", ["apps/app/src/react-app/app.tsx", "apps/server/src/server.ts", "packages/types/src/index.ts", "packages/opencode-plugin/src/plugin.ts", "packages/remote-sessions/src/index.ts", ".devcontainer/Dockerfile.daytona-server", "scripts/create-daytona-openwork-snapshot.sh", ".github/workflows/dev-daytona-snapshot.yml"]],
+    ["sdk", ["apps/app/tests/managed-resource-picker.test.tsx", "packages/sdk/script/generate.mjs", "scripts/check-api-contract.mjs", ".github/workflows/ci-sdk.yml"]],
+    ["den-contract", ["apps/app/tests/managed-resource-picker.test.tsx", ".spectral.yaml", "scripts/api-lint.mjs", ".github/workflows/api-contract.yml"]],
+    ["api-docs", ["apps/app/tests/managed-resource-picker.test.tsx", "scripts/check-api-contract.mjs", ".github/scripts/runtime-scope.mjs", ".github/workflows/refresh-api-docs.yml"]],
   ]) for (const path of paths) assert.equal(isBuildAffected(target, [path]), true, `${target}: ${path}`);
 });
 
-function dockerSources() {
-  return read("ee/apps/den-worker-runtime/Dockerfile.daytona-snapshot").split("\n")
-    .filter((line) => /^COPY\s/.test(line) && !/^COPY\s+--from=/.test(line))
-    .flatMap((line) => line.split(/\s+/).slice(1, -1))
-    .map((source) => source.replace(/\/$/, ""));
-}
-
 function workspaceClosure(names) {
   const packages = new Map();
-  for (const parent of ["apps", "packages", "ee/apps", "ee/packages"]) {
+  for (const parent of ["apps", "packages"]) {
     for (const entry of readdirSync(join(ROOT, parent), { withFileTypes: true })) {
       const path = `${parent}/${entry.name}`;
       if (!entry.isDirectory() || !existsSync(join(ROOT, path, "package.json"))) continue;
@@ -186,43 +153,13 @@ function workspaceClosure(names) {
   return [...selected].map((name) => packages.get(name).path);
 }
 
-test("snapshot COPY retains the app/server dependency closure without copying unrelated workspaces", () => {
-  const sources = dockerSources();
-  const copied = (path) => sources.some((source) => path === source || path.startsWith(`${source}/`));
-  assert.ok(!sources.includes("."), "COPY . invalidates the snapshot for unrelated source changes");
-  for (const path of workspaceClosure(["@openwork/app", "openwork-server", "@openwork/documents", "opencode-openwork"])) {
-    assert.ok(copied(`${path}/package.json`), `Snapshot is missing workspace ${path}`);
+test("runtime changes include the app/server closure and the actual development launcher", () => {
+  for (const source of workspaceClosure(["@openwork/app", "openwork-server", "opencode-openwork"])) {
+    assert.equal(isBuildAffected("runtime", [source + "/package.json"]), true, source);
   }
-  for (const path of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "constants.json", "tsconfig.declarations.json", "turbo.json", ".nvmrc", ".node-version", ".npmrc", ".pnpmfile.cjs", "pnpmfile.cjs"]) {
-    if (existsSync(join(ROOT, path))) assert.ok(copied(path), `Snapshot is missing root configuration ${path}`);
-  }
-  for (const path of ["apps/desktop/package.json", "packages/opencode-plugin/server.ts", "packages/remote-sessions/src/index.ts"]) {
-    assert.ok(copied(path), `Snapshot is missing source-level input ${path}`);
-  }
-  for (const path of ["ee/apps/landing/app/page.tsx", "packages/docs/docs.json", "docs/example.md", "reports/screenshot.png", "apps/desktop/src/main.ts", "ee/apps/den-api/src/app.ts"]) {
-    assert.equal(copied(path), false, `Snapshot copies unrelated source ${path}`);
-  }
-  for (const path of sources) {
-    const input = statSync(join(ROOT, path)).isDirectory() ? `${path}/__copied_input__` : path;
-    assert.equal(isBuildAffected("runtime", [input]), true, `Selector misses COPY source ${path}`);
-  }
-
-  // The bundled plugin has relative imports outside its workspace manifest.
-  const plugin = "packages/opencode-plugin";
-  for (const path of readdirSync(join(ROOT, plugin, "src"), { recursive: true })) {
-    if (!path.endsWith(".ts") || /\.test\.ts$/.test(path)) continue;
-    const file = join(plugin, "src", path);
-    for (const match of read(file).matchAll(/(?:from|import\s*\()\s*["'](\.[^"']+)["']/g)) {
-      const target = relative(ROOT, resolve(ROOT, dirname(file), match[1]));
-      if (target.startsWith(`${plugin}/`)) continue;
-      assert.ok(copied(target), `Snapshot misses ${file}'s relative import ${target}`);
-      assert.equal(isBuildAffected("runtime", [target]), true, `Selector misses relative import ${target}`);
-    }
-  }
-
-  const dockerfile = read("ee/apps/den-worker-runtime/Dockerfile.daytona-snapshot");
-  for (const assertion of ["ARG RUNTIME_ASSERTS=1", "OpenCode v2 archive integrity mismatch", "OpenCode v2 version mismatch", "openwork-server --version", "opencode --version", "openwork-extensions-preview.js", "openwork-capabilities-knowledge.js", "openwork-office-attachments.js"]) {
-    assert.ok(dockerfile.includes(assertion), `Missing runtime assertion: ${assertion}`);
+  for (const source of [".devcontainer/Dockerfile.daytona-server", ".devcontainer/start-daytona-server.sh"]) {
+    assert.ok(read(source).length);
+    assert.equal(isBuildAffected("runtime", [source]), true, source);
   }
 });
 
@@ -241,7 +178,7 @@ function fixture(t) {
   };
   git("init", "--initial-branch=dev");
   write("package.json", '{"private":true}');
-  write("ee/apps/den-api/package.json", '{"name":"@openwork-ee/den-api"}');
+  write("ee/apps/den-api/package.json", '{"name":"@fixture/den-api"}');
   write("ee/apps/den-api/src/app.ts", "export const version = 1;\n");
   const initial = commit("initial fixture");
   return { root, git, write, commit, initial };
@@ -286,7 +223,7 @@ test("API docs use dynamic transitive workspace deployment inputs", (t) => {
   const f = fixture(t);
   f.write("packages/shared/package.json", '{"name":"@fixture/shared"}');
   f.write("packages/shared/src/index.ts", "export const shared = 1;\n");
-  f.write("ee/apps/den-api/package.json", '{"name":"@openwork-ee/den-api","dependencies":{"@fixture/shared":"workspace:*"}}');
+  f.write("ee/apps/den-api/package.json", '{"name":"@fixture/den-api","dependencies":{"@fixture/shared":"workspace:*"}}');
   f.commit("declare shared input");
   f.write("packages/shared/src/index.ts", "export const shared = 2;\n");
   const shared = f.commit("shared API input change");

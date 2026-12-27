@@ -164,7 +164,7 @@ Needs MySQL and Redis on this computer (any ports; pass them as above),
 
 ```sh
 pnpm --filter @openwork/types build
-pnpm --filter @openwork-ee/den-db build
+# Upstream den-db build task omitted from this distribution.
 pnpm --filter @openwork/email build
 pnpm evals:e2e browser-secret-handles --local
 ```

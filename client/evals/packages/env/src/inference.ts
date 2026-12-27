@@ -1,3 +1,4 @@
+import { fixtureDirectory } from "../../../fixture-directory.ts";
 import { execFile, spawn } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { promisify } from "node:util";
@@ -33,7 +34,7 @@ export async function managedInference(place: Place, options: { env?: Record<str
   const stack = new AsyncDisposableStack();
   try {
     const database = stack.use(await place.db(ephemeralDatabaseName("inference_eval")));
-    await exec("pnpm", ["--filter", "@openwork-ee/den-db", "db:push"], {
+    await exec("pnpm", ["--dir", fixtureDirectory("den-db"), "db:push"], {
       cwd: root, timeout: 120_000, maxBuffer: 4 * 1024 * 1024,
       env: { ...process.env, DATABASE_URL: database.url, DEN_DB_ENCRYPTION_KEY: encryptionSecret },
     });

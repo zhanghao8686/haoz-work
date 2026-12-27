@@ -594,7 +594,7 @@ OpenWork Web snapshot**:
   headless_computer_secret_arn = var.computer_secret_arn
 ```
 
-Build it with `DAYTONA_API_KEY=… pnpm --filter @openwork-ee/headless-computer snapshot:build:daytona`.
+Build it with upstream headless-computer snapshot:build:daytona task.
 For Freestyle, set `provider = "freestyle"` and `headless_computer_secret_arn`
 (or the legacy state-backed `headless_computer_api_key`);
 its snapshot defaults to the existing prepared computer image. The backend

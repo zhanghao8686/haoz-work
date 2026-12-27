@@ -16,7 +16,7 @@ Requires `workbotProfileSheet` and `workbotWorkingStatus` (Den sends `profileNav
 ## Try it
 
 Turn the flag on for a test organization in `/admin` → organization → Features. Locally, the chat-screen fixture shows it with
-`?profile=1&working=1&centered=1&profileNav=1` (`pnpm --filter @openwork-ee/workbot exec tsx test-fixtures/chat-screen-server.ts 3099`).
+`?profile=1&working=1&centered=1&profileNav=1` (upstream workbot exec task).
 Screenshots are in the PR.
 
 ## Turning it off

@@ -10,3 +10,9 @@
 !admin-web/public/**
 !admin-web/src/**
 !deploy/nginx/haoz-work.conf
+
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!licenses/**
+!scripts/release-notices.mjs
+!scripts/release-notices.d.mts

@@ -78,7 +78,7 @@ Rules it keeps:
 against a real Better Auth instance, off and on:
 
 ```bash
-pnpm --filter @openwork-ee/den-api exec node --conditions=development --import tsx --test test/account-linking-policy.test.ts
+# Upstream den-api exec task omitted from this distribution.
 ```
 
 By hand: turn the feature on for everyone in `/admin` › Features, sign in with

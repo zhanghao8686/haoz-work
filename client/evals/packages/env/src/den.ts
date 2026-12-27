@@ -1,6 +1,7 @@
+import { fixtureDirectory } from "../../../fixture-directory.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -229,19 +230,18 @@ export function trustedOrigins(apiPort: number, webPort: number): string[] {
 
 function spawnService(
   label: string,
-  script: "dev:den:api" | "dev:den:web",
   port: number,
   env: NodeJS.ProcessEnv,
   logPath: string,
 ): SpawnedService {
-  const logFd = openSync(logPath, "a");
   const prepared = process.env.OPENWORK_EVAL_DEN_RUNTIME_PREPARED === "1";
   const preparedApi = prepared || process.env.OPENWORK_EVAL_DEN_API_PREPARED === "1";
   const args = (label === "den-api" ? preparedApi : prepared)
     ? label === "den-api"
-      ? ["--filter", "@openwork-ee/den-api", "exec", "tsx", "src/main.ts"]
-      : ["--filter", "@openwork-ee/den-web", "exec", "next", "start", "--hostname", "127.0.0.1", "--port", String(port)]
-    : [script];
+      ? ["--dir", fixtureDirectory("den-api"), "exec", "tsx", "src/main.ts"]
+      : ["--dir", fixtureDirectory("den-web"), "exec", "next", "start", "--hostname", "127.0.0.1", "--port", String(port)]
+    : ["--dir", fixtureDirectory(label), "dev:local"];
+  const logFd = openSync(logPath, "a");
   const child = spawn("pnpm", args, {
     cwd: REPO_ROOT,
     env: preparedApi && label === "den-api" ? { ...env, PORT: String(port), NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --conditions=development` } : env,
@@ -304,13 +304,13 @@ async function waitForAuthProbe(ref: DenRef, service: SpawnedService): Promise<v
 async function runDbPush(databaseUrl: string, schema: "push" | "migrate" = "push"): Promise<void> {
   try {
     const commands = schema === "migrate"
-      ? [["--filter", "@openwork-ee/den-db", "db:migrate:local"]]
+      ? [["--dir", fixtureDirectory("den-db"), "db:migrate:local"]]
       : (process.env.OPENWORK_EVAL_DEN_RUNTIME_PREPARED === "1" || process.env.OPENWORK_EVAL_DEN_API_PREPARED === "1")
       ? [
-          ["--filter", "@openwork-ee/den-db", "exec", "node", "--import", "tsx", "./node_modules/drizzle-kit/bin.cjs", "push", "--config", "drizzle.config.ts"],
-          ["--filter", "@openwork-ee/den-db", "exec", "node", "--import", "tsx", "scripts/ensure-schema-repairs.ts"],
+          ["--dir", fixtureDirectory("den-db"), "exec", "node", "--import", "tsx", "./node_modules/drizzle-kit/bin.cjs", "push", "--config", "drizzle.config.ts"],
+          ["--dir", fixtureDirectory("den-db"), "exec", "node", "--import", "tsx", "scripts/ensure-schema-repairs.ts"],
         ]
-      : [["--filter", "@openwork-ee/den-db", "db:push"]];
+      : [["--dir", fixtureDirectory("den-db"), "db:push"]];
     for (const args of commands) {
       await execFileAsync("pnpm", args, {
         cwd: REPO_ROOT,
@@ -348,8 +348,8 @@ async function runDemoOrgSeed(databaseUrl: string, webPort: number, logPath: str
     const result = await execFileAsync(
       "pnpm",
       process.env.OPENWORK_EVAL_DEN_API_PREPARED === "1" || process.env.OPENWORK_EVAL_DEN_RUNTIME_PREPARED === "1"
-        ? ["--filter", "@openwork-ee/den-api", "exec", "tsx", "scripts/seed-demo-org.ts", "--reset"]
-        : ["--filter", "@openwork-ee/den-api", "seed:demo-org", "--", "--reset"],
+        ? ["--dir", fixtureDirectory("den-api"), "exec", "tsx", "scripts/seed-demo-org.ts", "--reset"]
+        : ["--dir", fixtureDirectory("den-api"), "seed:demo-org", "--", "--reset"],
       {
         cwd: REPO_ROOT,
         env: {
@@ -865,13 +865,6 @@ export async function server(options: ServerOptions): Promise<Den> {
     };
     const logsDir = join(REPO_ROOT, "evals", "results", ".testkit", database.name);
     await mkdir(logsDir, { recursive: true });
-    const prepared = process.env.OPENWORK_EVAL_DEN_RUNTIME_PREPARED === "1";
-    if (!prepared && options.web !== false) {
-      // Every ephemeral next dev process otherwise reuses the same Turbopack
-      // graph. A stale missing-module node can break /api/den even though
-      // /api/ready is healthy.
-      await rm(join(REPO_ROOT, "ee", "apps", "den-web", ".next", "dev"), { recursive: true, force: true });
-    }
     if (options.seedProfile === "demo-org") {
       const seedStep = steps.step("den-seed", "Seed demo org", { log: join(logsDir, "seed-demo-org.log") });
       await runDemoOrgSeed(database.url, webPort, join(logsDir, "seed-demo-org.log"), { automations: options.seedAutomations === true });
@@ -915,14 +908,14 @@ export async function server(options: ServerOptions): Promise<Den> {
         DEN_BOOTSTRAP_ADMIN_EMAILS: bootstrapAdmin.email,
         ...options.env,
       };
-    const startApi = () => spawnService("den-api", "dev:den:api", apiPort, { ...commonEnv, DEN_BIND_HOST: "127.0.0.1" }, join(logsDir, "api.log"));
+    const startApi = () => spawnService("den-api", apiPort, { ...commonEnv, DEN_BIND_HOST: "127.0.0.1" }, join(logsDir, "api.log"));
     let api = startApi();
     const apiStep = steps.step("den-api", "den-api", { log: api.logPath });
     services.push(api);
-    await trackResource({ kind: "process", id: String(api.pid), label: "den-api", match: prepared ? "@openwork-ee/den-api" : "dev:den:api" });
+    await trackResource({ kind: "process", id: String(api.pid), label: "den-api", match: fixtureDirectory("den-api") });
     const web = options.web === false
       ? null
-      : spawnService("den-web", "dev:den:web", webPort, {
+      : spawnService("den-web", webPort, {
           DEN_WEB_HOST: "127.0.0.1",
           ...commonEnv,
           DEN_API_BASE: options.webApiBase ?? `http://127.0.0.1:${apiPort}`,
@@ -933,7 +926,7 @@ export async function server(options: ServerOptions): Promise<Den> {
     const webStep = web ? steps.step("den-web", "den-web", { log: web.logPath }) : null;
     if (web) {
       services.push(web);
-      await trackResource({ kind: "process", id: String(web.pid), label: "den-web", match: prepared ? "@openwork-ee/den-web" : "dev:den:web" });
+      await trackResource({ kind: "process", id: String(web.pid), label: "den-web", match: fixtureDirectory("den-web") });
     }
     try {
       await waitForHttp(`${ref.apiUrl}/health`, api, (response) => response.ok);

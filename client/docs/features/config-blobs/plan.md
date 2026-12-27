@@ -6,7 +6,7 @@ Every user-visible piece went behind `configBlobs` (cloud + self-hosted, off by 
 
 | Phase | State |
 |---|---|
-| 0 · groundwork | **Done.** `configBlobs` flag, docs, shared types (`packages/types/src/den/config-blobs.ts`), area contract (`area.ts`) and registry, coverage check (`pnpm --filter @openwork-ee/den-api config-blobs:coverage`: 146 org-scoped tables, 58 owned, 95 excluded with a reason). |
+| 0 · groundwork | **Done.** `configBlobs` flag, docs, shared types (`packages/types/src/den/config-blobs.ts`), area contract (`area.ts`) and registry, coverage check (upstream den-api config-blobs:coverage task: 146 org-scoped tables, 58 owned, 95 excluded with a reason). |
 | 1 · export | **Done.** `GET /areas`, `GET /export` (`$schema` → this server's public schema URL); Settings › Config export tree. |
 | 2 · change requests + plan | **Done.** `config_change_request` table and worker; matching tiers, references, three-way diff, plan hash; decisions and inputs endpoints; Changes tab and change request page; **plan-time preflight** (area `preflight`, verdicts fed into `buildPlan`; change-requests.md › Preflight). |
 | 3 · apply | **Done.** Approvals (optional second approver, fresh sign-in, 24 h expiry), per-org apply queue, stale detection on the written items only, before-snapshot of the written items, minimal per-item writes, per-attempt run reports (`config_apply_run`), aliases, secret write-through and purge, `tenant_job` audit, "Restore previous config", `mirror` deletes. Not one database transaction (change-requests.md › Apply). |

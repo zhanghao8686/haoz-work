@@ -20,7 +20,7 @@ The Den test uses the production command store and a local test MySQL database. 
 
 ```sh
 export OPENWORK_REMOTE_COMMAND_TRACE="$PWD/specs/formal/remote/remote-command.jsonl"
-pnpm --filter @openwork-ee/den-api exec node --conditions=development --import tsx --test test/api/remote-command-formal.api.test.ts
+# Upstream den-api exec task omitted from this distribution.
 pnpm dlx everystate@0.4.1 conform -json -trace "$OPENWORK_REMOTE_COMMAND_TRACE" specs/formal/remote/RemoteCommand.tla
 ```
 

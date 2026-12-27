@@ -1,3 +1,4 @@
+import { fixtureDirectory } from "../fixture-directory.ts";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -29,7 +30,7 @@ export async function workbotBrowserLifecycle(_seed: Seed, { place }: { place: P
     } finally { await source.stop(); }
     const [port] = await allocateFreePorts(1);
     const url = `http://localhost:${port}/`;
-    const child = spawn("pnpm", ["--filter", "@openwork-ee/workbot", "exec", "tsx", "test-fixtures/chat-screen-server.ts", String(port)], {
+    const child = spawn("pnpm", ["--dir", fixtureDirectory("workbot"), "exec", "tsx", "test-fixtures/chat-screen-server.ts", String(port)], {
       cwd: fileURLToPath(new URL("../../", import.meta.url)),
       env: { ...process.env, WORKBOT_FIXTURE_FRAME: join(directory, "frame.jpg"), WORKBOT_FIXTURE_FROZEN: "1" },
       stdio: ["ignore", "pipe", "pipe"],

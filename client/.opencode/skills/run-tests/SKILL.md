@@ -49,7 +49,7 @@ itself, run `node evals/scripts/check-freestyle-world.ts --base <sha>` instead.
 
 ```bash
 pnpm --filter @openwork/types build
-pnpm --filter @openwork-ee/den-db build
+# Upstream den-db build task omitted from this distribution.
 pnpm --filter @openwork/email build
 pnpm dev:den:mysql
 ```

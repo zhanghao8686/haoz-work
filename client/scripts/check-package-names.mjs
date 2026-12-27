@@ -3,7 +3,6 @@
 // name and related packages sort next to each other:
 //
 //   apps/<folder>, packages/<folder>         -> @openwork/<folder>
-//   ee/apps/<folder>, ee/packages/<folder>   -> @openwork-ee/<folder>
 //
 // The folder starts with its family and ends with the variant
 // (sandbox-daytona, mcp-enterprise-client, gateway-catalog), and never repeats
@@ -20,8 +19,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const WORKSPACES = [
   { dir: "apps", scope: "@openwork" },
   { dir: "packages", scope: "@openwork" },
-  { dir: "ee/apps", scope: "@openwork-ee" },
-  { dir: "ee/packages", scope: "@openwork-ee" },
 ];
 
 /** Folder -> its published name, and why it differs from the rule. */

@@ -23,8 +23,7 @@ Shortest failing trace: `claim` queues the run; `requestCancellationRead` reads 
 
 ```sh
 AUTOMATION_TRACE="$PWD/specs/formal/automations/run.jsonl" \
-  pnpm --filter @openwork-ee/den-api exec node --conditions=development --import tsx \
-  --test test/api/automation-cancellation.api.test.ts
+# Upstream den-api exec task omitted from this distribution.
 cd specs/formal/automations
 pnpm dlx everystate@0.4.1 conform -trace run.jsonl Automations.tla
 ```

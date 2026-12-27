@@ -13,7 +13,7 @@ compiles. The committed e2e suite is only the nine core journeys in
 
 | The change is… | Prove it with |
 | --- | --- |
-| a server rule (permissions, isolation, validation, secrets) | an API test next to the code, e.g. `ee/apps/den-api/test/api/*.api.test.ts` (`pnpm --filter @openwork-ee/den-api test:api`) |
+| a server rule (permissions, isolation, validation, secrets) | an API test next to the code, e.g. `ee/apps/den-api/test/api/*.api.test.ts` (upstream den-api test:api task) |
 | a pure function or component logic | a colocated unit test |
 | something a person or client does end to end | a proof: `evals/proofs/<name>.proof.test.ts` (`write-a-spec`) |
 | one of the nine core journeys broke or changed | a step in that journey, `evals/core/<journey>.e2e.test.ts` |

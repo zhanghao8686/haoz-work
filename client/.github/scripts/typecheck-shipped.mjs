@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { changedFiles } from "./build-inputs.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const WORKSPACES = ["apps", "packages", "ee/apps", "ee/packages"];
+const WORKSPACES = ["apps", "packages"];
 const DEPENDENCIES = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 // Changing any of these can change every package's types.
 const SHARED = [

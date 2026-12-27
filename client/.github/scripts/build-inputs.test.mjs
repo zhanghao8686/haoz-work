@@ -8,8 +8,15 @@ import { after, test } from "node:test";
 import { APP_SMOKE, buildFingerprint, buildInputPatterns, changedFiles, isBuildAffected } from "./build-inputs.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const images = ["den-api", "den-web", "inference", "client-web", "headless-runner", "workbot"];
-const targets = [...images, "native-den-api", "native-inference", "native-workbot", "artifact-storage-cell", "desktop", "desktop-smoke", "core", "runtime", "sdk", "den-contract", "den-api-tests", "api-docs", "i18n", "review", "helm", "swift"];
+const images = ["client-web"];
+const targets = [...images, "native-client-web", "desktop", "desktop-smoke", "core", "runtime", "sdk", "den-contract", "den-api-tests", "api-docs", "i18n", "review", "helm", "swift"];
+const unavailable = ["den-api", "den-web", "inference", "headless-runner", "workbot", "native-den-api", "native-inference", "native-workbot", "artifact-storage-cell"];
+
+for (const target of unavailable) {
+  test(target + " cannot produce an image without service sources", () => {
+    assert.throws(() => buildInputPatterns(target), /Build target unavailable/);
+  });
+}
 
 for (const target of targets) {
   test(`landing content is not a ${target} input`, () => {
@@ -24,7 +31,7 @@ for (const target of targets) {
 
 test("native Electron changes do not rebuild cloud products or their runtime snapshot", () => {
   const files = ["apps/desktop/electron/keep-awake.mjs"];
-  for (const target of [...images, "native-den-api", "native-inference", "native-workbot", "runtime"]) {
+  for (const target of [...images, "native-client-web", "runtime"]) {
     assert.equal(isBuildAffected(target, files), false, target);
   }
   assert.equal(isBuildAffected("desktop", files), true);
@@ -36,18 +43,14 @@ test("App UI is shared by desktop, hosted web client and worker snapshot, not ev
   for (const target of ["desktop", "desktop-smoke", "client-web", "runtime", "core", "i18n"]) {
     assert.equal(isBuildAffected(target, files), true, target);
   }
-  for (const target of ["den-api", "den-web", "inference", "headless-runner", "workbot", "native-den-api"]) {
+  for (const target of ["swift", "helm", "review"]) {
     assert.equal(isBuildAffected(target, files), false, target);
   }
 });
 
-test("backend-specific changes stay in the backend and its contract checks", () => {
-  const files = ["ee/apps/den-api/src/routes/org/automations.ts"];
-  for (const target of ["den-api", "native-den-api", "core", "den-contract", "sdk", "api-docs"]) {
-    assert.equal(isBuildAffected(target, files), true, target);
-  }
-  for (const target of ["desktop", "desktop-smoke", "client-web", "runtime", "den-web", "inference", "workbot"]) {
-    assert.equal(isBuildAffected(target, files), false, target);
+test("managed approval changes select the shipped client and contract jobs", () => {
+  for (const target of ["client-web", "sdk", "den-api-tests", "den-contract", "core", "desktop"]) {
+    assert.equal(isBuildAffected(target, ["apps/app/tests/den-tool-approval.test.ts"]), true, target);
   }
 });
 
@@ -60,14 +63,12 @@ test("shared types and dependency configuration fan out to every consumer", () =
   }
 });
 
-test("native Render scopes do not accidentally include unrelated Docker recipes", () => {
-  for (const target of ["native-den-api", "native-inference", "native-workbot"]) {
+test("Web builds include the MIT guard and do not depend on private Docker recipes", () => {
+  for (const target of ["client-web", "native-client-web"]) {
     assert.equal(isBuildAffected(target, ["packaging/docker/Dockerfile.den"]), false, target);
     assert.equal(isBuildAffected(target, [".github/scripts/render-build-filters.mjs"]), true, target);
+    assert.equal(isBuildAffected(target, ["scripts/check-mit-compliance.mjs"]), true, target);
   }
-  assert.equal(isBuildAffected("native-den-api", ["apps/desktop/package.json"]), true);
-  assert.equal(isBuildAffected("native-den-api", ["apps/desktop/electron/main.mjs"]), false);
-  assert.equal(isBuildAffected("client-web", ["packaging/docker/Dockerfile.den-gateway"]), true);
 });
 
 test("the direct server sandbox import and desktop bundled plugin are explicit edges", () => {
@@ -89,32 +90,10 @@ test("embedded docs text ships in desktop, docs screenshots do not", () => {
   for (const target of [...images, "desktop", "desktop-smoke", "runtime", "sdk"]) assert.equal(isBuildAffected(target, screenshot), false, target);
 });
 
-test("review CSS and runner cross-workspace assets remain watched", () => {
+test("review CSS remains watched and all public targets exclude service-only artifacts", () => {
   assert.equal(isBuildAffected("review", ["apps/app/src/styles/colors.css"]), true);
-  for (const file of ["packages/workbook/src/index.ts", "packages/sandbox-freestyle/src/index.ts", "ee/apps/den-worker-runtime/scripts/cloud-desktop.sh"]) {
-    assert.equal(isBuildAffected("headless-runner", [file]), true, file);
-  }
-});
-
-test("the artifact storage Worker deploys on its own and is in nothing an installation runs", () => {
-  const worker = [
-    "ee/apps/artifact-storage-cell/src/index.ts", "ee/apps/artifact-storage-cell/wrangler.jsonc",
-    "ee/apps/artifact-storage-cell/scripts/celld-deploy.sh", "ee/apps/artifact-storage-cell/package.json",
-  ];
-  for (const file of worker) {
-    assert.equal(isBuildAffected("artifact-storage-cell", [file]), true, file);
-    // Images, native services, the desktop app and the chart are what installations get.
-    for (const target of [...images, "native-den-api", "native-inference", "native-workbot", "desktop", "desktop-smoke", "runtime", "helm"]) {
-      assert.equal(isBuildAffected(target, [file]), false, `${target}: ${file}`);
-    }
-  }
-  assert.equal(isBuildAffected("artifact-storage-cell", [".github/workflows/celld-artifact-storage-deploy.yml"]), true);
-  // Den calls the Worker over HTTP and shares no source with it: a Den change is not a Worker deploy.
-  for (const file of ["ee/apps/den-api/src/mcp-app-storage/celld.ts", "ee/apps/den-api/src/routes/org/mcp-apps.ts", "packages/types/src/den/workers.ts", ".github/workflows/celld-runner-deploy.yml"]) {
-    assert.equal(isBuildAffected("artifact-storage-cell", [file]), false, file);
-  }
-  // The Den image is built from selective copies; the Worker's package is not one of them.
-  assert.ok(buildInputPatterns("den-api").every((pattern) => !pattern.startsWith("ee/apps/artifact-storage-cell")));
+  const worker = ["ee/apps/artifact-storage-cell/src/index.ts", "ee/apps/artifact-storage-cell/package.json"];
+  for (const target of targets) assert.equal(isBuildAffected(target, worker), false, target);
 });
 
 test("Swift changes and scanning configuration still select real Swift work", () => {
@@ -145,7 +124,7 @@ test("workspace discovery stays aligned with the pnpm workspace declarations", (
   const section = content.match(/^packages:\s*\n((?:[ \t]+.*\n|\n)*)/m)?.[1];
   assert.ok(section, "workspace package patterns must be explicit");
   const patterns = [...section.matchAll(/^\s+-\s+["']?([^"'\s]+)["']?\s*$/gm)].map((match) => match[1]);
-  assert.deepEqual(patterns.sort(), ["apps/*", "ee/apps/*", "ee/packages/*", "packages/*"], "update workspace discovery before adding another workspace root");
+  assert.deepEqual(patterns.sort(), ["apps/*", "packages/*"], "update workspace discovery before adding another workspace root");
 });
 
 test("target declarations are positive provider-compatible globs, not broad repository roots", () => {
@@ -178,7 +157,7 @@ test("fingerprints compare source inputs, not commit identity; diffs include the
   git("init", "--quiet");
   put("package.json", JSON.stringify({ private: true, packageManager: "pnpm@11.4.0" }));
   put("pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
-  put("ee/apps/workbot/package.json", JSON.stringify({ name: "@openwork-ee/workbot", dependencies: { "@openwork/types": "workspace:*" } }));
+  put("ee/apps/workbot/package.json", JSON.stringify({ name: "@fixture/workbot", dependencies: { "@openwork/types": "workspace:*" } }));
   put("packages/types/package.json", JSON.stringify({ name: "@openwork/types" }));
   put("packages/types/src/index.ts", "export const value = 1\n");
   put("ee/apps/workbot/src/server.ts", "export const start = 1\n");

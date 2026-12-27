@@ -24,7 +24,7 @@ the highest risks only, in about a minute:
   service's runtime imports into that source, on every PR (see "Modules Node
   loads from source" in `AGENTS.md`).
 - **Den API auth and permission tests** and audit route coverage, when Den API
-  inputs change (`pnpm --filter @openwork-ee/den-api test:api:security`).
+  inputs change (upstream den-api test:api:security task).
 
 - **Desktop build:** the server bundled the way packaged builds do, and
   Electron main typechecked against the IPC contract.

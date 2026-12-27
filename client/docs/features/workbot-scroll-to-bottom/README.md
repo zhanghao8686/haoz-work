@@ -43,11 +43,11 @@ row anchor while reading and bottom-following while at the newest message.
 ## Verify
 
 ```sh
-pnpm --filter @openwork-ee/workbot exec tsx test-fixtures/chat-screen-server.ts 3097
+# Upstream workbot exec task omitted from this distribution.
 # In another shell, with Playwright installed in evals or PLAYWRIGHT_MODULE set:
-pnpm --filter @openwork-ee/workbot test:scroll-browser
-SCROLL_BROWSER=webkit pnpm --filter @openwork-ee/workbot test:scroll-browser
-pnpm --filter @openwork-ee/workbot test:events
+# Upstream workbot test:scroll-browser task omitted from this distribution.
+# Upstream workbot test:scroll-browser task omitted from this distribution.
+# Upstream workbot test:events task omitted from this distribution.
 pnpm --filter @openwork/features test
 ```
 

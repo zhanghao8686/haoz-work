@@ -286,7 +286,7 @@ pnpm dev:den:mysql && pnpm dev:workbot
 # Connectors › Slack › install the Workbot Slack app, then Den › Manage › Workbot › Members' agents
 ```
 
-`pnpm --filter @openwork/automations test` and `pnpm --filter @openwork-ee/den-api test` cover the schedule, event
+`pnpm --filter @openwork/automations test` and upstream den-api test task cover the schedule, event
 source, prompt, reply parsing, delivery rules, sources and their failures, the turn's session and token, and delivery
 without a runner, Slack or Google. `test/api/workbot-agent-sources.api.test.ts` covers the admin's policy, a member's
 sources from chat and the page, and Connect's read allowlist against a fake MCP service.

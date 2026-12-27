@@ -77,6 +77,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+      - run: node scripts/check-mit-compliance.mjs
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
@@ -220,50 +221,16 @@ jobs:
             node .github/scripts/typecheck-shipped.mjs --all
           fi
 
-  # Security-critical Den API rules (roles, tenants, API keys, sessions, OAuth,
-  # audit secrets, feature rollouts) against the real app and MySQL, plus audit
-  # route coverage, when a PR changes Den API inputs and on every dev push.
   den-quick:
-    name: Den API auth and permission tests
+    name: Managed client contracts
     needs: quick-select
     if: needs.quick-select.outputs.den_quick == 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2204
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      DATABASE_URL: mysql://root:password@127.0.0.1:3306/openwork_den
-      DEN_DB_ENCRYPTION_KEY: local-dev-db-encryption-key-please-change-1234567890
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-      # MySQL boots while dependencies install; the tests wait for it below.
-      - name: Start MySQL
-        run: docker compose -p openwork-den-local -f packaging/docker/docker-compose.web-local.yml -f packaging/docker/docker-compose.ci-mysql.yml up -d mysql
-      - name: Setup dependencies
-        uses: ./.github/actions/setup-tests
-        with:
-          engine: "false"
-          evals: "false"
-      - name: Build the Den API's workspace dependencies
-        run: pnpm --filter @openwork-ee/den-api build:workspace-dependencies
-      - name: Wait for MySQL
-        run: docker compose -p openwork-den-local -f packaging/docker/docker-compose.web-local.yml -f packaging/docker/docker-compose.ci-mysql.yml up -d --wait mysql
-      - name: Run the security tests and check audit route coverage
-        run: |
-          set -euo pipefail
-          # Route introspection imports the app, whose Better Auth registry needs
-          # the schema; it runs beside the tests on its own database.
-          (pnpm --filter @openwork-ee/den-db exec node --import tsx ./node_modules/drizzle-kit/bin.cjs push --force \
-            && pnpm --filter @openwork-ee/den-api audit:coverage) > "$RUNNER_TEMP/audit-coverage.log" 2>&1 &
-          coverage=$!
-          tests=0
-          pnpm --filter @openwork-ee/den-api test:api:security || tests=$?
-          audit=0
-          wait "$coverage" || audit=$?
-          echo "::group::Audit route coverage"
-          cat "$RUNNER_TEMP/audit-coverage.log"
-          echo "::endgroup::"
-          [ "$audit" -eq 0 ] || echo "::error::Audit route coverage failed"
-          [ "$tests" -eq 0 ] && [ "$audit" -eq 0 ]
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-tests
+      - run: node scripts/check-api-contract.mjs
 
   # Packaged builds resolve server plugins differently from test source, and
   # Electron main is typechecked against the IPC contract: both break the

@@ -1,63 +1,62 @@
 #!/usr/bin/env node
-import fs from "node:fs";
-import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const clientRoot = path.resolve(__dirname, "..");
+const script = fileURLToPath(import.meta.url);
+const defaults = new Map([
+  ["apps/app/src/app/lib/analytics.ts", "us.i.posthog.com"],
+  ["apps/app/src/app/lib/feedback.ts", "openworklabs.com/feedback"],
+  ["apps/app/src/app/constants.ts", "api.app.openworklabs.com/mcp/agent"],
+]);
 
-const errors = [];
-
-// 1. 禁止存在 ee/ 目录或 EE 许可文件
-for (const forbidden of ["ee", "LICENSES/LicenseRef-OpenWork-EE.txt"]) {
-  if (fs.existsSync(path.join(clientRoot, forbidden))) {
-    errors.push(`发现禁止存在的 EE 路径: ${forbidden}`);
-  }
-}
-
-// 2. pnpm-workspace.yaml 禁止包含 ee/
-const workspaceYaml = fs.readFileSync(path.join(clientRoot, "pnpm-workspace.yaml"), "utf8");
-if (/ee\/(apps|packages)/.test(workspaceYaml)) {
-  errors.push("pnpm-workspace.yaml 仍包含 ee/ 工作区条目");
-}
-
-// 3. 递归扫描 apps/ 与 packages/，禁止引用 @openwork-ee/
-function scanDir(dir) {
-  if (!fs.existsSync(dir)) return;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".git") continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      scanDir(full);
-    } else if (/\.(ts|tsx|js|mjs|cjs|json)$/.test(entry.name)) {
-      const content = fs.readFileSync(full, "utf8");
-      if (content.includes("@openwork-ee/")) {
-        errors.push(`源码存在 @openwork-ee/ 引用: ${path.relative(clientRoot, full)}`);
-      }
+// 源码归档没有自己的 Git 元数据，也可能解压在另一个仓库中。
+function* sourceFiles(root, relative = "") {
+  for (const entry of readdirSync(join(root, relative), { withFileTypes: true })) {
+    const name = relative ? relative + "/" + entry.name : entry.name;
+    if (entry.isFile()) yield name;
+    if (entry.isDirectory() && ![".git", "node_modules", "dist", "dist-electron", ".turbo", ".next", ".electron-runtime"].includes(entry.name)) {
+      yield* sourceFiles(root, name);
     }
   }
 }
 
-scanDir(path.join(clientRoot, "apps"));
-scanDir(path.join(clientRoot, "packages"));
+// 有索引时连同隐藏路径、未忽略的新文件一起查，不受后缀和目录白名单限制。
+function files(root) {
+  const git = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
+    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (git.error && git.error.code !== "ENOENT") throw git.error;
+  const names = git.stdout?.split("\0").filter(Boolean) ?? [];
+  return git.status === 0 && names.includes("pnpm-workspace.yaml") ? names : sourceFiles(root);
+}
 
-// 4. 禁止在核心客户端配置中残留默认官方后端与遥测外联地址
-const forbiddenDefaults = [
-  ["apps/app/src/app/lib/analytics.ts", "us.i.posthog.com"],
-  ["apps/app/src/app/lib/feedback.ts", "openworklabs.com/feedback"],
-  ["apps/app/src/app/constants.ts", "api.app.openworklabs.com/mcp/agent"],
-];
-for (const [relPath, needle] of forbiddenDefaults) {
-  const abs = path.join(clientRoot, relPath);
-  if (fs.existsSync(abs) && fs.readFileSync(abs, "utf8").includes(needle)) {
-    errors.push(`发现禁止残留的官方外联默认地址 (${needle}): ${relPath}`);
+// 只记录相对路径，不把命中的脚本内容、密钥等带入 CI 日志。
+export function checkClient(root) {
+  const errors = [];
+  for (const name of ["ee", "LICENSES/LicenseRef-OpenWork-EE.txt"]) {
+    if (lstatSync(join(root, name), { throwIfNoEntry: false })) errors.push("禁止的路径 " + name);
+  }
+  if (!existsSync(join(root, "pnpm-workspace.yaml"))) errors.push("缺少 pnpm-workspace.yaml");
+  for (const name of files(root)) {
+    const path = join(root, name);
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+    const data = readFileSync(path);
+    if (data.includes(0)) continue;
+    const content = data.toString("utf8");
+    if (/@openwork[-]ee\b/i.test(content)) errors.push("禁用的包作用域 " + name);
+    if (name === "pnpm-workspace.yaml" && /\bee\/(?:apps|packages|\*)/.test(content)) errors.push("禁用的工作区 " + name);
+    if (defaults.has(name) && content.includes(defaults.get(name))) errors.push("上游默认地址 " + name);
+  }
+  return errors;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === script) {
+  const errors = checkClient(fileURLToPath(new URL("../", import.meta.url)));
+  if (errors.length) {
+    console.error("[MIT 边界检查失败]\n" + errors.join("\n"));
+    process.exitCode = 1;
+  } else {
+    console.log("[MIT 边界检查通过] 客户端目录、工作区、包作用域和三处外联默认值已检查。");
   }
 }
-
-if (errors.length > 0) {
-  console.error("[MIT 合规检查失败]");
-  for (const err of errors) console.error(" -", err);
-  process.exit(1);
-}
-
-console.log("[MIT 合规检查通过] 无 ee/ 目录、无 pnpm-workspace ee 引用、零 @openwork-ee/ 引用、零官方遥测与默认外联地址。");

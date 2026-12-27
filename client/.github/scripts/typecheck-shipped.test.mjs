@@ -10,10 +10,8 @@ test("every package that builds TypeScript has a typecheck script", () => {
 });
 
 test("next build packages typecheck their test files too", () => {
-  assert.equal(buildTypechecksTests(packages.get("@openwork-ee/den-web")), true);
-  assert.equal(buildTypechecksTests(packages.get("@openwork-ee/landing")), true);
-  assert.equal(buildTypechecksTests(packages.get("@openwork/review-app")), true);
-  assert.equal(buildTypechecksTests(packages.get("@openwork-ee/den-api")), false);
+  assert.equal(buildTypechecksTests({ scripts: { build: "next build" } }), true);
+  assert.equal(buildTypechecksTests(packages.get("openwork-server")), false);
 });
 
 test("test sources are left out; shipped sources are not", () => {
@@ -46,20 +44,18 @@ test("every package typecheck script is supported", () => {
   for (const pkg of packages.values()) {
     if (pkg.scripts.typecheck && pkg.name !== "@openwork/sdk") assert.doesNotThrow(() => typecheckPlan(pkg.scripts.typecheck), pkg.name);
   }
-  // The Den API is typechecked (its types come from a built dependency).
-  assert.deepEqual(typecheckPlan(packages.get("@openwork-ee/den-api").scripts.typecheck).projects, ["tsconfig.json"]);
 });
 
 test("a change typechecks its package and every package that depends on it", () => {
   const app = selectPackages(["apps/app/src/index.ts"], packages);
   assert.ok(app.has("@openwork/app"));
-  assert.equal(app.has("@openwork-ee/den-api"), false);
+  assert.equal(app.has("openwork-server"), false);
   assert.equal(app.has("@openwork/desktop"), false, "Electron main does not import the app UI");
   const types = selectPackages(["packages/types/src/index.ts"], packages);
-  for (const name of ["@openwork/types", "@openwork/app", "openwork-server", "@openwork-ee/den-api", "@openwork/desktop"]) assert.ok(types.has(name), name);
-  const denApi = selectPackages(["ee/apps/den-api/src/app.ts"], packages);
-  assert.ok(denApi.has("@openwork-ee/den-api"));
-  assert.equal(denApi.has("@openwork/app"), false);
+  for (const name of ["@openwork/types", "@openwork/app", "openwork-server", "@openwork/desktop"]) assert.ok(types.has(name), name);
+  const server = selectPackages(["apps/server/src/index.ts"], packages);
+  assert.ok(server.has("openwork-server"));
+  assert.equal(server.has("@openwork/app"), false);
   assert.ok(selectPackages(["apps/desktop/electron/main.mjs"], packages).has("@openwork/desktop"));
 });
 

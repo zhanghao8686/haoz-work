@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { releaseNotices } from './release-notices.mjs';
+
+const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+
+test('双端 Web 产物含项目和上游原文，新增模块附带实际包许可', () => {
+  const files = new Map();
+  const file = new URL('../client/apps/app/node_modules/eventsource-parser/dist/index.js', import.meta.url);
+  const hook = releaseNotices();
+  hook.generateBundle.call({ emitFile: ({ fileName, source }) => files.set(fileName, source) }, {},
+    { main: { type: 'chunk', modules: { [decodeURIComponent(file.pathname)]: {} } } });
+  assert.equal(files.get('LICENSE.txt'), read('LICENSE'));
+  assert.equal(files.get('licenses/OpenWork-MIT.txt'), read('client/LICENSES/MIT.txt'));
+  assert.equal(files.get('licenses/Geist-OFL.txt'), read('client/apps/app/node_modules/@fontsource-variable/geist/LICENSE'));
+  const packages = files.get('licenses/bundled-dependencies.txt');
+  assert.ok(packages.includes('eventsource-parser@3.1.1'));
+  assert.ok(packages.includes(read('client/apps/app/node_modules/eventsource-parser/LICENSE').trim()));
+  assert.ok(!packages.includes(process.cwd()));
+});
+
+test('构建上下文、最终镜像和桌面资源均纳入声明', () => {
+  const dockerignore = read('.dockerignore');
+  for (const path of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/**']) {
+    assert.ok(dockerignore.split('\n').includes('!' + path), path);
+  }
+  for (const target of ['admin-web', 'backend']) assert.ok(read('deploy/Dockerfile.' + target).includes('COPY licenses '));
+  assert.ok(read('backend/sa-admin/pom.xml').includes('META-INF/haoz'));
+  assert.ok(read('client/apps/desktop/electron-builder.base.yml').includes('from: ../../../licenses'));
+  for (const service of ['admin-web', 'client/apps/app']) assert.ok(read(service + '/vite.config.ts').includes('releaseNotices()'));
+});
+
+test('不准用无关版本的补充声明或受限演示依赖通过构建', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'haoz-licenses-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const pkg = join(dir, 'node_modules', 'fastdom');
+  mkdirSync(pkg, { recursive: true });
+  const bundle = { main: { type: 'chunk', modules: { [join(pkg, 'index.js')]: {} } } };
+  const run = () => releaseNotices().generateBundle.call({ emitFile() {} }, {}, bundle);
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'fastdom', version: '1.0.12', license: 'MIT' }));
+  assert.doesNotThrow(run);
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'fastdom', version: '9.0.0', license: 'MIT' }));
+  assert.throws(run, /缺少随附许可/);
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'remotion', version: '4.0.520' }));
+  assert.throws(run, /复核分发许可/);
+});

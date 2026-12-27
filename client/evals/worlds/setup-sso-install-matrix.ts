@@ -1,3 +1,4 @@
+import { fixtureDirectory } from "../fixture-directory.ts";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
@@ -293,7 +294,7 @@ async function buildDevImages(fingerprint: string, commit: string): Promise<{ ap
 }
 
 async function buildHostWeb(expectedFingerprint: string): Promise<void> {
-  await command("pnpm", ["--filter", "@openwork-ee/den-web", "build"]);
+  await command("pnpm", ["--dir", fixtureDirectory("den-web"), "build"]);
   const builtFingerprint = await setupSsoProductSourceFingerprint();
   if (builtFingerprint !== expectedFingerprint) {
     throw new Error("Den Web product source changed while the host production artifact was building.");

@@ -19,12 +19,12 @@ The identical proof and world were copied into a clean detached control at `732f
 
 ## Other checks
 
-- `pnpm --filter @openwork-ee/workbot test:devices` — passed, 12 server tests + 5 UI tests, no skips. Includes rollout dependencies, older-server default-off behavior, standalone-entry fallback, inventory states and existing access/reporting rules.
+- upstream workbot test:devices task — passed, 12 server tests + 5 UI tests, no skips. Includes rollout dependencies, older-server default-off behavior, standalone-entry fallback, inventory states and existing access/reporting rules.
 - `pnpm --filter @openwork/features test` — passed, 12 tests, no skips.
-- `pnpm --filter @openwork-ee/workbot-ui typecheck` — passed.
-- `pnpm --filter @openwork-ee/workbot typecheck` — passed.
-- `pnpm --filter @openwork-ee/workbot build` — passed (client and server bundles).
-- `pnpm --filter @openwork-ee/den-api typecheck` — passed.
+- upstream workbot-ui typecheck task — passed.
+- upstream workbot typecheck task — passed.
+- upstream workbot build task — passed (client and server bundles).
+- upstream den-api typecheck task — passed.
 - `pnpm --dir evals lint:specs` — passed.
 - `pnpm check:node-source-imports` — passed.
 - `pnpm --dir evals typecheck` — blocked by `evals/proofs/local-models-policy.proof.test.ts:70`: TS2353, `timeoutMs` is not a `ClickOptions` property. The exact command fails with the identical single error in the clean detached base control. No unrelated fix was included.

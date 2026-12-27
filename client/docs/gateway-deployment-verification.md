@@ -38,7 +38,7 @@ temporary processes and scratch databases.
   Legacy `inference.enabled: true` retains the component but does not opt in.
 - Existing Service/Deployment names, selectors, container names, ingress hosts,
   release identity, and `openwork-inference` image repository remain unchanged.
-  The Dockerfile/package already target `ee/apps/gateway` / `@openwork-ee/gateway`.
+  The Dockerfile/package already target `ee/apps/gateway` / `upstream gateway`.
   `den-gateway` remains a different Web proxy service.
 - Native/hosted deployments use explicit `GATEWAY_ENABLED=true`; Helm is not
   assumed. Missing enablement preserves the legacy Models deployment behavior.
@@ -119,13 +119,13 @@ as distinct coverage. Checks without a test count are listed as checks, not test
 | --- | --- | --- |
 | `ee/apps/den-web` | `pnpm test` | 370 / 0 / 0 (270 main + 100 provider/guard tests) |
 | `ee/apps/den-web` | `pnpm exec tsc --noEmit --pretty false --incremental false` | typecheck; exit 0 |
-| root | `pnpm --filter @openwork-ee/den-api run test:gateway-deployment` | 30 / 0 / 0 (28 routes + 2 org contract) |
+| root | upstream den-api run task | 30 / 0 / 0 (28 routes + 2 org contract) |
 | `ee/apps/den-api` | `pnpm exec bun test --conditions development test/inference-provider-config.test.ts` | 13 / 0 / 0 |
 | `ee/apps/den-api` | `pnpm exec tsc -p tsconfig.json --noEmit --pretty false` | typecheck; exit 0 |
 | `ee/apps/gateway` | `pnpm exec tsx --test test/env.test.ts` | 13 / 0 / 0 |
 | `ee/apps/gateway` | `NODE_OPTIONS=--conditions=development pnpm exec tsx --test test/deployment-capabilities.test.ts` | 6 / 0 / 0 |
 | `ee/apps/gateway` | `pnpm exec tsc -p tsconfig.json --noEmit --pretty false` | typecheck; exit 0 |
-| root | `pnpm --filter @openwork-ee/utils build` | build; exit 0 |
+| root | upstream utils build task | build; exit 0 |
 | root | `pnpm evals:pr specs/managed-inference.test.ts` | 1 / 0 / 0 |
 | root | `pnpm evals:pr specs/inference-gateway-lifecycle.test.ts` | 1 / 0 / 0 |
 | root | `pnpm evals:pr specs/inference-gateway-org-provider.test.ts` | 3 / 0 / 0 |

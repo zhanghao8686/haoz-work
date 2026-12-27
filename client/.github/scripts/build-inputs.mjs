@@ -21,7 +21,7 @@ const EE_WORKFLOW = ".github/workflows/publish-ee-images.yml";
 const EE_SELECTION = ".github/scripts/ee-image*.mjs";
 const CI_WORKFLOW = ".github/workflows/ci-tests.yml";
 const CONTRACT_SCRIPTS = [
-  "scripts/den-contract*.mjs", "scripts/api-lint.mjs", "scripts/features-sync.mjs",
+  "scripts/check-api-contract.mjs", "scripts/api-lint.mjs", "scripts/features-sync.mjs",
   "scripts/tests/den-contract*.test.mjs", ".spectral.yaml", ".spectral-baseline.json",
 ];
 // app-smoke, the journey the packaged desktop smoke boots, and the evals files
@@ -114,13 +114,18 @@ function snapshot({ root = ROOT, ref } = {}) {
 export function buildInputPatterns(target, options = {}) {
   const source = snapshot(options);
   const { closure, copies } = source;
-  const api = () => [...closure("@openwork-ee/den-api"), WORKSPACE_BUILD, "apps/desktop/package.json"];
-  const inference = () => [...closure("@openwork-ee/gateway"), WORKSPACE_BUILD];
-  const workbot = () => closure("@openwork-ee/workbot");
+  // 旧提交和测试夹具可以有额外的构建目标。只读快照中的清单，不把它们加入当前工作区。
+  const archived = (app) => {
+    const entry = [...source.packages.values()].find(({ path }) => path === `ee/apps/${app}`);
+    if (!entry) throw new Error(`Build target unavailable in this distribution: ${app}`);
+    return closure(entry.body.name);
+  };
+  const api = () => [...archived("den-api"), WORKSPACE_BUILD, "apps/desktop/package.json"];
+  const inference = () => [...archived("gateway"), WORKSPACE_BUILD];
+  const workbot = () => archived("workbot");
   const client = () => [
-    ...closure("@openwork-ee/den-gateway", "@openwork/app"), WORKSPACE_BUILD,
-    "packages/free-auto/**", "apps/server/src/mcp-app-sandbox.ts",
-    ...copies("packaging/docker/Dockerfile.den-gateway"),
+    ...closure("@openwork/app"), WORKSPACE_BUILD, "packages/free-auto/**",
+    "apps/server/src/mcp-app-sandbox.ts", "scripts/check-api-contract.mjs", "scripts/check-mit-compliance.mjs",
   ];
   const desktop = () => [
     ...closure("@openwork/desktop", "@openwork/app", "openwork-server"),
@@ -129,17 +134,17 @@ export function buildInputPatterns(target, options = {}) {
     ".github/workflows/alpha-macos-aarch64.yml", ".github/workflows/build-electron-desktop.yml",
   ];
   const runner = () => [
-    ...closure("@openwork-ee/headless-runner"),
+    ...archived("headless-runner"),
     "ee/apps/den-worker-runtime/scripts/cloud-desktop.sh",
     ".github/workflows/celld-runner-deploy.yml",
   ];
   // The Worker Den keeps artifact data in. It is deployed to its own celld fleet and is in no image or installer.
   const artifactStorage = () => [
-    ...closure("@openwork-ee/artifact-storage-cell"),
+    ...archived("artifact-storage-cell"),
     ".github/workflows/celld-artifact-storage-deploy.yml",
   ];
   const contract = () => [
-    ...api(), ...closure("@openwork/sdk"), ...CONTRACT_SCRIPTS,
+    ...client(), ...closure("@openwork/sdk"), ...CONTRACT_SCRIPTS,
     ".github/workflows/api-contract.yml", ".github/workflows/ci-sdk.yml",
     ".github/workflows/refresh-api-docs.yml", CI_WORKFLOW,
   ];
@@ -151,7 +156,7 @@ export function buildInputPatterns(target, options = {}) {
     case "native-workbot": patterns = [...workbot(), ...render]; break;
     case "native-client-web": patterns = [...client(), ...render]; break;
     case "den-api": patterns = [...api(), ...copies("packaging/docker/Dockerfile.den"), EE_WORKFLOW, EE_SELECTION]; break;
-    case "den-web": patterns = [...closure("@openwork-ee/den-web"), ...copies("packaging/docker/Dockerfile.den-web"), EE_WORKFLOW, EE_SELECTION]; break;
+    case "den-web": patterns = [...archived("den-web"), ...copies("packaging/docker/Dockerfile.den-web"), EE_WORKFLOW, EE_SELECTION]; break;
     case "inference": patterns = [...inference(), ...copies("packaging/docker/Dockerfile.gateway"), EE_WORKFLOW, EE_SELECTION]; break;
     case "client-web": patterns = [...client(), ...render, EE_WORKFLOW, EE_SELECTION]; break;
     case "headless-runner": patterns = [...runner(), ...copies("packaging/docker/Dockerfile.headless-runner"), EE_WORKFLOW, EE_SELECTION]; break;
@@ -161,24 +166,19 @@ export function buildInputPatterns(target, options = {}) {
     // Everything the packaged desktop contains.
     case "desktop-smoke": patterns = [...desktop(), ...PACKAGED_SMOKE_CI, ...APP_SMOKE_HARNESS]; break;
     case "runtime": patterns = [
-      ...closure("@openwork/app", "openwork-server"), "packages/opencode-plugin/**", "packages/documents/**",
+      ...closure("@openwork/app", "openwork-server", "opencode-openwork", "@openwork/remote-sessions"), "packages/documents/**",
       "apps/desktop/package.json", "constants.json", WORKSPACE_BUILD,
-      ...copies("ee/apps/den-worker-runtime/Dockerfile.daytona-snapshot"),
+      ".devcontainer/Dockerfile.daytona-server", ".devcontainer/start-daytona-server.sh",
       "ee/apps/den-worker-runtime/scripts/editor-proxy.mjs", "ee/apps/den-worker-runtime/scripts/cloud-desktop.sh",
       ".dockerignore", "scripts/create-daytona-openwork-snapshot.sh", "scripts/update-daytona-snapshot-pin.mjs",
       "scripts/prune-daytona-dev-snapshots.mjs", ".github/workflows/dev-daytona-snapshot.yml",
     ]; break;
     case "den-contract": case "sdk": patterns = contract(); break;
-    // The MySQL-backed Den API tests (ee/apps/den-api/test/api) and the files
-    // they read outside the den-api workspace closure.
     case "den-api-tests": patterns = [
-      ...api(), ...closure("@openwork-ee/headless-runner"), ...closure("@openwork-ee/gateway"), "evals/packages/labs/**", "evals/packages/open-workplace/**",
-      "packaging/helm/openwork-ee/values.schema.json",
-      "packaging/docker/docker-compose.web-local.yml", "packaging/docker/docker-compose.ci-mysql.yml",
-      ...closure("openwork-server"),
+      ...client(), "packages/types/**", "packages/sdk/**", "scripts/check*.mjs",
       CI_WORKFLOW, ".github/scripts/classify-ci-changes.mjs", ".github/actions/setup-tests/**",
     ]; break;
-    case "api-docs": patterns = [...api(), ...render, ...CONTRACT_SCRIPTS, ".github/scripts/runtime-scope.mjs", ".github/workflows/refresh-api-docs.yml"]; break;
+    case "api-docs": patterns = [...([...source.packages.values()].some(pkg => pkg.path === "ee/apps/den-api") ? api() : client()), ...render, ...CONTRACT_SCRIPTS, ".github/scripts/runtime-scope.mjs", ".github/workflows/refresh-api-docs.yml"]; break;
     case "i18n": patterns = ["apps/app/src/**", "scripts/i18n-audit.mjs", ".github/workflows/ci-i18n.yml"]; break;
     case "docs": patterns = ["packages/docs/**", CI_WORKFLOW, ".github/scripts/classify-ci-changes.mjs"]; break;
     case "models": patterns = [
@@ -187,14 +187,14 @@ export function buildInputPatterns(target, options = {}) {
     ]; break;
     // Vercel production projects, deployed by production-deploy.yml. Each
     // builds its app from the repository root with the root .vercelignore.
-    case "vercel-den-web": patterns = [...closure("@openwork-ee/den-web"), ".vercelignore"]; break;
+    case "vercel-den-web": patterns = [...archived("den-web"), ".vercelignore"]; break;
     case "vercel-app": patterns = [
       ...closure("@openwork/app"), "apps/server/src/mcp-app-sandbox.ts", "apps/desktop/package.json", ".vercelignore",
     ]; break;
     // The landing build command also builds packages/email, which it does not declare.
-    case "vercel-landing": patterns = [...closure("@openwork-ee/landing", "@openwork/email"), ".vercelignore"]; break;
+    case "vercel-landing": patterns = [...archived("landing"), ...closure("@openwork/email"), ".vercelignore"]; break;
     case "review": patterns = [
-      ...closure("@openwork/review-app"), "apps/app/src/styles/colors.css",
+      ...closure("@openwork/review"), "apps/app/src/styles/colors.css",
       ".vercelignore", ".github/workflows/review-app-deploy.yml",
     ]; break;
     case "helm": patterns = [

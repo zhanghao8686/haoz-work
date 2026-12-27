@@ -1,3 +1,4 @@
+import { fixtureDirectory } from "../fixture-directory.ts";
 import assert from "node:assert/strict"
 import { execFileSync, spawn, type ChildProcess } from "node:child_process"
 import { readFileSync } from "node:fs"
@@ -120,7 +121,7 @@ export class UpgradeLab {
     // CI's Den cache restores den-db/dist but not utils/dist; build the actual
     // PR-head bootstrap and its utilities once, including current migration SQL.
     if (!this.branchBuilt) {
-      run("pnpm", ["--filter", "@openwork-ee/den-db", "build"])
+      run("pnpm", ["--dir", fixtureDirectory("den-db"), "build"])
       this.branchBuilt = true
     }
     // The real branch bootstrap, not extracted SQL or a reimplementation of the migrator.

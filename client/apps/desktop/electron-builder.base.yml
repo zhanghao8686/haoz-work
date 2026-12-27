@@ -28,6 +28,12 @@ files:
     to: node_modules
     filter: ["**/*", *noSourceMaps, *noTypeDeclarations, *noTypeScriptTools]
 extraResources:
+  - from: ../../../licenses
+    to: legal/licenses
+  - from: ../../../LICENSE
+    to: legal/LICENSE
+  - from: ../../../THIRD_PARTY_NOTICES.md
+    to: legal/THIRD_PARTY_NOTICES.md
   - from: .electron-runtime/sandbox-image
     to: sandbox-image
     filter:

@@ -292,7 +292,7 @@ pnpm dev:den:mysql && pnpm dev:workbot
 ```
 
 `pnpm --filter @openwork/automations test` (prompts, rhythm across DST, requests, parsing, Den's limits),
-`pnpm --filter @openwork-ee/den-api test` (`workbot-agent-brief.test.ts`: the pipeline end to end with injected
+upstream den-api test task (`workbot-agent-brief.test.ts`: the pipeline end to end with injected
 boundaries, carrying settings over, members' changes, request_check's audience),
 `workbot-agent-brief.api.test.ts` (routes, chat through Connect, request_check through MCP),
 `evals/proofs/workbot-agent-brief.proof.test.ts` (Manage › Workbot and My bot), and the replay evals below. Any

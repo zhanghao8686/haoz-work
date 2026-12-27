@@ -14,6 +14,7 @@
  *
  * `denStackDown()` stops what the harness started.
  */
+import { fixtureDirectory } from "../../../fixture-directory.ts";
 import { execFile, spawn } from "node:child_process";
 import { openSync } from "node:fs";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -515,7 +516,7 @@ async function ensureSchema(log: (message: string) => void): Promise<void> {
   }
   log("Synchronizing schema with the current checkout...");
   const denDbDir = join(REPO_ROOT, "ee", "packages", "den-db");
-  await run("pnpm", ["--filter", "@openwork-ee/den-db", "build"]);
+  await run("pnpm", ["--dir", fixtureDirectory("den-db"), "build"]);
   await run("node", ["--import", "tsx", "./node_modules/drizzle-kit/bin.cjs", "push", "--config", "drizzle.config.ts"], {
     cwd: denDbDir,
     env: { ...process.env, DATABASE_URL: DEN_ENV.DATABASE_URL, DEN_DB_ENCRYPTION_KEY: DEN_ENV.DEN_DB_ENCRYPTION_KEY },

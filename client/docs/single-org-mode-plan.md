@@ -395,10 +395,10 @@ Current test-evidence follow-up:
 
 Validation update on 2026-07-05:
 
-1. `pnpm --filter @openwork-ee/den-api exec bun test test/single-org-mode.test.ts test/single-org-route-guards.test.ts`
+1. upstream den-api exec task
    passed 8 tests.
-2. `pnpm --filter @openwork-ee/den-api exec tsc --noEmit` passed.
-3. `pnpm --filter @openwork-ee/den-web exec tsc --noEmit` passed.
+2. upstream den-api exec task passed.
+3. upstream den-web exec task passed.
 4. `git diff --check` passed.
 5. `bash -n packaging/docker/den-dev-up.sh` passed.
 6. `docker compose -f packaging/docker/docker-compose.den-dev.yml config | rg "DEN_ORG_MODE|DEN_SINGLE_ORG|DEN_REQUIRE_EMAIL_VERIFICATION"`

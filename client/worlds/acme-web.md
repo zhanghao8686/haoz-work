@@ -13,7 +13,7 @@ shared packages once:
 
 ```sh
 pnpm --filter @openwork/types build
-pnpm --filter @openwork-ee/den-db build
+# Upstream den-db build task omitted from this distribution.
 pnpm --filter @openwork/email build
 pnpm world up acme-web --place local --stage gateway-demo --detach --timeout 600000
 pnpm world outputs acme-web --stage gateway-demo
@@ -129,4 +129,3 @@ returns the fixed reply. The OpenWork web runtime runs on its own private
 sandbox proxying this Den, and the launcher signs it into Den as alex so every
 AI Gateway provider, including ones added later in Den, reaches the model
 picker after a reload. `aiGateway` links to the AI Providers tab.
-

@@ -1,6 +1,7 @@
 export const summary = "Agents in the desktop app: the seeded Acme Den, the headless runner with a real model, a signed-in desktop window with Agents turned on, and three seeded agents.";
 export const supportedTargets = ["local/host"];
 
+import { fixtureDirectory } from "../evals/fixture-directory.ts";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -71,7 +72,7 @@ export async function main(): Promise<void> {
   const place = resolvePlace();
   if (place.kind !== "local") throw new Error("preview-agents runs on this computer only.");
   // The runner imports the computer package's built files; a fresh checkout has none.
-  await promisify(execFile)("pnpm", ["--filter", "@openwork-ee/headless-computer", "build"], { cwd: REPO_ROOT, timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
+  await promisify(execFile)("pnpm", ["--dir", fixtureDirectory("headless-computer"), "build"], { cwd: REPO_ROOT, timeout: 600_000, maxBuffer: 16 * 1024 * 1024 });
   await using stack = new AsyncDisposableStack();
   const world = await bootWorkbot(stack, undefined, { live: true, agentChat: true, denEnv: { DEN_DEPLOYMENT: "cloud" }, features: { personalAgents: true, toolPermissions: true } });
   const agents = await seedAgents(world.den, world.orgId);

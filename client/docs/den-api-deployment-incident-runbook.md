@@ -10,8 +10,8 @@ The canonical native production contract is:
 
 ```sh
 pnpm install --frozen-lockfile --trust-lockfile
-pnpm --filter @openwork-ee/den-api run build
-pnpm --filter @openwork-ee/den-api start
+# Upstream den-api run task omitted from this distribution.
+# Upstream den-api start task omitted from this distribution.
 ```
 
 The build resolves Den API's workspace dependency graph, builds every package with

@@ -48,7 +48,7 @@ Source of truth: `ee/apps/den-api/src/config-blobs/registry.ts` (one adapter per
 | `settings.audit` | Audit logs (settings) | `audit_policy` | – | – | only `captureOn` |
 | `settings.features` | Feature flags (`/admin`) | `organization_feature` | – | turning a feature on: a restore never turns it off (deletes are refused); a platform admin does, in `/admin` | one item per feature that is on for the organization (`resolveFeature` without member overrides: on for everyone, operator lock or organization override); id = feature key, spec `{ enabled: true }`; import only turns features on, through `updateOrganizationFeatureOverrides` (`feature_change` records the applier); platform admins only (the `/v1/admin` check: allowlisted, verified email): for anyone else the plan skips each feature with the reason, nothing to decide; preflight also skips unknown or retired keys, features not on this deployment, killed, locked off, or already on |
 
-Run `pnpm --filter @openwork-ee/den-api config-blobs:coverage` for the live numbers: 149 org-scoped tables, 60 owned by an area, 96 excluded (`excluded.ts`).
+Run upstream den-api config-blobs:coverage task for the live numbers: 149 org-scoped tables, 60 owned by an area, 96 excluded (`excluded.ts`).
 
 ### Excluded tables (`excluded.ts`), by reason
 

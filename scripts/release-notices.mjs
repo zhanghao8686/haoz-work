@@ -1,0 +1,64 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const supplements = JSON.parse(readFileSync(join(root, 'licenses/bundled-supplements.json'), 'utf8'));
+const modules = '/node_modules/';
+
+// 从 Rollup 模块定位真实包目录，兼容 pnpm 嵌套、作用域包与 Windows 路径。
+function bundledPackages(bundle) {
+  const directories = new Set();
+  for (const item of Object.values(bundle)) {
+    if (item.type !== 'chunk') continue;
+    for (const id of Object.keys(item.modules)) {
+      const file = id.replaceAll('\\', '/').split('?')[0];
+      if (file.includes('\0')) continue;
+      const start = file.lastIndexOf(modules);
+      if (start < 0) continue;
+      const pkg = file.slice(start + modules.length).match(/^(?:@[^/]+\/)?[^/]+/);
+      if (pkg) directories.add(file.slice(0, start + modules.length) + pkg[0]);
+    }
+  }
+  const entries = new Map();
+  for (const dir of directories) {
+    const manifest = join(dir, 'package.json');
+    if (!existsSync(manifest)) continue;
+    const { name, version, license } = JSON.parse(readFileSync(manifest, 'utf8'));
+    const files = readdirSync(dir, { withFileTypes: true })
+      .filter(file => file.isFile() && /^(?:licen[cs]e|copying|notice|copyright)(?:[._-][\w.-]+)?$/i.test(file.name))
+      .map(file => file.name).sort();
+    const text = files.map(file => readFileSync(join(dir, file), 'utf8').trim());
+    const key = name + '@' + version;
+    const label = typeof license === 'string' ? license : license?.type || 'REVIEW';
+    if (/\b(?:AGPL|SSPL|BUSL|Remotion)\b|Affero General Public/i.test(label) || /^(?:@remotion\/|remotion$)/.test(name)) {
+      throw new Error('请先复核分发许可 ' + key);
+    }
+    if (!text.length && Object.hasOwn(supplements, key)) {
+      const { source, text: licenseText } = supplements[key];
+      text.push(source, licenseText);
+    }
+    if (!text.length) throw new Error('缺少随附许可，请核对并按实际版本补充 ' + key);
+    entries.set(key, [key, label, ...text].join('\n'));
+  }
+  return [...entries.keys()].sort().map(key => entries.get(key)).join('\n\n' + '='.repeat(72) + '\n\n');
+}
+
+// 交给构建器输出，以便自定义 outDir、容器和桌面预打包使用同一套声明。
+export function releaseNotices() {
+  return {
+    name: 'haoz-release-notices',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const emit = (fileName, source) => this.emitFile({ type: 'asset', fileName, source });
+      emit('LICENSE.txt', readFileSync(join(root, 'LICENSE'), 'utf8'));
+      emit('THIRD_PARTY_NOTICES.md', readFileSync(join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8'));
+      for (const name of readdirSync(join(root, 'licenses')).sort()) {
+        emit('licenses/' + name, readFileSync(join(root, 'licenses', name), 'utf8'));
+      }
+      const packages = bundledPackages(bundle);
+      if (!packages) throw new Error('构建未识别到外部模块，请检查许可清单生成逻辑。');
+      emit('licenses/bundled-dependencies.txt', packages + '\n');
+    },
+  };
+}

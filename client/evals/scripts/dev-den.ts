@@ -1,3 +1,4 @@
+import { fixtureDirectory } from "../fixture-directory.ts";
 import { execFile, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -203,12 +204,12 @@ async function applySchema(state: DevDenState): Promise<void> {
   // is. Plain db:migrate is not an option here: the ledger is baselined, so on
   // an empty database it has nothing to create the base tables from.
   console.log(`Bootstrapping ${state.database} from the current schema snapshot...`);
-  await run("pnpm", ["--filter", "@openwork-ee/den-db", "db:bootstrap"], denEnvironment(state));
+  await run("pnpm", ["--dir", fixtureDirectory("den-db"), "db:bootstrap"], denEnvironment(state));
 }
 
 async function seedDemoOrg(state: DevDenState): Promise<void> {
   console.log("Seeding the demo organization...");
-  await run("pnpm", ["--filter", "@openwork-ee/den-api", "seed:demo-org"], {
+  await run("pnpm", ["--dir", fixtureDirectory("den-api"), "seed:demo-org"], {
     ...denEnvironment(state),
     DEN_DEMO_SEED_FETCH_GITHUB: "0",
   });
@@ -236,7 +237,7 @@ async function up(portValue: string | undefined, databaseValue: string | undefin
   await ensurePortFree(port);
 
   const logFd = openSync(state.logPath, "w");
-  const child = spawn("pnpm", ["--filter", "@openwork-ee/den-api", "dev:local"], {
+  const child = spawn("pnpm", ["--dir", fixtureDirectory("den-api"), "dev:local"], {
     cwd: REPO_ROOT,
     detached: true,
     env: denEnvironment(state),

@@ -81,10 +81,10 @@ from the registry default.
 Run on Node 24.22.1, with zero failures or skips in these focused checks:
 
 - `pnpm --filter @openwork/features test`: 12 passed.
-- `pnpm --filter @openwork-ee/workbot test:steps`: 42 passed.
-- `pnpm --filter @openwork-ee/workbot test:events`: 21 passed.
+- upstream workbot test:steps task: 42 passed.
+- upstream workbot test:events task: 21 passed.
 - Focused batch of nine surviving Workbot script test files: 52 passed.
-- `pnpm --filter @openwork-ee/workbot test:profile-apps`: 2 passed.
+- upstream workbot test:profile-apps task: 2 passed.
 - Exact retained den-web helper command from `.github/workflows/ci-tests.yml`:
   151 passed.
 - Credential-prompt and last-sign-in-method Den API unit tests: 13 passed.

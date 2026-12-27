@@ -18,6 +18,6 @@ The old file chips under replies (`OutputFiles`) and the separate docked/fixed `
 
 ## Verification and delivery
 
-`pnpm --filter @openwork-ee/workbot test:artifact-ui` renders the cards (thumbnail, title, type, open state). `test:artifact-browser` drives the real screen against the in-memory fixture (`?scenario=artifacts`) at 1440px, 1920px and iPhone size: tap opens the panel or sheet, the header is title + More + Close, More holds the secondary actions, Close returns to the chat; and `?scenario=artifact-hostile` checks that a card for an app that tries to fetch, load images, import CSS and navigate makes no request. These are UI checks, not live runner evidence.
+upstream workbot test:artifact-ui task renders the cards (thumbnail, title, type, open state). `test:artifact-browser` drives the real screen against the in-memory fixture (`?scenario=artifacts`) at 1440px, 1920px and iPhone size: tap opens the panel or sheet, the header is title + More + Close, More holds the secondary actions, Close returns to the chat; and `?scenario=artifact-hostile` checks that a card for an app that tries to fetch, load images, import CSS and navigate makes no request. These are UI checks, not live runner evidence.
 
 Deploy the Workbot chat web service to deliver this. No server, runner or Den change.

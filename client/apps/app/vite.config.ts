@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { releaseNotices } from "../../../scripts/release-notices.mjs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -97,6 +98,7 @@ export default defineConfig(({ command, isPreview }) => {
     },
     optimizeDeps: { include: ["react/compiler-runtime"], esbuildOptions: { target: "esnext" } },
     plugins: [
+      releaseNotices(),
       {
         name: "openwork-dev-server-id",
         configureServer(server) {

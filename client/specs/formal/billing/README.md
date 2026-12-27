@@ -27,9 +27,7 @@ In the failing mutation, the webhook sees no active Den row and Stripe commits i
 
 ```sh
 export PATH=/opt/homebrew/opt/node@24/bin:$PATH
-pnpm --filter @openwork-ee/den-api exec node --conditions=development --import tsx \
-  ../../../specs/formal/billing/record-seat-checkout.mts \
-  ../../../specs/formal/billing/seat-checkout.trace.jsonl
+# Upstream den-api exec task omitted from this distribution.
 ```
 
 From `specs/formal/billing/`, check the captured trace:

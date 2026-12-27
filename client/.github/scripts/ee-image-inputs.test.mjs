@@ -81,7 +81,7 @@ test("landing/native-desktop-only edits select no images when their published in
   for (const path of ["ee/apps/landing/app/page.tsx", "apps/desktop/src/main/index.ts"]) {
     const selection = await selectImages({
       ...dev, readBaseline: async () => old,
-      getFingerprint: (target) => isBuildAffected(target, [path]) ? current : old,
+      getFingerprint: (target) => target === "client-web" && isBuildAffected(target, [path]) ? current : old,
     });
     assert.deepEqual(targets(selection), [], path);
   }
@@ -244,50 +244,16 @@ test("nightly and manual build-only runs exercise six real builds and smoke chec
   assert.match(workflow, /redeploy-den-gateway:\n\s+needs: den-gateway-image\n\s+if:.*github\.event_name == 'push'.*needs\.den-gateway-image\.outputs\.published == 'true'/);
 });
 
-function dependencyDirectories(name) {
-  const packages = new Map();
-  for (const parent of ["apps", "packages", "ee/apps", "ee/packages"]) {
-    for (const entry of readdirSync(join(root, parent), { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
-      try {
-        const directory = `${parent}/${entry.name}`;
-        const body = JSON.parse(read(`${directory}/package.json`));
-        packages.set(body.name, { directory, body });
-      } catch (error) { if (error.code !== "ENOENT") throw error; }
-    }
+test("unshipped service images cannot be built by the public client", () => {
+  for (const name of ["headless-runner", "workbot", "den-web"]) {
+    assert.equal(existsSync(join(root, "packaging/docker/Dockerfile." + name)), false);
   }
-  const seen = new Set();
-  function visit(name) {
-    if (seen.has(name)) return;
-    seen.add(name);
-    const { body } = packages.get(name);
-    for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
-      for (const dependency of Object.keys(body[field] ?? {})) if (packages.has(dependency)) visit(dependency);
-    }
-  }
-  visit(name);
-  return [...seen].map((name) => packages.get(name).directory).sort();
-}
+});
 
-for (const target of ["headless-runner", "workbot"]) {
-  test(`${target} Docker COPY ships exactly its transitive workspace closure, never the whole repository`, () => {
-    const dockerfile = read(`packaging/docker/Dockerfile.${target}`);
-    const sources = [...dockerfile.matchAll(/^COPY\s+(.+)\s+\/app\/.*$/gm)].flatMap((match) => match[1].split(/\s+/));
-    assert.ok(!sources.includes("."));
-    assert.ok(!sources.includes("apps") && !sources.includes("ee") && !sources.includes("packages"));
-    const dependencies = dependencyDirectories(`@openwork-ee/${target}`);
-    const workspaces = sources.filter((source) => /^(?:ee\/)?(?:apps|packages)\/[^/]+$/.test(source));
-    assert.deepEqual(workspaces.sort(), dependencies);
-    for (const directory of dependencies) assert.ok(sources.includes(`${directory}/package.json`), directory);
-    for (const source of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.declarations.json", "patches"]) assert.ok(sources.includes(source), source);
-    assert.doesNotMatch(dockerfile, /^COPY\s+(?:ee\/apps\/landing|apps\/(?:desktop|server))\s/m);
-    assert.match(dockerfile, /allowUnusedPatches: true/);
-  });
-}
-
-test("the runner retains headless-computer's cross-workspace desktop asset", () => {
+test("a runner-only change cannot trigger a public Web build", () => {
   const path = "ee/apps/den-worker-runtime/scripts/cloud-desktop.sh";
-  assert.ok(read("packaging/docker/Dockerfile.headless-runner").includes(`COPY ${path} /app/${path}`));
-  assert.equal(isBuildAffected("headless-runner", [path]), true);
+  assert.equal(isBuildAffected("client-web", [path]), false);
+  assert.throws(() => isBuildAffected("headless-runner", [path]), /Build target unavailable/);
 });
 
 // Exercise the real CLI with a local Git remote, never GitHub/GHCR or the
@@ -314,7 +280,7 @@ function sourceFixture(t) {
   for (const path of publisherInputs) write(path, read(path));
   // Minimal real input graph: the source CLI's checkout must change the same
   // content fingerprint consumed by the subsequent image decision/promotion.
-  write("ee/apps/den-api/package.json", JSON.stringify({ name: "@openwork-ee/den-api", private: true }));
+  write("ee/apps/den-api/package.json", JSON.stringify({ name: "@fixture/den-api", private: true }));
   write("packaging/docker/Dockerfile.den", "FROM scratch\nCOPY input.txt /app/input.txt\n");
   const commit = (input) => {
     write("input.txt", input);

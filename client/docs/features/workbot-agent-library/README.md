@@ -93,7 +93,7 @@ pnpm dev:den:mysql && pnpm dev:workbot
 ```
 
 `pnpm --filter @openwork/automations test` (prompt, urgent, quiet window, narrowed policy),
-`pnpm --filter @openwork-ee/den-api test` (records for each outcome, narrowing, undo, the guidance sentence),
-`pnpm --filter @openwork-ee/den-api test:api` with `workbot-agent-library.api.test.ts` (chat and page in sync through
+upstream den-api test task (records for each outcome, narrowing, undo, the guidance sentence),
+upstream den-api test:api task with `workbot-agent-library.api.test.ts` (chat and page in sync through
 Connect, server-side limits, records and isolation), the Den web render tests in `my-agent.test.tsx`, and
 `evals/proofs/workbot-agent-library.proof.test.ts` (the parent rollout off/on, member page, and chat/page sync).

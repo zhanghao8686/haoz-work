@@ -39,6 +39,6 @@ Real Workbot React UI with deterministic fixture API responses (not live Den or 
 
 ![The same list at phone width](phone-activity.png)
 
-To open the same page: `pnpm --filter @openwork-ee/workbot exec tsx test-fixtures/chat-screen-server.ts 3098`, then `http://localhost:3098/devices?scenario=remote`.
+To open the same page: upstream workbot exec task, then `http://localhost:3098/devices?scenario=remote`.
 
-Tests: `pnpm --filter @openwork-ee/workbot test:devices` (which line each row gets) and `ee/apps/den-api/test/api/remote-devices.api.test.ts` (older-client session compatibility and `workingSince`).
+Tests: upstream workbot test:devices task (which line each row gets) and `ee/apps/den-api/test/api/remote-devices.api.test.ts` (older-client session compatibility and `workingSince`).

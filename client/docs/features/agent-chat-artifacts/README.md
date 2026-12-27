@@ -14,7 +14,7 @@ When `agentChatArtifacts` is enabled for an organization, personal agent standin
 
 ## Shared architecture
 
-The artifact classification, thumbnail cards, preview viewer, and MCP App iframe host live in `packages/artifacts` (`@openwork/artifacts`) and are shared by both `@openwork-ee/workbot-ui` and `@openwork/app`.
+The artifact classification, thumbnail cards, preview viewer, and MCP App iframe host live in `packages/artifacts` (`@openwork/artifacts`) and are shared by both `upstream workbot-ui` and `@openwork/app`.
 
 ## Turning it off
 

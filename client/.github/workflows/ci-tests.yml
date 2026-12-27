@@ -30,28 +30,10 @@ jobs:
       - name: Setup tests
         id: setup
         uses: ./.github/actions/setup-tests
-      # The test framework and its PR lane run on Linux only: some specs boot a
-      # local Den, which needs MySQL in Docker, and the desktop's bundled
-      # OpenCode binary. macOS keeps the platform builds below.
-      - name: Run test-framework checks
-        if: (success() || failure()) && steps.setup.outcome == 'success' && runner.os == 'Linux'
-        run: |
-          git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev
-          pnpm evals:check
-      - name: Start MySQL and prepare the bundled OpenCode binary
-        id: lane
-        if: (success() || failure()) && steps.setup.outcome == 'success' && runner.os == 'Linux'
-        run: |
-          pnpm --filter @openwork/types build
-          pnpm --filter @openwork-ee/den-db build
-          pnpm --filter @openwork/email build
-          pnpm ci:den:mysql
-          pnpm --filter @openwork/desktop prepare:sidecar
-      # One file at a time: every local Den boot resets den-web's shared .next/dev
-      # build directory, so parallel Den specs crash each other's Den web.
-      - name: Run all PR specs
-        if: (success() || failure()) && steps.lane.outcome == 'success'
-        run: pnpm --dir evals exec vitest run --config vitest.config.ts --project pr --no-file-parallelism
+      - name: Check managed client contracts
+        run: node scripts/check-api-contract.mjs
+      - name: Prepare bundled OpenCode
+        run: pnpm --filter @openwork/desktop prepare:sidecar
       - name: Run engine smoke tests
         if: (success() || failure()) && steps.setup.outcome == 'success'
         run: pnpm test:e2e

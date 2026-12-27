@@ -32,7 +32,7 @@ and their regression evidence.
   No shared or user database was accessed.
 - Den Web, Den API and Gateway: `pnpm exec tsc --noEmit --pretty false --incremental false`
   (API/Gateway additionally `-p tsconfig.json`), each exit 0.
-- `pnpm --filter @openwork-ee/den-web test`: 374 passed, 0 failed, 0 skipped.
+- upstream den-web test task: 374 passed, 0 failed, 0 skipped.
 - `pnpm evals:pr specs/managed-inference.test.ts`: exit 0, 1 passed.
 - `pnpm evals:pr specs/inference-gateway-lifecycle.test.ts`: exit 0, 1 passed.
 - `pnpm evals:pr specs/inference-gateway-org-provider.test.ts`: exit 0, 3 passed.
@@ -115,8 +115,8 @@ Serial verification against the repaired working tree:
 | Check | Result |
 | --- | --- |
 | Types build and bare-Node production Gateway import | Exit 0; 4 import/parser assertions |
-| `pnpm --filter @openwork-ee/den-db db:generate` | Exit 0; 110 tables, no schema changes |
-| `pnpm --filter @openwork-ee/den-db test` | Exit 0; 55 passed, 0 failed, 0 skipped |
+| upstream den-db db:generate task | Exit 0; 110 tables, no schema changes |
+| upstream den-db test task | Exit 0; 55 passed, 0 failed, 0 skipped |
 | Updated isolated SDK schema preparation via `node --import tsx` | Exit 0 |
 | `pnpm sdk:check` and `pnpm sdk:build` | Exit 0; no generated drift |
 

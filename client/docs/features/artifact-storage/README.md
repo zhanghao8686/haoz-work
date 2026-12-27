@@ -130,7 +130,7 @@ and deployment. A fleet runs one application, so this needs its own fleet or
 bucket prefix beside the headless runner's.
 
 Run the contract and the row rules against a real celld node with
-`CELLD_BIN=/path/to/celld pnpm --filter @openwork-ee/artifact-storage-cell test:celld`.
+upstream artifact-storage-cell test:celld task.
 
 OpenWork Cloud runs it as a two-node fleet on its own bucket prefix, beside
 the runner's. The same checks watch both fleets: node memory and settings

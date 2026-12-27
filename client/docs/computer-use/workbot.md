@@ -190,8 +190,8 @@ from a checkout whose guest matches the runner you deploy, then point the runner
 at the printed slug:
 
 ```bash
-pnpm --filter @openwork-ee/headless-computer build
-FREESTYLE_API_KEY=... pnpm --filter @openwork-ee/headless-computer snapshot:build:freestyle-desktop
+# Upstream headless-computer build task omitted from this distribution.
+# Upstream headless-computer snapshot:build:freestyle-desktop task omitted from this distribution.
 ```
 
 ```dotenv
@@ -425,7 +425,7 @@ pnpm world down preview-workbot --stage computer-desktop
 
 ```sh
 pnpm evals:e2e workbot-computer --local
-pnpm --filter @openwork-ee/workbot exec tsx --conditions=development --test scripts/computer.test.ts
+# Upstream workbot exec task omitted from this distribution.
 pnpm --dir ee/packages/headless-computer exec tsx --conditions=development \
   scripts/prove-desktop-vnc.ts <dedicated-test-vm>
 DAYTONA_API_KEY=… pnpm --dir ee/packages/headless-computer exec tsx --conditions=development \

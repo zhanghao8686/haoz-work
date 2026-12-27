@@ -25,6 +25,10 @@ for (const flavor of ["haoz", "enterprise"]) {
   for (const os of ["mac", "win", "linux"]) {
     test(flavor + " " + os + " 禁用公共发布并剔除测试代码、证书和私钥", () => {
       assert.equal(config.publish, null);
+      for (const target of ["legal/LICENSE", "legal/THIRD_PARTY_NOTICES.md", "legal/licenses"]) {
+        const resource = config.extraResources.find(item => item.to === target);
+        assert.ok(resource && statSync(path.resolve(desktop, resource.from)), target);
+      }
       assert.equal(config.extraMetadata.openworkDistribution, "enterprise");
       if (flavor === "haoz") assert.equal(config.appId, "com.haoz.work");
       const info = { projectDir: desktop, buildResourcesDir: "build", config, debugLogger: { isEnabled: false } };

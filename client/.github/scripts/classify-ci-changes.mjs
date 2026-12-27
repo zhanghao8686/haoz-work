@@ -1,8 +1,7 @@
 // CI selection policy only; build inputs live in build-inputs.mjs. Keep the
 // classifier pure so its fail-open and required-check behavior can be tested
 // without GitHub, package installs, or a desktop build.
-// Quick-check selection: on a PR the Den API auth and permission tests run
-// when Den API inputs change. Everything else always runs.
+// PRs run managed contract tests on client changes. Everything else always runs.
 export const QUICK_CHECKS = ["den_quick"];
 const STATUSES = new Set(["added", "modified", "removed", "renamed", "copied", "changed", "unchanged"]);
 const objectId = (value) => typeof value === "string" && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/i.test(value) && !/^0+$/.test(value);

@@ -1,3 +1,4 @@
+import { fixtureDirectory } from "../../evals/fixture-directory.ts";
 import { createSealer, sessionSchema } from "../../ee/apps/workbot/src/server/sealed.ts";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -131,7 +132,7 @@ async function runnerModel(stack: AsyncDisposableStack, live: boolean, fixture?:
   const freestyle = await secretFromEnvOrInfisical(["FREESTYLE_API_KEY"], { name: "FREESTYLE_API_KEY", path: "/openwork-ops" });
   if (freestyle) {
     // A no-op unless the computer image changed; then it builds the new snapshot (about three minutes).
-    await execFileAsync("pnpm", ["--filter", "@openwork-ee/headless-computer", "snapshot:build"], {
+    await execFileAsync("pnpm", ["--dir", fixtureDirectory("headless-computer"), "snapshot:build"], {
       cwd: REPO_ROOT, env: { ...process.env, FREESTYLE_API_KEY: freestyle }, maxBuffer: 16 * 1024 * 1024, timeout: 900_000,
     });
   }
@@ -248,7 +249,7 @@ export async function enableWorkbot(den: Den, features: Record<string, boolean> 
 /** Builds the Workbot app (page and server) unless the snapshot already did. */
 async function buildWorkbot() {
   if (process.env.OPENWORK_WORKBOT_PREBUILT === "1") return;
-  await execFileAsync("pnpm", ["--filter", "@openwork-ee/workbot", "build"], { cwd: REPO_ROOT, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 });
+  await execFileAsync("pnpm", ["--dir", fixtureDirectory("workbot"), "build"], { cwd: REPO_ROOT, maxBuffer: 16 * 1024 * 1024, timeout: 600_000 });
 }
 
 /**
@@ -634,11 +635,7 @@ export async function bootWorkbotOnDaytona(stack: AsyncDisposableStack, place: P
     log: (line) => console.error(`[preview-workbot] ${line}`),
   });
   stack.defer(() => upstream.stop().catch(() => undefined));
-  const desktopBuild = options.computerSnapshot ? " && pnpm --filter @openwork-ee/headless-computer build" : "";
-  const built = await execInSandbox(exec, sandboxId, `cd /workspace && (pnpm --filter @openwork-ee/workbot build${desktopBuild}) > /tmp/workbot-build.log 2>&1; status=$?; tail -20 /tmp/workbot-build.log; exit $status`, {
-    timeoutMs: 900_000, context: "Workbot build",
-  });
-  if (built.code !== 0) throw new Error(`Workbot build failed in the sandbox: ${built.stdout.slice(-800)}`);
+  // 远端沙箱由测试方预置运行时，不在员工端仓库构建上游服务。
   const runner = await startScriptOnSandbox({
     exec, sandbox: sandboxId, label: "workbot-runner", port: DAYTONA_RUNNER_PORT, healthPath: "/health", scriptSource: LAUNCHER,
     env: {

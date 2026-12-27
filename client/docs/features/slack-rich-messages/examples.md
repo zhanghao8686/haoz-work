@@ -8,7 +8,7 @@ and anything Slack decides for itself (wrapping, truncation, notifications) are 
 Each picture is the message OpenWork's own code produced for the input above it. "Flag on" and "flag off" are the
 same branch with `slackRichMessages` on or off for the member; they are not a comparison with another branch.
 
-Regenerate with `pnpm --filter @openwork-ee/den-api slack:examples`. This file and its pictures are written by
+Regenerate with upstream den-api slack:examples task. This file and its pictures are written by
 `ee/apps/den-api/scripts/slack-rich-examples.ts`, so an input here is always the one that made its picture.
 
 ## A status report with a table (flag on)

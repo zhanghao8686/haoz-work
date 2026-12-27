@@ -97,8 +97,8 @@ do not claim a live remote run.
 ## Verification
 
 ```sh
-pnpm --filter @openwork-ee/workbot exec tsx --conditions=development --test scripts/remote-jobs.test.ts
-pnpm --filter @openwork-ee/workbot exec esbuild scripts/remote-jobs-ui.test.tsx --bundle --conditions=development --platform=node --format=cjs --jsx=automatic --external:react --external:react-dom --external:@tanstack/react-query --external:zod --outfile=node_modules/.cache/remote-jobs-ui.test.cjs
-pnpm --filter @openwork-ee/workbot exec node node_modules/.cache/remote-jobs-ui.test.cjs
+# Upstream workbot exec task omitted from this distribution.
+# Upstream workbot exec task omitted from this distribution.
+# Upstream workbot exec task omitted from this distribution.
 pnpm features:check
 ```

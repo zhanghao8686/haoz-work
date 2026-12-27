@@ -1,16 +1,10 @@
 #!/usr/bin/env node
 // The required PR checks that need no packaging, run locally: `pnpm check`.
-// The pre-push hook runs it, and CI ("Quick check") runs the same commands, so
-// a red check is found here before a push instead of after. api-contract also
-// needs local MySQL and is skipped without it; the API Contract workflow runs
-// the same lint after a merge to dev.
-//
 // Usage: node scripts/check.mjs [--list] [name ...]
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { contractDatabaseUnavailable } from "./den-contract-database.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -69,7 +63,7 @@ export const CHECKS = [
   {
     name: "package-names",
     command: ["node", "scripts/check-package-names.mjs"],
-    fix: "Name the package @openwork/<folder> (@openwork-ee/<folder> under ee/), family first, as the message says.",
+    fix: "Name the package @openwork/<folder>, family first, as the message says.",
   },
   {
     name: "code-habits",
@@ -84,8 +78,12 @@ export const CHECKS = [
   {
     name: "api-contract",
     command: ["node", "scripts/check-api-contract.mjs"],
-    unavailable: () => existsSync(resolve(ROOT, "ee/apps/den-api")) ? contractDatabaseUnavailable() : null,
-    fix: "Fix the new API lint findings above (docs/api-style.md), or document a deliberate exception in .spectral.yaml overrides. Never raise the baseline.",
+    fix: "检查 Java 服务的资料库、审批、技能和知识库请求及响应契约。",
+  },
+  {
+    name: "mit",
+    command: ["node", "scripts/check-mit-compliance.mjs"],
+    fix: "移除客户端中禁用的包作用域或外联默认值，并核对打包与工作区配置。",
   },
   {
     name: "spec-lint",
@@ -137,7 +135,7 @@ async function main(argv) {
   const selected = selectChecks(argv.filter((arg) => !arg.startsWith("--")));
   const runnable = [];
   for (const check of selected) {
-    const reason = skipReason(check) ?? (check.unavailable ? await check.unavailable() : null);
+    const reason = skipReason(check);
     if (reason) console.log(`skip ${check.name}: ${reason}; CI still runs it.`);
     else runnable.push(check);
   }

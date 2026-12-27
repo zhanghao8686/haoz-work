@@ -1,6 +1,8 @@
 # Haoz Work 单进程 Java 后端多阶段生产构建镜像
 FROM maven:3.9.9-eclipse-temurin-17 AS builder
 WORKDIR /build
+COPY LICENSE THIRD_PARTY_NOTICES.md /build/
+COPY licenses /build/licenses/
 COPY backend /build/backend
 RUN mvn -B -ntp -f /build/backend/pom.xml -DskipTests -Pprod package
 
@@ -8,6 +10,8 @@ FROM eclipse-temurin:17-jre-jammy
 WORKDIR /app
 RUN useradd -r -u 1001 -m haozwork
 COPY --from=builder /build/backend/sa-admin/target/sa-admin-prod-*.jar /app/app.jar
+COPY LICENSE THIRD_PARTY_NOTICES.md /app/legal/
+COPY licenses /app/legal/licenses/
 RUN mkdir -p /app/logs /app/kb-files && chmod 700 /app/kb-files && chown -R haozwork:haozwork /app
 USER haozwork
 EXPOSE 1024

@@ -6,39 +6,27 @@ import { QUICK_CHECKS, assertQuickChecks, classifyQuickChanges, pullRequestChang
 
 const electron = "apps/desktop/electron/main.ts";
 const landing = "ee/apps/landing/app/page.tsx";
-const backend = "ee/apps/den-api/src/routes/example.ts";
+const backend = "apps/app/tests/den-library-contract.test.ts";
 const base = "a".repeat(40);
 const head = "b".repeat(40);
 const modified = (filename) => ({ filename, status: "modified" });
 const quick = (files, expectedCount = files?.length) => classifyQuickChanges({ eventName: "pull_request", files, expectedCount }, isBuildAffected);
-// PR quick check: the Den API auth and permission tests follow their inputs.
-test("PRs run the Den API auth tests only when Den API inputs change", () => {
-  for (const path of [backend, "ee/packages/den-db/src/schema.ts", "packages/types/src/index.ts", "pnpm-lock.yaml", ".github/workflows/ci-tests.yml", "packaging/docker/docker-compose.ci-mysql.yml"]) {
+// PR quick check: the managed client contracts follow their inputs.
+test("PRs run managed contracts when client inputs change", () => {
+  for (const path of [backend, "apps/app/src/index.ts", "packages/types/src/index.ts", "pnpm-lock.yaml", ".github/workflows/ci-tests.yml", "scripts/check-api-contract.mjs"]) {
     assert.deepEqual(quick([modified(path)]), { den_quick: true }, path);
   }
-  for (const path of [landing, electron, "apps/app/src/index.ts", "ee/apps/den-web/app/page.tsx", "packages/docs/guide.mdx", "evals/specs/drive-files.e2e.test.ts"]) {
+  for (const path of [landing, electron, "ee/apps/den-web/app/page.tsx", "packages/docs/guide.mdx", "evals/specs/drive-files.e2e.test.ts"]) {
     assert.deepEqual(quick([modified(path)]), { den_quick: false }, path);
   }
   // Renames keep both ends.
   assert.deepEqual(quick([{ filename: landing, previous_filename: backend, status: "renamed" }]), { den_quick: true });
 });
 
-test("the Den API auth tests follow every file they read", () => {
-  const dir = new URL("../../ee/apps/den-api/test/api/", import.meta.url);
-  const repo = new URL("../../", import.meta.url);
-  const sources = readdirSync(dir).filter((name) => name.endsWith(".ts")).map((name) => readFileSync(new URL(name, dir), "utf8"));
-  const outside = new Set();
-  for (const source of sources) {
-    for (const [, literal] of source.matchAll(/["'`]((?:\.\.\/){2,}[^"'`$]+)["'`]/g)) {
-      // A directory reference stands for a file inside it.
-      const resolved = new URL(literal, dir).href.slice(repo.href.length).replace(/\/$/, "");
-      const path = resolved.split("/").pop().includes(".") ? resolved : `${resolved}/x`;
-      if (!path.startsWith("ee/apps/den-api/") && !path.includes("node_modules/")) outside.add(path);
-    }
-  }
-  assert.ok(outside.size > 0, "the scan finds files read outside den-api");
-  for (const path of [...outside, "ee/apps/den-api/test/api/harness.ts", "ee/apps/den-api/package.json"]) {
-    assert.deepEqual(quick([modified(path)]), { den_quick: true }, path);
+test("the quick check tracks every Bun contract input", () => {
+  const contract = readFileSync(new URL("../../scripts/check-api-contract.mjs", import.meta.url), "utf8");
+  for (const [, file] of contract.matchAll(/"(tests\/[^"]+\.test\.tsx?)"/g)) {
+    assert.deepEqual(quick([modified("apps/app/" + file)]), { den_quick: true }, file);
   }
 });
 
@@ -201,8 +189,8 @@ test("the PR gate requires the always-run checks and the Den job only when selec
   assert.ok(job("quick-select", quickCheck).includes("den_quick: ${{ steps.classify.outputs.den_quick }}"));
   for (const name of ["quick-static", "quick-typecheck", "desktop-build"]) assert.doesNotMatch(job(name, quickCheck), /^    (if|needs):/m, name);
   assert.match(job("quick-typecheck", quickCheck), /node \.github\/scripts\/typecheck-shipped\.mjs --base HEAD\^1 --head HEAD/);
-  assert.match(job("den-quick", quickCheck), /pnpm --filter @openwork-ee\/den-api test:api:security/);
-  assert.match(job("den-quick", quickCheck), /pnpm --filter @openwork-ee\/den-api audit:coverage/);
+  assert.ok(job("den-quick", quickCheck).includes("node scripts/check-api-contract.mjs"));
+  assert.ok(job("quick-static", quickCheck).includes("node scripts/check-mit-compliance.mjs"));
   // The desktop build check bundles the server the way packaged builds do, then typechecks Electron main.
   const desktop = job("desktop-build", quickCheck);
   const bundle = desktop.indexOf("pnpm --filter openwork-server build");
@@ -210,15 +198,11 @@ test("the PR gate requires the always-run checks and the Den job only when selec
   assert.match(desktop, /rm -rf packages\/types\/dist/);
 });
 
-test("the Den API auth and permission tests name real API test files", () => {
-  const scripts = JSON.parse(readFileSync(new URL("../../ee/apps/den-api/package.json", import.meta.url), "utf8")).scripts;
-  const files = scripts["test:api:security"].split(" ").filter((part) => part.startsWith("test/api/"));
-  assert.ok(files.length >= 10);
-  for (const file of files) {
-    assert.match(file, /^test\/api\/[a-z0-9-]+\.api\.test\.ts$/);
-    assert.ok(readdirSync(new URL("../../ee/apps/den-api/test/api/", import.meta.url)).includes(file.slice("test/api/".length)), file);
-  }
-  assert.ok(scripts["test:api:security"].startsWith("node --conditions=development --import tsx --test "));
+test("the quick job runs real managed client contract files", () => {
+  const contract = readFileSync(new URL("../../scripts/check-api-contract.mjs", import.meta.url), "utf8");
+  const paths = [...contract.matchAll(/"(tests\/[^"]+\.test\.tsx?)"/g)];
+  assert.ok(paths.length >= 7);
+  for (const [, file] of paths) assert.ok(readFileSync(new URL("../../apps/app/" + file, import.meta.url)).length);
 });
 
 test("daily and manual cross-platform regression and packaged macOS coverage remain", () => {

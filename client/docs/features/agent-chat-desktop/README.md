@@ -14,7 +14,7 @@ When `agentChatDesktop` is enabled for an organization and a personal agent has 
 
 ## Shared architecture
 
-The WebSocket screencast viewer, noVNC fallback, frame cache, browser chrome, live/last glimpse thumbnails, and interactive controls live in `packages/remote-desktop` (`@openwork/remote-desktop`) and are shared by both `@openwork-ee/workbot-ui` and `@openwork/app`.
+The WebSocket screencast viewer, noVNC fallback, frame cache, browser chrome, live/last glimpse thumbnails, and interactive controls live in `packages/remote-desktop` (`@openwork/remote-desktop`) and are shared by both `upstream workbot-ui` and `@openwork/app`.
 
 ## Turning it off
 

@@ -8,6 +8,7 @@
  * @Copyright  1024创新实验室 （ https://1024lab.net ），Since 2012
  */
 import { resolve } from 'path';
+import { releaseNotices } from '../scripts/release-notices.mjs';
 import vue from '@vitejs/plugin-vue';
 import { loadEnv } from 'vite';
 import customVariables from '/@/theme/custom-variables.js';
@@ -58,7 +59,7 @@ export default ({ mode }) => {
         },
       },
     },
-    plugins: [vue()],
+    plugins: [vue(), releaseNotices()],
     optimizeDeps: {
       include: ['ant-design-vue/es/locale/zh_CN', 'dayjs/locale/zh-cn', 'ant-design-vue/es/locale/en_US'],
       exclude: ['vue-demi'],

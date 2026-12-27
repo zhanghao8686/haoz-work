@@ -36,6 +36,9 @@ public class DenCurrentOrgVO {
      */
     private Map<String, Object> featureFlags;
 
+    /** 只公布员工端已有真实实现且该组织允许的开关。 */
+    private Map<String, Boolean> features;
+
     /** 仅管理员可读的有效成员，使用组织内成员编号。 */
     private List<DirectoryMember> members;
 

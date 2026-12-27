@@ -4,7 +4,6 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 
 /**
  * 高危工具调用审批单返回对象。
@@ -42,17 +41,12 @@ public class DenToolApprovalVO {
     private String toolName;
 
     /**
-     * 参数摘要
-     */
-    private Map<String, Object> arguments;
-
-    /**
      * 申请原因
      */
     private String reason;
 
     /**
-     * 审批状态（pending / approved / rejected / expired）
+     * 审批状态（pending / approved / rejected / expired / used）
      */
     private String status;
 

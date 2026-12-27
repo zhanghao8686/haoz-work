@@ -70,6 +70,11 @@ function PendingChatApproval({
   onAfterDecide?: (choice: ToolApprovalDecision, hasMorePending: boolean) => boolean | Promise<boolean>;
 }) {
   const decision = useApprovalDecision(scope, approval, async (choice) => {
+    // 集中审批属于申请人的会话，管理员的聊天不能被自动继续。
+    if (approval.canDecide !== undefined) {
+      toast.success(t(choice === "allow_once" ? "tool_approvals.org_allowed" : "tool_approvals.org_denied"));
+      return;
+    }
     const continued = (await onAfterDecide?.(choice, hasMorePending)) === true;
     if (continued) {
       toast.success(t("tool_approvals.chat_allowed_continuing"));
@@ -79,8 +84,8 @@ function PendingChatApproval({
   });
 
   return <ToolApprovalCard {...approvalWords(approval)} variant="dock" data-tool-approval={approval.toolName}
-    decisions={["deny", "allow_once"]} busy={decision.isPending} onDecide={(choice) => {
-      if (choice !== "always_allow") decision.mutate(choice);
+    decisions={approval.canDecide === false ? [] : ["deny", "allow_once"]} busy={decision.isPending} onDecide={(choice) => {
+      if (approval.canDecide !== false && choice !== "always_allow") decision.mutate(choice);
     }} />;
 }
 

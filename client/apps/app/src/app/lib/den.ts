@@ -65,7 +65,10 @@ import type {
   UpdatePersonalAgent,
   UpdatePersonalAgentRoutine,
 } from "@openwork/types/den/personal-agents";
-import type { DecideToolApproval, ToolApproval, ToolApprovalList } from "@openwork/types/den/tool-permissions";
+import {
+  decideToolApprovalSchema, toolApprovalListSchema, toolApprovalSchema,
+  type DecideToolApproval, type ToolApproval, type ToolApprovalList,
+} from "@openwork/types/den/tool-permissions";
 import {
   cloudCodingOverviewSchema, cloudCodingPushApprovalListSchema, cloudCodingPushApprovalSchema,
   cloudCodingPushDecisionInputSchema, cloudCodingRedirectSchema, type CloudCodingPushDecisionInput,
@@ -628,6 +631,27 @@ function getDenAppVersionMetadata(payload: unknown): DenAppVersionMetadata | nul
 
 export function normalizeDenDesktopConfig(payload: unknown): DenDesktopConfig {
   return normalizeDesktopConfig(payload);
+}
+
+export type ToolApprovalCall = {
+  toolName: string;
+  sessionId?: string;
+  arguments?: Record<string, unknown>;
+  reason?: string;
+};
+
+/** 集中审批的身份和权限必须同时出现，避免把字段缺失当作个人授权。 */
+function hasApprovalIdentity(item: ToolApproval): boolean {
+  return (item.requesterUserId === undefined) === (item.canDecide === undefined);
+}
+
+/** 只有服务端确认同一张审批单进入预期状态时，才允许界面更新或继续会话。 */
+function readApprovalResult(result: unknown, status: ToolApproval["status"], id?: string): ToolApproval {
+  const item = toolApprovalSchema.parse(result);
+  if (!hasApprovalIdentity(item) || item.status !== status || (id !== undefined && item.id !== id)) {
+    throw new Error("Unexpected tool approval response");
+  }
+  return item;
 }
 
 const inventoryText = z.string().trim().min(1);
@@ -3739,12 +3763,29 @@ export function createDenClient(options: {
       return cloudCodingRedirectSchema.parse(payload);
     },
 
+    /** 只接受符合员工端协议的审批摘要。 */
     async listToolApprovals(orgId: string): Promise<ToolApprovalList> {
-      return requestJson<ToolApprovalList>(baseUrls, "/v1/tool-approvals", { method: "GET", token, organizationId: orgId });
+      const result = await requestJson<unknown>(baseUrls, "/v1/tool-approvals", { method: "GET", token, organizationId: orgId });
+      return toolApprovalListSchema.refine(list => list.items.every(hasApprovalIdentity)).parse(result);
     },
 
+    /** 提交待审批的工具调用，不执行工具。 */
+    async requestToolApproval(orgId: string, call: ToolApprovalCall): Promise<ToolApproval> {
+      const result = await requestJson<unknown>(baseUrls, "/v1/tool-approvals", { method: "POST", token, organizationId: orgId, body: call });
+      return readApprovalResult(result, "pending");
+    },
+
+    /** 只允许拒绝或批准一次。 */
     async decideToolApproval(orgId: string, approvalId: string, input: DecideToolApproval): Promise<ToolApproval> {
-      return requestJson<ToolApproval>(baseUrls, `/v1/tool-approvals/${encodeURIComponent(approvalId)}/decision`, { method: "POST", token, organizationId: orgId, body: input });
+      const body = decideToolApprovalSchema.parse(input);
+      const result = await requestJson<unknown>(baseUrls, `/v1/tool-approvals/${encodeURIComponent(approvalId)}/decision`, { method: "POST", token, organizationId: orgId, body });
+      return readApprovalResult(result, body.decision === "deny" ? "denied" : "allowed_once", approvalId);
+    },
+
+    /** 按原申请核销一次，重复请求不能复用以前的批准。 */
+    async consumeToolApproval(orgId: string, approvalId: string, call: ToolApprovalCall): Promise<ToolApproval> {
+      const result = await requestJson<unknown>(baseUrls, `/v1/tool-approvals/${encodeURIComponent(approvalId)}/consume`, { method: "POST", token, organizationId: orgId, body: call });
+      return readApprovalResult(result, "used", approvalId);
     },
 
     async listPersonalAgents(orgId: string): Promise<PersonalAgentList> {

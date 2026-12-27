@@ -95,6 +95,9 @@ export const toolApprovalSchema = z.object({
   toolName: z.string().max(128),
   toolTitle: z.string().max(240),
   status: toolApprovalStatusSchema,
+  // 集中审批同时返回申请人和当前查看者的权限，兼容原有个人聊天和自动化。
+  requesterUserId: idSchema.optional(),
+  canDecide: z.boolean().optional(),
   createdAt: timestampSchema,
 }).meta({ ref: "ToolApproval" })
 export type ToolApproval = z.infer<typeof toolApprovalSchema>

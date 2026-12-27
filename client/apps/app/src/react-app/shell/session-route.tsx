@@ -122,7 +122,6 @@ import { encodeConnectSkillToken } from "@/react-app/domains/session/surface/com
 import { TextComposer } from "@/react-app/domains/session/surface/composer/text-composer";
 import { AutomationsPage } from "@/react-app/domains/automations/automations-page";
 import { useAutomationsDenContext } from "@/react-app/domains/automations/use-automations";
-import { useQueryCacheState } from "@/react-app/infra/query-cache-state";
 import { agentPromptNoteParts } from "@/react-app/domains/agents/agent-prompt-note";
 import { assertWorkspaceChat } from "@/react-app/domains/agents/agent-chat-mode";
 import { agentFeatureSnapshotKey, usePersonalAgentSessionExtensions, useStandingChatFeature } from "@/react-app/domains/agents/agents-extension";
@@ -441,16 +440,9 @@ function personalAgentsOrganizationIdNow(snapshot: { scope: AgentScope; token: s
   return features?.status === "success" && features.data?.personalAgents === true ? scope : null;
 }
 
-const NO_ORG_FEATURES: Record<string, boolean> = {};
-
 export function SessionRoute() {
   const agentsDen = useAutomationsDenContext();
-  const orgFeaturesKey = useMemo(
-    () => (agentsDen.ready && agentsDen.organizationId ? ["den", "org-features", agentsDen.organizationId] : null),
-    [agentsDen.ready, agentsDen.organizationId],
-  );
-  const orgFeatures = useQueryCacheState<Record<string, boolean>>(orgFeaturesKey, NO_ORG_FEATURES);
-  const toolPermissionsEnabled = orgFeatures.toolPermissions === true;
+  const toolPermissionsEnabled = useOrgFeature("toolPermissions");
   const navigate = useNavigate();
   const location = useLocation();
   const appsRouteActive = /^(?:\/apps|\/dashboard\/apps)(?:\/|$)/.test(location.pathname);
@@ -2845,12 +2837,14 @@ export function SessionRoute() {
   const agentExtensions = usePersonalAgentSessionExtensions(agentsRuntime, standingChatFeature, TextComposer);
   const standingChatSlot = selectedSessionId ? agentExtensions.renderStandingChat?.(selectedSessionId) : null;
   const approvalsScope = useMemo(() => toolPermissionsEnabled && agentsDen.ready && agentsDen.client && personalAgentsScope
-    ? { ...personalAgentsScope, client: agentsDen.client } : null, [agentsDen.client, agentsDen.ready, personalAgentsScope, toolPermissionsEnabled]);
+    && agentsDen.organizationId === personalAgentsScope.organizationId
+    ? { ...personalAgentsScope, client: agentsDen.client } : null, [agentsDen.client, agentsDen.organizationId, agentsDen.ready, personalAgentsScope, toolPermissionsEnabled]);
   const automationApprovals = useAutomationApprovals(automationsRouteActive ? approvalsScope : null);
   const cloudCodingWeb = isCloudCodingWebRuntime();
   const cloudCodingEnabled = useOrgFeature("cloudCoding", { active: cloudCodingWeb && !automationsRouteRequested && !dashboardRouteRequested && !appsRouteActive && !activityRouteRequested });
   const cloudCodingSlots = useMemo(() => cloudCodingSessionSlots(
     cloudCodingWeb && cloudCodingEnabled && agentsDen.ready && agentsDen.client && personalAgentsScope
+    && agentsDen.organizationId === personalAgentsScope.organizationId
       ? { ...personalAgentsScope, client: agentsDen.client } : null,
     personalAgentsScope ? cloudCodingEnabled : undefined,
   ), [agentsDen.client, agentsDen.ready, cloudCodingEnabled, cloudCodingWeb, personalAgentsScope]);

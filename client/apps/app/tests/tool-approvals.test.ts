@@ -1,4 +1,10 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { currentLocale, setLocale } from "../src/i18n";
+
+// 这些断言验证英文文案，不能依赖默认语言或影响其他测试。
+const initialLocale = currentLocale();
+beforeAll(() => setLocale("en"));
+afterAll(() => setLocale(initialLocale));
 import type { ToolApproval } from "@openwork/types/den/tool-permissions";
 
 import { approvalRestartOptions, approvalRows, approvalRunGroup, automationApprovalResultWords, automationApprovalTarget, approvalsForPlacement, approvalsForRun, approvalsForSurface, approvalWords, recordRunApproval } from "../src/react-app/domains/tool-approvals/tool-approval-words";

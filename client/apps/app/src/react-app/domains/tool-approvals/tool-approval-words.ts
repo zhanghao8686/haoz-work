@@ -73,6 +73,11 @@ export function automationApprovalName(context: ToolApproval["context"]): string
 export function approvalWords(approval: ToolApproval): { title: string; line?: string } {
   const tool = approval.toolTitle.trim() || t("tool_approvals.tool_fallback");
   const connection = approval.connectionName.trim() || t("tool_approvals.connection_fallback");
+  if (approval.context.kind === "chat" && approval.canDecide !== undefined) {
+    return { title: approval.canDecide
+      ? t("tool_approvals.org_review", { tool, requester: approval.requesterUserId ?? "" })
+      : t("tool_approvals.org_waiting", { tool }) };
+  }
   if (approval.context.kind === "chat") return { title: t("tool_approvals.chat_request", { tool, connection }) };
   const automation = approval.context.kind === "automation";
   return {

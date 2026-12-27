@@ -338,6 +338,7 @@ public class DenAuthService implements DenSessionResolver, DenSessionFacade {
                 : List.<DenCurrentOrgVO.DirectoryMember>of();
         return DenCurrentOrgVO.builder()
                 .members(directory)
+                .features(Map.of("toolPermissions", organizationService.toolApprovalsEnabled(org.getId())))
                 .organization(buildOrgVO(org, membership.getRole()))
                 .currentMember(new DenCurrentOrgVO.CurrentMember(membership.getId(), ctx.getUserId()))
                 .role(membership.getRole())

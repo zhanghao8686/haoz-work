@@ -85,6 +85,19 @@ public class DenOrganizationService implements DenOrganizationFacade {
         return resourceFeatures(organizationId).mode();
     }
 
+    /** 原有组织默认保留审批接口，受管试点和非布尔开关不得回落到旧权限。 */
+    @Override
+    public boolean toolApprovalsEnabled(String organizationId) {
+        if (managedWork(organizationId) != ManagedWork.LEGACY) return false;
+        try {
+            var org = organizationDao.selectById(organizationId);
+            var flags = objectMapper.readTree(org.getFeatureFlagsJson());
+            return !flags.has("toolPermissions") || flags.get("toolPermissions").booleanValue();
+        } catch (JsonProcessingException invalid) {
+            return false;
+        }
+    }
+
     /** 旧组织保留原非受管功能，新能力必须同时通过总开关及单项布尔开关。 */
     @Override
     public ResourceFeatures resourceFeatures(String organizationId) {

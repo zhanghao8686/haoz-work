@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.haoz.openwork.den.module.approval.dao.DenToolApprovalDao">
+    <!-- 使用数据库当前时刻，排队等锁期间到期的申请也不能放行。 -->
+    <update id="decidePending">
+        UPDATE den.den_tool_approval SET status = #{decision}, reviewer_user_id = #{reviewer},
+            review_note = #{note}, reviewed_at = clock_timestamp(), update_time = clock_timestamp()
+        WHERE organization_id = #{org} AND id = #{id} AND status = 'pending'
+          AND requester_user_id != #{reviewer}
+          AND (expires_at IS NULL OR expires_at > clock_timestamp())
+    </update>
+
+    <!-- 参数使用 JSONB 等值，忽略对象键的序列化顺序，不允许用不同参数复用批准结果。 -->
+    <update id="consumeOnce">
+        UPDATE den.den_tool_approval SET status = 'used', update_time = clock_timestamp()
+        WHERE organization_id = #{org} AND id = #{id} AND requester_user_id = #{user}
+          AND status = 'approved' AND (expires_at IS NULL OR expires_at > clock_timestamp())
+          AND session_id IS NOT DISTINCT FROM CAST(#{session} AS varchar)
+          AND tool_name = #{tool} AND arguments_json = CAST(#{arguments} AS jsonb)
+    </update>
+
+    <!-- 只对真正完成状态转换的记录写审计，列表轮询不能重复记账。 -->
+    <select id="expire" resultType="string" affectData="true" flushCache="true" useCache="false">
+        UPDATE den.den_tool_approval SET status = 'expired', update_time = clock_timestamp()
+        WHERE organization_id = #{org} AND status IN ('pending', 'approved')
+          AND expires_at &lt;= clock_timestamp()
+          <if test="id != null">AND id = #{id}</if>
+          <if test="user != null">AND requester_user_id = #{user}</if>
+        RETURNING id
+    </select>
+</mapper>

@@ -45,6 +45,9 @@ public class ManagedWorkInterceptor implements HandlerInterceptor {
                 : (deviceOrLibrary || readOnlyCatalog)
                     ? mode != ManagedWork.DISABLED
                     : mode == ManagedWork.LEGACY;
+        if (route.startsWith("/v1/tool-approvals")) {
+            allowed = allowed && organizations.toolApprovalsEnabled(ctx.getOrganizationId());
+        }
         if (!allowed) {
             throw new DenApiException(403, "feature_disabled", "当前组织未开放此功能");
         }

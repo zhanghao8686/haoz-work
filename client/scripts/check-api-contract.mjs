@@ -11,7 +11,7 @@ try {
   // Java 版使用 MIT 客户端的请求和运行时解码器校验协议，无需启动另一套 Den 服务。
   if (!existsSync(new URL("../ee/apps/den-api", import.meta.url))) {
     const cwd = fileURLToPath(new URL("../apps/app/", import.meta.url));
-    execFileSync("bun", ["test", "tests/managed-inventory.test.ts", "tests/den-library-contract.test.ts", "tests/den-org-session.test.ts", "tests/knowledge-stream.test.ts"], { cwd, stdio: "inherit" });
+    execFileSync("bun", ["test", "tests/managed-inventory.test.ts", "tests/den-library-contract.test.ts", "tests/den-tool-approval.test.ts", "tests/den-org-session.test.ts", "tests/knowledge-stream.test.ts"], { cwd, stdio: "inherit" });
   } else {
     execFileSync(process.execPath, ["scripts/den-contract.mjs", "--if-needed"], { cwd: root, stdio: "inherit" });
     execFileSync(process.execPath, ["scripts/api-lint.mjs"], { cwd: root, stdio: "inherit" });

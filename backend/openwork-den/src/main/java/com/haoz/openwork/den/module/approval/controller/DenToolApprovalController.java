@@ -7,6 +7,8 @@ import com.haoz.openwork.den.module.approval.domain.form.DenToolApprovalCreateFo
 import com.haoz.openwork.den.module.approval.domain.form.DenToolApprovalDecisionForm;
 import com.haoz.openwork.den.module.approval.domain.vo.DenToolApprovalVO;
 import com.haoz.openwork.den.module.approval.service.DenToolApprovalService;
+import com.haoz.openwork.den.module.approval.domain.vo.DenClientToolApprovalVO;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,36 +37,57 @@ public class DenToolApprovalController {
     /**
      * 查询工具审批列表（普通成员看自己申请，组织管理员看全组织）。
      */
+    @Operation(summary = "按组织和申请人身份查询工具审批")
     @GetMapping
-    public Map<String, List<DenToolApprovalVO>> listApprovals(
+    public Map<String, List<?>> listApprovals(
             @RequestParam(value = "status", required = false) String status) {
         DenRequestContext ctx = DenRequestContextHolder.require();
         boolean isAdmin = "owner".equals(ctx.getRole()) || "admin".equals(ctx.getRole());
         List<DenToolApprovalVO> items = approvalService.listApprovals(
                 ctx.getOrganizationId(), ctx.getUserId(), isAdmin, status);
-        return Map.of("approvals", items, "items", items);
+        var summaries = items.stream()
+                .filter(item -> !"expired".equals(item.getStatus()))
+                .map(item -> DenClientToolApprovalVO.from(item, ctx.getUserId(), isAdmin)).toList();
+        return Map.of("approvals", items, "items", summaries);
     }
 
     /**
      * 发起高危工具调用审批申请。
      */
+    @Operation(summary = "申请一次工具调用")
     @PostMapping
-    public DenToolApprovalVO createApproval(@RequestBody DenToolApprovalCreateForm form) {
+    public DenClientToolApprovalVO createApproval(@RequestBody DenToolApprovalCreateForm form) {
         DenRequestContext ctx = DenRequestContextHolder.require();
-        return approvalService.createApproval(ctx.getOrganizationId(), ctx.getUserId(), form);
+        var created = approvalService.createApproval(ctx.getOrganizationId(), ctx.getUserId(), form);
+        return DenClientToolApprovalVO.from(created, ctx.getUserId(), false);
     }
 
     /**
      * 组织管理员审批通过或驳回工具调用申请。
      */
+    @Operation(summary = "批准一次或拒绝工具调用")
     @PostMapping("/{approvalId}/decision")
-    public DenToolApprovalVO decide(
+    public Object decide(
             @PathVariable("approvalId") String approvalId,
             @RequestBody DenToolApprovalDecisionForm form) {
         DenRequestContext ctx = DenRequestContextHolder.require();
         if (!"owner".equals(ctx.getRole()) && !"admin".equals(ctx.getRole())) {
             throw DenApiException.forbidden("仅组织管理员可审批高危工具调用");
         }
-        return approvalService.decide(ctx.getOrganizationId(), approvalId, form, ctx.getUserId());
+        var result = approvalService.decide(ctx.getOrganizationId(), approvalId, form, ctx.getUserId());
+        // 历史调用方仍按 approved / rejected 解读结果。
+        return switch (form.getDecision().trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "approved", "rejected" -> result;
+            default -> DenClientToolApprovalVO.from(result, ctx.getUserId(), true);
+        };
+    }
+
+    /** 仅原申请人可以核销一次与申请完全相同的调用。 */
+    @Operation(summary = "核销单次工具批准")
+    @PostMapping("/{approvalId}/consume")
+    public DenClientToolApprovalVO consume(@PathVariable("approvalId") String approvalId, @RequestBody DenToolApprovalCreateForm call) {
+        DenRequestContext ctx = DenRequestContextHolder.require();
+        var result = approvalService.consume(ctx.getOrganizationId(), approvalId, ctx.getUserId(), call);
+        return DenClientToolApprovalVO.from(result, ctx.getUserId(), false);
     }
 }

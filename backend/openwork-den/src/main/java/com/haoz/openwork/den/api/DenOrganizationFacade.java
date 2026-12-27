@@ -29,6 +29,9 @@ public interface DenOrganizationFacade {
     /** 按当前有效组织读取首批服务端策略，不使用客户端传入的功能声明。 */
     ManagedWork managedWork(String organizationId);
 
+    /** 仅旧版组织使用集中审批，显式关闭和异常配置都应拒绝。 */
+    boolean toolApprovalsEnabled(String organizationId);
+
     /** 后续批次须由组织分别显式开启。 */
     record ResourceFeatures(ManagedWork mode, boolean templates, boolean skills) {
         /** 按资源类型核对对应批次，未知类型拒绝。 */

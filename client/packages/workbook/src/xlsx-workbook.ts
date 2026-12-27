@@ -15,7 +15,7 @@ import {
   xmlText,
   zipEntryMap,
   type ZipFileInput,
-} from "./ooxml-package.js";
+} from "./ooxml-package.ts";
 
 /**
  * XLSX reading and writing on top of the bounded OOXML package primitives,

@@ -178,7 +178,7 @@ import {
   useComposerStateStore,
 } from "./composer-state-store";
 import { MessageList } from "@/components/chat/message-list";
-import { useKnowledgeTimeline } from "../../knowledge/knowledge-transcript";
+import { useKnowledgeTimeline } from "../knowledge/knowledge-transcript";
 import { MessageListProvider, type DispatchAction } from "@/components/chat/message-list-provider";
 import { NoCreatedSkillSharing, type CreatedSkillSharingProviderProps } from "@/react-app/kernel/created-skill-sharing";
 import { useSessionExtensions } from "@/react-app/kernel/session-extensions";

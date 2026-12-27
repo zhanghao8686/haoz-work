@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
 import { invalidateManagedInventory, readManagedInventory, refreshDesktopCloudSync, subscribeManagedInventory } from "@/app/cloud/desktop-cloud-sync";
 import { readDenSettings } from "@/app/lib/den";
 import type { OpenworkServerClient } from "@/app/lib/openwork-server";
@@ -12,30 +12,27 @@ export function useManagedInventory(input: {
   workspaceId?: string | null;
   organizationId?: string | null;
   userId?: string | null;
-  open: boolean;
 }) {
   const allowed = useContext(InventoryEgress);
-  const inventory = useSyncExternalStore(subscribeManagedInventory, readManagedInventory);
-  const { userId, organizationId, workspaceId, open } = input;
-  const client = useRef(input.client);
+  const { userId, organizationId, workspaceId, client } = input;
   const { authToken, activeOrgId, baseUrl, apiBaseUrl } = readDenSettings();
   const enabled = Boolean(allowed && userId && authToken && organizationId && organizationId === activeOrgId
     && workspaceId && input.client);
-  useLayoutEffect(() => { client.current = input.client; }, [input.client]);
 
   const refresh = useCallback(async () => {
     const settings = readDenSettings();
-    if (!enabled || settings.authToken !== authToken || settings.activeOrgId !== organizationId ||
+    if (!enabled || !userId || settings.authToken !== authToken || settings.activeOrgId !== organizationId ||
       settings.baseUrl !== baseUrl || settings.apiBaseUrl !== apiBaseUrl) {
       invalidateManagedInventory("signed_out");
       return;
     }
     await refreshDesktopCloudSync({
-      openworkClient: client.current, workspaceId, userId: userId!, fresh: true,
+      openworkClient: client, workspaceId, userId, fresh: true,
     }).catch(() => null);
-  }, [enabled, authToken, baseUrl, apiBaseUrl, organizationId, workspaceId, userId]);
+  }, [client, enabled, authToken, baseUrl, apiBaseUrl, organizationId, workspaceId, userId]);
 
-  useLayoutEffect(() => {
+  const subscribe = useCallback((notify: () => void) => {
+    const stop = subscribeManagedInventory(notify);
     const offline = () => invalidateManagedInventory("offline");
     void refresh();
     window.addEventListener("offline", offline);
@@ -44,14 +41,13 @@ export function useManagedInventory(input: {
       isDocumentVisible: () => document.visibilityState === "visible", sync: refresh,
     });
     return () => {
+      stop();
       if (unsubscribe) unsubscribe();
       window.removeEventListener("offline", offline);
       invalidateManagedInventory("signed_out");
     };
   }, [enabled, refresh]);
 
-  useEffect(() => {
-    if (open) void refresh();
-  }, [open, refresh]);
+  const inventory = useSyncExternalStore(subscribe, readManagedInventory);
   return { inventory, refresh };
 }

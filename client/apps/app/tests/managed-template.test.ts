@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderTemplate, templateDetail } from "@openwork/types/den/managed-resources";
-import { resourceBindings, safeDraft, type KnowledgePick } from "../src/react-app/domains/knowledge/knowledge-selection";
+import { resourceBindings, safeDraft, type KnowledgePick } from "../src/react-app/domains/session/knowledge/knowledge-selection";
 
 const template = {
   id: "res_A", kind: "template", name: "凭证核对", version: "1.1", revision: "2", description: "核对", example: "",

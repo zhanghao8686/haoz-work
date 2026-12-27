@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mergeTimeline } from "../src/components/chat/merge-timeline";
+import { mergeTimeline } from "../src/shared/merge-timeline";
 
 test("受管轮次只合入显示顺序，不改动个人消息和无时间戳的原顺序", () => {
   const personal = [{ at: 10 }, { at: null }, { at: 30 }];

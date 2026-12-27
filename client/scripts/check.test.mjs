@@ -41,9 +41,9 @@ test("browser secret regressions run both locally and in the required CI check",
   }
 });
 
-test("a check whose tool is absent is skipped, not failed", () => {
+test("feature registry validation still runs without the optional chart renderer", () => {
   const features = CHECKS.find((check) => check.name === "features");
-  assert.equal(skipReason(features, { has: () => false }), "helm is not installed");
+  assert.equal(skipReason(features, { has: () => false }), null);
   assert.equal(skipReason(features, { has: () => true }), null);
 });
 

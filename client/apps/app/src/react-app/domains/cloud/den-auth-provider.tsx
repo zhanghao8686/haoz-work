@@ -490,8 +490,23 @@ export function DenAuthProvider({ children }: DenAuthProviderProps) {
     });
   }, []);
 
+  // Web 端从内置 /login 回跳携带 ?grant=ow_hnd_... 时，自动换取正式会话令牌并清理地址栏参数
+  const exchangeUrlGrant = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const grant = (INITIAL_URL_GRANT || url.searchParams.get("grant"))?.trim();
+    if (!grant || !grant.startsWith("ow_hnd_") || handledGrantsRef.current.has(grant)) return;
+    INITIAL_URL_GRANT = null;
+    if (url.searchParams.has("grant")) {
+      url.searchParams.delete("grant");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    }
+    exchangeDeepLinkGrant(grant, readDenSettings().baseUrl, false);
+  }, [exchangeDeepLinkGrant]);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
+    exchangeUrlGrant();
 
     const handleUrls = (urls: readonly string[]) => {
       for (const rawUrl of urls) {
@@ -525,21 +540,7 @@ export function DenAuthProvider({ children }: DenAuthProviderProps) {
 
     window.addEventListener(deepLinkBridgeEvent, handleDeepLink);
     return () => window.removeEventListener(deepLinkBridgeEvent, handleDeepLink);
-  }, [exchangeDeepLinkGrant]);
-
-  // Web 端从内置 /login 回跳携带 ?grant=ow_hnd_... 时，自动换取正式会话令牌并清理地址栏参数
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    const grant = (INITIAL_URL_GRANT || url.searchParams.get("grant"))?.trim();
-    if (!grant || !grant.startsWith("ow_hnd_") || handledGrantsRef.current.has(grant)) return;
-    INITIAL_URL_GRANT = null;
-    if (url.searchParams.has("grant")) {
-      url.searchParams.delete("grant");
-      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
-    }
-    exchangeDeepLinkGrant(grant, readDenSettings().baseUrl, false);
-  }, [exchangeDeepLinkGrant]);
+  }, [exchangeDeepLinkGrant, exchangeUrlGrant]);
 
   const value = useMemo<DenAuthStore>(
     () => ({

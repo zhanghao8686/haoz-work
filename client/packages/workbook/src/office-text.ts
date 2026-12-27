@@ -1,5 +1,5 @@
-import { listZipEntries, readZipEntryData, utf8Text, xmlText, zipEntryMap, type ZipEntry } from "./ooxml-package.js";
-import { extractOfficeOutline, type OfficeOutline } from "./office-outline.js";
+import { listZipEntries, readZipEntryData, utf8Text, xmlText, zipEntryMap, type ZipEntry } from "./ooxml-package.ts";
+import { extractOfficeOutline, type OfficeOutline } from "./office-outline.ts";
 import {
   columnLetters,
   formulaSummary,
@@ -7,7 +7,7 @@ import {
   openXlsxWorkbook,
   renderSheetTable,
   type XlsxSheetData,
-} from "./xlsx-workbook.js";
+} from "./xlsx-workbook.ts";
 
 /**
  * Model-ready text from Word, PowerPoint, and Excel files. Shared by every

@@ -74,3 +74,9 @@ export function knowledgeSelection(kbId: string, doc?: { id: string; kbId: strin
     draftText: "",
   };
 }
+
+/** 清单由工作区注入，知识区不持有登录模块的状态。 */
+export type InventoryAccess = {
+  inventory: ReturnType<typeof import("@/app/cloud/desktop-cloud-sync").readManagedInventory>;
+  refresh: () => Promise<void>;
+};

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { citationPage, verifiedHighlight } from "../src/react-app/domains/knowledge/knowledge-source";
+import { citationPage, verifiedHighlight } from "../src/react-app/domains/session/knowledge/knowledge-source";
 
 const hit = { citationId: "ref", sourceVersion: "v1", fileName: "同名.txt", locator: "第 4 段", number: 1, quote: "限额" };
 const page = { ...hit, docNo: "v1", paragraphs: [{ locator: hit.locator, text: "限额𠮷限额" }],

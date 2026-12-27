@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ArrowUpRight, BookMarked, Check, CheckCheck, Copy, FileText, ListChecks, LoaderCircle, PanelsTopLeft } from "lucide-react";
 import { turnPath, useKnowledgeRoom, type Turn } from "./knowledge-room";
 import type { UsedResource } from "@openwork/types/den/managed-resources";
@@ -64,15 +64,11 @@ function Usage({ turn }: { turn: Turn }) {
 function CitationBody({ hit, turnId }: { hit: Citation; turnId: string }) {
   const { room } = useKnowledgeRoom();
   const key = room ? turnPath(room.identity, `/${turnId}/citations/${hit.citationId}`) : "";
-  const { data, loading, error, retry, status: code } = useKnowledgeRead(key, citationPage);
-  useLayoutEffect(() => {
-    if (code && [401, 403, 404, 409, 410].includes(code)) room?.invalidate();
-  }, [room, code]);
+  const { data, loading, error, retry } = useKnowledgeRead(key, citationPage, undefined, room?.invalidate);
   const range = data && verifiedHighlight(data, hit);
-  const mark = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (range) mark.current?.scrollIntoView({ block: "center", behavior: "instant" });
-  }, [range]);
+  const mark = useCallback((element: HTMLElement | null) => {
+    element?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, []);
   if (loading) return <p className="p-4 text-sm" role="status">正在核对原文…</p>;
   if (!data || !range) return <p role="alert" className="p-4 text-sm">
     {error ?? "原文已变更，请重新选择"} <button type="button" className="text-blue-600 hover:underline" onClick={retry}>重试</button>

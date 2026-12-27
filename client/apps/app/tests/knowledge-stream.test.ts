@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { followUp, readAnswer } from "../src/react-app/domains/knowledge/knowledge-stream";
+import { followUp, readAnswer } from "../src/react-app/domains/session/knowledge/knowledge-stream";
 
 const pick = { revision: "v1", scope: { mode: "kbs" as const, kbIds: ["1"] }, label: "测试", draftText: "" };
 const turnId = "trn_first";

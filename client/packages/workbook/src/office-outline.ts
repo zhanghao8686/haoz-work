@@ -4,7 +4,7 @@ import {
   readZipTextEntry,
   relationshipTargets,
   type ZipEntry,
-} from "./ooxml-package.js";
+} from "./ooxml-package.ts";
 
 type Node = ReturnType<typeof parseDocument>["children"][number];
 type Element = Extract<Node, { attribs: Record<string, string> }>;

@@ -13,7 +13,7 @@ export {
   zipEntryMap,
   type ZipEntry,
   type ZipFileInput,
-} from "./ooxml-package.js";
+} from "./ooxml-package.ts";
 export {
   XLSX_MAX_SHEETS,
   XLSX_WRITE_MAX_CELLS,
@@ -48,7 +48,7 @@ export {
   type XlsxTableOptions,
   type XlsxWorkbook,
   type XlsxWriteResult,
-} from "./xlsx-workbook.js";
+} from "./xlsx-workbook.ts";
 export {
   DOCX_MIME,
   MAX_OFFICE_TEXT_CHARS,
@@ -58,5 +58,5 @@ export {
   officeKindFromMimeOrFilename,
   type OfficeKind,
   type OfficeTextOptions,
-} from "./office-text.js";
-export type { OfficeOutline } from "./office-outline.js";
+} from "./office-text.ts";
+export type { OfficeOutline } from "./office-outline.ts";

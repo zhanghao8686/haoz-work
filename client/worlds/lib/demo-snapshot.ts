@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { DaytonaApi, DaytonaApiError, daytonaConfig } from "../../packages/evidence-daytona/src/api.ts";
 import { demoSnapshotName, MAX_DEMO_DISK, parseDemoSource } from "./demo-options.ts";
 
 export const DEMO_CPU = 4;
@@ -53,12 +52,26 @@ export async function readReviewedDemoSnapshot(name: string): Promise<DemoSnapsh
   return reviewedDemoSnapshot(JSON.parse(await readFile(demoManifest, "utf8")), name);
 }
 
-export function demoDaytonaApi() {
-  if (!process.env.DAYTONA_API_URL?.trim()) throw new Error("Set DAYTONA_API_URL and DAYTONA_API_KEY for the same Daytona team (CLI and REST).");
-  return new DaytonaApi(daytonaConfig());
+/** 演示只需要读取审核过的快照元信息，不引入沙箱管理接口。 */
+export function demoDaytonaApi(env: NodeJS.ProcessEnv = process.env, request: typeof fetch = fetch) {
+  const base = env.DAYTONA_API_URL?.trim();
+  const key = env.DAYTONA_API_KEY?.trim();
+  if (!base || !key) throw new Error("Set DAYTONA_API_URL and DAYTONA_API_KEY for the same Daytona team (CLI and REST).");
+  const url = new URL(base);
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("Invalid Daytona API URL.");
+  return async (name: string) => {
+    demoSnapshotName(name);
+    const endpoint = new URL(url);
+    endpoint.pathname = endpoint.pathname.replace(/\/$/, "") + "/snapshots/" + encodeURIComponent(name);
+    const response = await request(endpoint, { headers: { Authorization: "Bearer " + key }, redirect: "error", signal: AbortSignal.timeout(15000) });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("Could not inspect Daytona snapshot metadata.");
+    return response.json();
+  };
 }
 
-export async function getRawDemoSnapshot(api: DaytonaApi, name: string): Promise<unknown> {
-  try { return await api.call("GET", `/snapshots/${encodeURIComponent(name)}`); }
-  catch (error) { if (error instanceof DaytonaApiError && error.status === 404) return null; throw new Error("Could not inspect Daytona snapshot metadata."); }
+/** 不向演示日志输出上游响应或认证内容。 */
+export async function getRawDemoSnapshot(read: ReturnType<typeof demoDaytonaApi>, name: string): Promise<unknown> {
+  try { return await read(name); }
+  catch { throw new Error("Could not inspect Daytona snapshot metadata."); }
 }

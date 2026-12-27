@@ -26,7 +26,6 @@ export const WORKSPACES = [
 
 /** Folder -> its published name, and why it differs from the rule. */
 export const EXCEPTIONS = {
-  "apps/review": { name: "@openwork/review-app", reason: "packages/review already owns @openwork/review" },
   "apps/server": { name: "openwork-server", reason: "published to npm and installed by that name" },
   "packages/opencode-plugin": { name: "opencode-openwork", reason: "published to npm; OpenCode plugins are named opencode-*" },
   "packages/openwork-bootstrap": { name: "openwork-bootstrap", reason: "installed by script as the openwork-bootstrap command" },

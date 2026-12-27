@@ -7,7 +7,7 @@ import { launchDemo, manageDemo } from "../../worlds/lib/demo-launcher.ts";
 import type { DemoProvider } from "../../worlds/lib/demo-launcher.ts";
 import { demoPrivateDir, readSeatControl, writeDemoJson } from "../../worlds/lib/demo-output.ts";
 import { guardDemoBudget, parseDemoOptions, parseDemoSource } from "../../worlds/lib/demo-options.ts";
-import { DEMO_AUDIT, parseDemoSnapshot, reviewedDemoSnapshot, verifyDemoSnapshot } from "../../worlds/lib/demo-snapshot.ts";
+import { demoDaytonaApi, getRawDemoSnapshot, DEMO_AUDIT, parseDemoSnapshot, reviewedDemoSnapshot, verifyDemoSnapshot } from "../../worlds/lib/demo-snapshot.ts";
 import type { DemoSnapshot } from "../../worlds/lib/demo-snapshot.ts";
 import { main } from "./launch.ts";
 import { createDemoSandbox, deleteDemoSandbox, demoCli } from "../../worlds/lib/demo-provider.ts";
@@ -205,4 +205,15 @@ test("checked-in empty allowlist blocks plan and up before credentials, output o
   await assert.rejects(main(["plan", ...flags]), /No reviewed entry/);
   await assert.rejects(main(["up", "--stage", "offline-test", ...flags]), /No reviewed entry/);
   await assert.rejects(main(["down", "--stage", "offline-test", "--public", "true"]), /one value per flag/);
+});
+
+test("snapshot metadata lookup keeps the configured prefix and rejects redirects and non-404 errors", async () => {
+  const env = { DAYTONA_API_URL: "https://example.test/api/", DAYTONA_API_KEY: "synthetic" };
+  const read = demoDaytonaApi(env, async (url, options) => {
+    assert.equal(String(url), "https://example.test/api/snapshots/" + name);
+    assert.equal(options?.redirect, "error");
+    return new Response(null, { status: 404 });
+  });
+  assert.equal(await getRawDemoSnapshot(read, name), null);
+  await assert.rejects(getRawDemoSnapshot(demoDaytonaApi(env, async () => new Response(null, {status: 403})), name));
 });

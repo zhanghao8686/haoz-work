@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { editableTemplate, knowledgeEditorText, questionText, knowledgeSelection, knowledgeOwner, mergeQuestion, safeDraft } from "../src/react-app/domains/knowledge/knowledge-selection";
+import { editableTemplate, knowledgeEditorText, questionText, knowledgeSelection, knowledgeOwner, mergeQuestion, safeDraft } from "../src/react-app/domains/session/knowledge/knowledge-selection";
 
 test("首轮创建会话时只交接发送内容，新编辑器不能回填已发送的提问", () => {
   const held = { text: "员工问题", submitted: "message-1" };

@@ -71,7 +71,7 @@ import { TaskSuggestions } from "@/components/chat/task-suggestions"
 import { useSessionReferencesMaybe, type SessionReferences } from "@/components/chat/session-reference-context"
 import { SessionReferenceLink } from "@/components/chat/session-reference-link"
 import { ProgressiveMessageList, type MessageListViewport } from "@/components/chat/progressive-message-list"
-import { mergeTimeline } from "./merge-timeline"
+import { mergeTimeline } from "../../shared/merge-timeline"
 import {
   DescriptiveButtonContent,
   DescriptiveButtonDescription,

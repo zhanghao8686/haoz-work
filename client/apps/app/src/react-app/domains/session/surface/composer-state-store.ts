@@ -4,7 +4,7 @@ import type { AutoAccessWall } from "@/app/lib/inference-access";
 import { createPromptMessageID } from "../../../../app/lib/opencode";
 import type { ComposerAttachment, ComposerDraft } from "../../../../app/types";
 import type { ComposerMentionKind } from "./composer/mention-encoding";
-import type { KnowledgeDraft } from "../../knowledge/knowledge-selection";
+import type { KnowledgeDraft } from "../knowledge/knowledge-selection";
 
 export type QueuedComposerItem = {
   id: string;

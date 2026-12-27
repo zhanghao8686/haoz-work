@@ -22,29 +22,27 @@ export function DeviceReporter({ computersEnabled }: { computersEnabled: boolean
   const queryClient = useQueryClient()
   const storedDeviceId = useThisDeviceId(context.organizationId)
   const [effectiveRemoteMode, setEffectiveRemoteMode] = useState<string>("off")
-  const [reportedDeviceId, setReportedDeviceId] = useState<string | null>(null)
-  const activeDeviceId = reportedDeviceId ?? storedDeviceId ?? null
+  const [reported, setReported] = useState<{ org: string; id: string }>()
+  const activeDeviceId = reported?.org === context.organizationId ? reported.id : storedDeviceId
   const [, refresh] = useReducer((count: number) => count + 1, 0)
+  const { client, organizationId } = context
+  const active = context.ready
   useEffect(() => {
     window.addEventListener(denSessionUpdatedEvent, refresh)
     window.addEventListener(denSettingsChangedEvent, refresh)
     const onRelaySync = (ev: Event) => {
       const detail = (ev as CustomEvent<{ deviceId?: string; effective?: string }>).detail
-      if (detail?.deviceId) setReportedDeviceId(detail.deviceId)
+      if (organizationId && detail?.deviceId) setReported({ org: organizationId, id: detail.deviceId })
       if (typeof detail?.effective === "string") setEffectiveRemoteMode(detail.effective)
     }
     window.addEventListener(RELAY_SYNC_EVENT, onRelaySync)
-    return () => {
+    const unsubscribe = () => {
       window.removeEventListener(denSessionUpdatedEvent, refresh)
       window.removeEventListener(denSettingsChangedEvent, refresh)
       window.removeEventListener(RELAY_SYNC_EVENT, onRelaySync)
     }
-  }, [])
-
-  const { client, organizationId } = context
-  const active = context.ready
-  useEffect(() => {
-    if (!active || !client || !organizationId || disconnected) return
+    if (!active || !client || !organizationId || disconnected) return unsubscribe
+    let disposed = false
     const signIn = denSignInKey(readDenSettings())
     const reporter = createDeviceReporter({
       computersEnabled,
@@ -54,7 +52,8 @@ export function DeviceReporter({ computersEnabled }: { computersEnabled: boolean
       send: async (report): Promise<DeviceReportOutcome> => {
         try {
           const response = await client.reportThisComputer(organizationId, report)
-          setReportedDeviceId(response.device.id)
+          if (disposed) return { kind: "sent", deviceId: response.device.id, reportAfterSeconds: response.reportAfterSeconds }
+          setReported({ org: organizationId, id: response.device.id })
           setEffectiveRemoteMode(response.device.remoteAccess?.effective ?? "off")
           return { kind: "sent", deviceId: response.device.id, reportAfterSeconds: response.reportAfterSeconds }
         } catch (error) {
@@ -79,6 +78,8 @@ export function DeviceReporter({ computersEnabled }: { computersEnabled: boolean
     window.addEventListener("focus", check)
     document.addEventListener("visibilitychange", check)
     return () => {
+      disposed = true
+      unsubscribe()
       reporter.stop()
       window.clearInterval(timer)
       window.removeEventListener("focus", check)
@@ -90,6 +91,34 @@ export function DeviceReporter({ computersEnabled }: { computersEnabled: boolean
   useEffect(() => {
     if (!active || !organizationId || !activeDeviceId || disconnected) return
     let cancelled = false
+    let relay: ReturnType<typeof createRelayClient> | undefined
+    /** 同一个设备订阅管理策略探测和中继，避免每次心跳重建连接。 */
+    function configure(mode: string) {
+      if (cancelled || !activeDeviceId || !organizationId) return
+      if (mode !== "created" && mode !== "all") {
+        relay?.stop()
+        relay = undefined
+        return
+      }
+      if (relay) return
+      const settings = readDenSettings()
+      if (!settings.authToken || !settings.apiBaseUrl || settings.activeOrgId !== organizationId) return
+      const signIn = denSignInKey(settings)
+      relay = createRelayClient({
+        apiBaseUrl: settings.apiBaseUrl,
+        authToken: settings.authToken,
+        organizationId,
+        deviceId: activeDeviceId,
+        localServerUrl: typeof window !== "undefined" ? window.localStorage.getItem("openwork.server.url") : null,
+        onForceDisconnect: () => {
+          setEffectiveRemoteMode("off")
+          markThisComputerDisconnected(signIn)
+          void checkSignIn()
+        },
+      })
+      relay.start()
+    }
+    if (reported?.org === organizationId && reported.id === activeDeviceId) configure(effectiveRemoteMode)
     const syncAccess = async () => {
       const settings = readDenSettings()
       if (!settings.authToken || !settings.apiBaseUrl) return
@@ -105,6 +134,7 @@ export function DeviceReporter({ computersEnabled }: { computersEnabled: boolean
         if (!res.ok || cancelled) return
         const data = (await res.json()) as { effective?: string; connected?: boolean }
         if (!cancelled && typeof data.effective === "string") {
+          configure(data.effective)
           setEffectiveRemoteMode(data.effective)
         }
       } catch {
@@ -115,34 +145,10 @@ export function DeviceReporter({ computersEnabled }: { computersEnabled: boolean
     const timer = window.setInterval(() => void syncAccess(), 15_000)
     return () => {
       cancelled = true
+      relay?.stop()
       window.clearInterval(timer)
     }
-  }, [active, activeDeviceId, disconnected, organizationId])
-
-  // 当设备生效远程访问模式为 created / all 且未断开时，自动维持加密 WebSocket 反向中继长连接
-  useEffect(() => {
-    if (!active || !organizationId || !activeDeviceId || disconnected) return
-    if (effectiveRemoteMode !== "created" && effectiveRemoteMode !== "all") return
-    const settings = readDenSettings()
-    if (!settings.authToken || !settings.apiBaseUrl) return
-    const signIn = denSignInKey(settings)
-    const relay = createRelayClient({
-      apiBaseUrl: settings.apiBaseUrl,
-      authToken: settings.authToken,
-      organizationId,
-      deviceId: activeDeviceId,
-      localServerUrl: typeof window !== "undefined" ? window.localStorage.getItem("openwork.server.url") : null,
-      onForceDisconnect: () => {
-        setEffectiveRemoteMode("off")
-        markThisComputerDisconnected(signIn)
-        void checkSignIn()
-      },
-    })
-    relay.start()
-    return () => {
-      relay.stop()
-    }
-  }, [active, activeDeviceId, checkSignIn, disconnected, effectiveRemoteMode, organizationId])
+  }, [active, activeDeviceId, checkSignIn, client, disconnected, effectiveRemoteMode, organizationId, reported?.org, reported?.id])
 
   return null
 }

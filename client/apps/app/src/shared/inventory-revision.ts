@@ -1,4 +1,4 @@
-import { createDenClient, readDenSettings } from "../lib/den";
+import { createDenClient, readDenSettings } from "../app/lib/den";
 
 export const INVENTORY_FULL_SYNC_MAX_AGE_MS = 15 * 60_000;
 

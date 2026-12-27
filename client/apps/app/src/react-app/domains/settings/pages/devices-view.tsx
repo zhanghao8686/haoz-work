@@ -71,7 +71,7 @@ export function DevicesContent({ context, computersEnabled, SharingSection, orga
   const [outcome, setOutcome] = useState<string | null>(null);
   const begin = (next: DeviceAction) => { setOutcome(null); setAction(next); };
   const computerSharingSection = computersEnabled ? <SharingSection scope={remoteDevicesContextQueryKey(context)} devices={query.data} organizationId={context.organizationId} thisDeviceId={thisDeviceId} /> : null;
-  const sessionAccessSection = <SessionAccessSection />;
+  const sessionAccessSection = <SessionAccessSection context={context} />;
   if (!context.ready) return <LayoutStack><p role="status" className="text-sm text-muted-foreground">请在“云端账号”中登录并选择组织，以查看您的设备。</p>{computerSharingSection}{sessionAccessSection}</LayoutStack>;
   const devices = query.data ?? [];
   return <LayoutStack>

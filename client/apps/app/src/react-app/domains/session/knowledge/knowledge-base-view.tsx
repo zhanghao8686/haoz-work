@@ -4,10 +4,10 @@ import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, FileText, Plus, Refr
 import { z } from "zod";
 import { createDenClient, DenApiError, isDenSessionSnapshotCurrent, readDenSettings } from "@/app/lib/den";
 import { readManagedInventory } from "@/app/cloud/desktop-cloud-sync";
-import type { useManagedInventory } from "../cloud/use-managed-inventory";
+import type { InventoryAccess } from "./knowledge-selection";
 import { knowledgeId, knowledgeSelection, type KnowledgeSelection } from "./knowledge-selection";
 
-type KnowledgeViewProps = ReturnType<typeof useManagedInventory> & {
+type KnowledgeViewProps = InventoryAccess & {
   onAskInMainChat?: (selection: KnowledgeSelection, label: string) => void;
 };
 const docsSchema = z.object({ items: z.array(z.object({
@@ -27,32 +27,40 @@ const action = "inline-flex shrink-0 items-center justify-center gap-1.5 rounded
 const blue = "inline-flex shrink-0 items-center gap-1 text-sm font-medium text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400";
 
 /** 旧查询完成时，本次选择、登录及清单必须仍与发起请求时相同。 */
-export function useKnowledgeRead<T>(key: string, schema: z.ZodType<T>, body?: Record<string, unknown>) {
-  const [result, setResult] = React.useState<{ key: string; data?: T; error?: string; status?: number }>();
+export function useKnowledgeRead<T>(key: string, schema: z.ZodType<T>, body?: Record<string, unknown>, invalidate?: () => void) {
   const [retry, setRetry] = React.useState(0);
   const payload = body && JSON.stringify(body);
-  React.useEffect(() => {
-    setResult(undefined);
-    const snapshot = readManagedInventory().snapshot;
-    if (!key || !snapshot) return;
-    const settings = readDenSettings();
-    const request = new AbortController();
-    const current = () => !request.signal.aborted && isDenSessionSnapshotCurrent(settings)
-      && readManagedInventory().snapshot === snapshot;
-    const client = createDenClient({ ...settings, token: settings.authToken });
-    void client.knowledge(snapshot.organizationId, payload ? "search" : key, request.signal, payload && JSON.parse(payload))
-      .then(value => schema.parse(value))
-      .then(data => { if (current()) setResult({ key, data }); })
-      .catch(error => {
-        if (!current()) return;
-        const message = error instanceof DenApiError && [401, 403, 404].includes(error.status)
-          ? "资料不可用，请重新核验权限" : error instanceof DenApiError && error.status === 409
-            ? "原文已变更，请重新选择" : "资料加载失败，请重试";
-        setResult({ key, error: message, status: error instanceof DenApiError ? error.status : undefined });
-      });
-    return () => request.abort();
-  }, [key, schema, payload, retry]);
-  const value = result?.key === key ? result : undefined;
+  const snapshot = readManagedInventory().snapshot;
+  const query = React.useMemo(() => {
+    let value: { data?: T; error?: string; status?: number } | undefined;
+    /** 为当前组件单独保存原件，退出后不在全局查询缓存保留正文。 */
+    function subscribe(notify: () => void) {
+      if (!key || !snapshot) return () => {};
+      const settings = readDenSettings();
+      const request = new AbortController();
+      const current = () => !request.signal.aborted && isDenSessionSnapshotCurrent(settings)
+        && readManagedInventory().snapshot === snapshot;
+      const client = createDenClient({ ...settings, token: settings.authToken });
+      void client.knowledge(snapshot.organizationId, payload ? "search" : key, request.signal, payload && JSON.parse(payload))
+        .then(data => schema.parse(data))
+        .then(data => {
+          if (!current()) return;
+          value = { data };
+          notify();
+        }).catch(error => {
+          if (!current()) return;
+          const status = error instanceof DenApiError ? error.status : undefined;
+          const message = status && [401, 403, 404].includes(status)
+            ? "资料不可用，请重新核验权限" : status === 409 ? "原文已变更，请重新选择" : "资料加载失败，请重试";
+          value = { error: message, status };
+          if (status && [401, 403, 404, 409, 410].includes(status)) invalidate?.();
+          notify();
+        });
+      return () => request.abort();
+    }
+    return { subscribe, read: () => value };
+  }, [key, schema, payload, retry, snapshot, invalidate]);
+  const value = React.useSyncExternalStore(query.subscribe, query.read);
   return { ...value, loading: !!key && !value, retry: () => setRetry(n => n + 1) };
 }
 
@@ -173,9 +181,8 @@ function Library({ libraries, kb, change, select }: {
 
 /** 目录和消息共用原文侧栏；切换内容不重挂对话框，关闭回到初始触发器。 */
 export function SourcePanel({ close, children }: { close: () => void; children: React.ReactNode }) {
-  const dialog = React.useRef<HTMLDialogElement>(null);
-  React.useLayoutEffect(() => {
-    const el = dialog.current!;
+  const dialog = React.useCallback((el: HTMLDialogElement | null) => {
+    if (!el) return;
     const trigger = document.activeElement;
     el.showModal();
     return () => {

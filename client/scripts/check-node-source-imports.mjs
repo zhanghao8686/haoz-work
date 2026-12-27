@@ -33,7 +33,9 @@ const repoRoot = path.resolve(path.dirname(scriptPath), "..")
  * app that bundles its server (esbuild, Next, Vite) inlines its workspace
  * imports and does not belong here. Add a new unbundled Node service.
  */
-export const SERVICES = ["ee/apps/den-api", "ee/apps/gateway"]
+export const SERVICES = ["apps/server", "apps/desktop", "packages/connect-link",
+  ...["ee/apps/den-api", "ee/apps/gateway"].filter(dir => existsSync(path.join(repoRoot, dir))),
+]
 
 const WORKSPACES = ["apps", "packages", "ee/apps", "ee/packages"]
 const SOURCE = /\.[cm]?tsx?$/

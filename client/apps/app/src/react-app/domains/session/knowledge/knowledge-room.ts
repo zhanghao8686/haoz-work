@@ -3,7 +3,7 @@ import { createStore, useStore } from "zustand";
 import { invalidateManagedInventory, readManagedInventory } from "@/app/cloud/desktop-cloud-sync";
 import { createDenClient, DenApiError, isDenSessionSnapshotCurrent, readDenSettings } from "@/app/lib/den";
 import { getVerifiedDenIdentity } from "@/react-app/kernel/den-auth-context";
-import { claimKnowledgeSlot } from "../session/sync/global-queue-drainer";
+import { claimKnowledgeSlot } from "../sync/global-queue-drainer";
 import { knowledgeOwner, questionText, resourceBindings, type KnowledgePick } from "./knowledge-selection";
 import { answerSchema, followUp, KnowledgeFailure, readAnswer, turnDetail, turnList, type Answer, type Progress } from "./knowledge-stream";
 

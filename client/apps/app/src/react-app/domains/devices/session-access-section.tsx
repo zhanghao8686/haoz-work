@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal";
-import { useAutomationsDenContext } from "../automations/use-automations";
 import { LayoutSection, LayoutSectionHeader, LayoutSectionTitle } from "../settings/settings-layout";
 import { useThisDeviceId } from "./this-device-store";
 import { remoteDevicesQueryKey, useRemoteDevicesQuery } from "./use-remote-devices";
@@ -59,8 +58,7 @@ function describeChoices(state: RemoteSessionAccessState) {
   });
 }
 
-export function SessionAccessSection() {
-  const context = useAutomationsDenContext();
+export function SessionAccessSection({ context }: { context: Parameters<typeof useRemoteDevicesQuery>[0] }) {
   const queryClient = useQueryClient();
   const orgId = context.organizationId;
   const storedDeviceId = useThisDeviceId(orgId);

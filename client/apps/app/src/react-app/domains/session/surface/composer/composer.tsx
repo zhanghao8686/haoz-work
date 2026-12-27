@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import type { Agent } from "@opencode-ai/sdk/v2/client";
 import { Check, ChevronDown, FileText, RefreshCw, Terminal, Zap } from "lucide-react";
 import { ComposerFrame } from "./composer-frame";
-import { KnowledgeComposer } from "../../../knowledge/knowledge-composer";
+import { KnowledgeComposer } from "../../knowledge/knowledge-composer";
 import { ComposerSendButton } from "./composer-send-button";
 import fuzzysort from "fuzzysort";
 import { toast } from "@/components/ui/sonner";

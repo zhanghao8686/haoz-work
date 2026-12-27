@@ -476,7 +476,7 @@ function ActionShortcutsSection(props: {
   const clearAction = (definition: AppActionDefinition, previous: string) => {
     const wasOverridden = definition.id in overrides;
     setActionKeys(definition.id, null);
-    toast(`已移除「${t(`shortcuts.action.${definition.id}`)}」的快捷键 ${formatChord(previous, os)}`, {
+    toast(`已移除「${actionTitle(definition.id)}」的快捷键 ${formatChord(previous, os)}`, {
       action: { label: "撤销", onClick: () => (wasOverridden ? setActionKeys(definition.id, previous) : resetAction(definition.id)) },
     });
   };
@@ -497,7 +497,7 @@ function ActionShortcutsSection(props: {
             {APP_ACTIONS.map((definition) => {
               const keys = actionKeys(state, definition.id);
               const overridden = definition.id in overrides;
-              const actionLabel = t(`shortcuts.action.${definition.id}`);
+              const actionLabel = actionTitle(definition.id);
               return (
                 <li key={definition.id} data-testid="action-shortcut-row" data-action={definition.id} className="flex min-h-11 items-center gap-3 border-b border-dls-border px-1">
                   <span className="flex min-w-0 flex-col">
@@ -628,8 +628,8 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
       ...APP_ACTIONS.flatMap((definition) => {
         const keys = actionKeys(state, definition.id);
         return [
-          ...(keys && keys !== definition.defaultKeys ? [{ chord: keys, label: t(`shortcuts.action.${definition.id}`) }] : []),
-          ...(definition.fixedKeys ? [{ chord: definition.fixedKeys.chord, label: t(`shortcuts.action.${definition.id}`) }] : []),
+          ...(keys && keys !== definition.defaultKeys ? [{ chord: keys, label: actionTitle(definition.id) }] : []),
+          ...(definition.fixedKeys ? [{ chord: definition.fixedKeys.chord, label: actionTitle(definition.id) }] : []),
         ];
       }),
       ...skillShortcuts.map((skill) => ({ chord: skill.keys, label: `/${skill.name}` })),
@@ -802,4 +802,21 @@ export function KeyboardShortcutsView(props: KeyboardShortcutsViewProps) {
       </LayoutSection>
     </LayoutStack>
   );
+}
+
+/** 保持翻译键静态可查，新增动作没有标签时由类型检查提示。 */
+function actionTitle(id: AppActionId) {
+  const actions = {
+    "command-palette.toggle": () => t("shortcuts.action.command-palette.toggle"),
+    "session.new": () => t("shortcuts.action.session.new"),
+    "session-search.open": () => t("shortcuts.action.session-search.open"),
+    "session.archive.toggle": () => t("shortcuts.action.session.archive.toggle"),
+    "terminal.toggle": () => t("shortcuts.action.terminal.toggle"),
+    "sidebar.toggle": () => t("shortcuts.action.sidebar.toggle"),
+    "panel.toggle": () => t("shortcuts.action.panel.toggle"),
+    "browser.open": () => t("shortcuts.action.browser.open"),
+    "dictation.toggle": () => t("shortcuts.action.dictation.toggle"),
+    "settings.computer": () => t("shortcuts.action.settings.computer"),
+  } satisfies Record<AppActionId, () => string>;
+  return actions[id]();
 }

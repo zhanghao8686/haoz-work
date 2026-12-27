@@ -4,7 +4,7 @@ import {
   readDenSettings,
 } from "../lib/den";
 import type { DenManagedResourceSnapshot } from "../lib/den-types";
-import { createInventoryRevisionGate, invalidateInventoryRevision } from "./inventory-revision";
+import { createInventoryRevisionGate, invalidateInventoryRevision } from "../../shared/inventory-revision";
 import type {
   OpenworkDesktopCloudSyncChange,
   OpenworkDesktopCloudSyncResult,

@@ -44,7 +44,7 @@ export const CHECKS = [
   {
     name: "node-source-imports",
     command: ["node", "scripts/check-node-source-imports.mjs"],
-    fix: "Den API and the Gateway load this source in plain Node: import what Node can resolve, as the message says.",
+    fix: "Workspace services load these sources in plain Node: import what Node can resolve, as the message says.",
   },
   {
     name: "outbound-access",
@@ -54,7 +54,6 @@ export const CHECKS = [
   {
     name: "features",
     command: ["pnpm", "features:check"],
-    needs: "helm",
     fix: "Run `pnpm features:sync` and commit what it writes.",
   },
   {
@@ -85,13 +84,12 @@ export const CHECKS = [
   {
     name: "api-contract",
     command: ["node", "scripts/check-api-contract.mjs"],
-    unavailable: () => contractDatabaseUnavailable(),
+    unavailable: () => existsSync(resolve(ROOT, "ee/apps/den-api")) ? contractDatabaseUnavailable() : null,
     fix: "Fix the new API lint findings above (docs/api-style.md), or document a deliberate exception in .spectral.yaml overrides. Never raise the baseline.",
   },
   {
     name: "spec-lint",
     command: ["pnpm", "--dir", "evals", "lint:specs"],
-    requires: "evals/node_modules",
     fix: "Follow the rule named above; `write-a-spec` explains the spec layers.",
   },
 ];

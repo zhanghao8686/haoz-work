@@ -6,8 +6,8 @@ import { newSessionDraftSlot, newSessionDraftOwnerKey, openNewSessionDraft } fro
 import { getSessionDraft, clearSessionDraft } from "@/react-app/domains/session/sync/draft-store";
 import { acknowledgePendingSession, beginPendingConversation, bindPendingConversationWorkspace, createPendingConversation, ensurePendingConversationGroup, pendingConversationAutoSendPayload, pendingConversationForRoute, publishPendingSideChat, usePendingConversationStore, withPendingSessionPublication, type PendingConversation } from "@/react-app/domains/session/chat/pending-conversation-store";
 import { PendingConversationView } from "@/react-app/domains/session/chat/pending-conversation";
-import { KnowledgeBaseView } from "@/react-app/domains/knowledge/knowledge-base-view";
-import { bringKnowledge, KnowledgeProvider } from "@/react-app/domains/knowledge/knowledge-composer";
+import { KnowledgeBaseView } from "@/react-app/domains/session/knowledge/knowledge-base-view";
+import { bringKnowledge, KnowledgeProvider } from "@/react-app/domains/session/knowledge/knowledge-composer";
 import { useManagedInventory } from "@/react-app/domains/cloud/use-managed-inventory";
 import { assignNewSessionGroup } from "@/react-app/domains/session/sidebar/session-management-store";
 import {
@@ -1664,15 +1664,15 @@ export function SessionRoute() {
   }, [navigate, selectedSessionId, sidebarActiveWorkspaceId]);
 
   const extensionsMainOpen = /^\/(?:workspace\/[^/]+\/)?extensions(?:\/|$)/.test(location.pathname);
-  const [knowledgeMainOpen, setKnowledgeMainOpen] = useState(false);
+  const [knowledgeLocation, setKnowledgeLocation] = useState<string>();
+  const knowledgeRoute = location.pathname + location.search;
+  const knowledgeMainOpen = knowledgeLocation === knowledgeRoute;
+  if (knowledgeLocation && !knowledgeMainOpen) setKnowledgeLocation(undefined);
   const managedInventory = useManagedInventory({
     client: selectedWorkspaceEndpoint?.client, workspaceId: selectedWorkspaceEndpoint?.workspaceId,
     organizationId: denAuth.isSignedIn ? denAuth.verifiedIdentity?.organizationId : null,
-    userId: denAuth.verifiedIdentity?.principalId, open: knowledgeMainOpen,
+    userId: denAuth.verifiedIdentity?.principalId,
   });
-  useEffect(() => {
-    setKnowledgeMainOpen(false);
-  }, [location.pathname, location.search]);
   const [libraryHeaderActionsTarget, setLibraryHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
   const [dashboardHeaderActionsTarget, setDashboardHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
   const [automationsHeaderActionsTarget, setAutomationsHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
@@ -4310,7 +4310,7 @@ export function SessionRoute() {
           <KnowledgeBaseView
             {...managedInventory}
             onAskInMainChat={knowledgeWorkspace ? (selection, label) => {
-              if (bringKnowledge(knowledgeWorkspace, selection, label)) setKnowledgeMainOpen(false);
+              if (bringKnowledge(knowledgeWorkspace, selection, label)) setKnowledgeLocation(undefined);
               else toast.error("请重新核验资料范围");
             } : undefined}
           />
@@ -4330,7 +4330,7 @@ export function SessionRoute() {
         : undefined}
       extensionsActive={!knowledgeMainOpen && extensionsMainOpen}
       knowledgeActive={knowledgeMainOpen}
-      onOpenKnowledge={() => setKnowledgeMainOpen(true)}
+      onOpenKnowledge={() => { setKnowledgeLocation(knowledgeRoute); void managedInventory.refresh(); }}
       onAccessibleTargetsChange={setPaletteAccessibleTargets}
     />
     </KnowledgeProvider>

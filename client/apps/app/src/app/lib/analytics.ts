@@ -9,10 +9,8 @@ import { resolvePosthogKey } from "./analytics-key";
 const ENV_POSTHOG_HOST = String(import.meta.env.VITE_OPENWORK_POSTHOG_HOST ?? "").trim();
 const ENV_APP_VERSION = String(import.meta.env.VITE_OPENWORK_APP_VERSION ?? "").trim();
 
-const DEFAULT_POSTHOG_HOST = "";
-
-const POSTHOG_KEY = resolvePosthogKey(import.meta.env.VITE_OPENWORK_POSTHOG_KEY, import.meta.env.DEV);
-const POSTHOG_HOST = (ENV_POSTHOG_HOST || DEFAULT_POSTHOG_HOST).replace(/\/+$/, "");
+const POSTHOG_KEY = resolvePosthogKey(import.meta.env.VITE_OPENWORK_POSTHOG_KEY);
+const POSTHOG_HOST = ENV_POSTHOG_HOST.replace(/\/+$/, "");
 
 const PREFS_STORAGE_KEY = "openwork.preferences";
 const DISTINCT_ID_STORAGE_KEY = "openwork.analytics.distinctId";
@@ -47,7 +45,7 @@ function telemetryAllowedForInstall(): boolean {
 
 export function isAnalyticsEnabled(): boolean {
   if (typeof window === "undefined") return false;
-  if (!telemetryAllowedForInstall()) return false;
+  if (!POSTHOG_HOST || !POSTHOG_KEY || !telemetryAllowedForInstall()) return false;
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return true;

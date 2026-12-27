@@ -14,7 +14,7 @@
       <pre>
 简介：接口加解密分为： 前端请求参数加解密 和 后端返回结果加解密。
 
-- 支持国密SM、AES加密算法。前端修改:/lib/encrypt.js文件，后端：启动 ApiEncryptServiceAesImpl 或者 ApiEncryptServiceSmImpl
+- 保留 SmartAdmin 的 SM4 兼容报文。
 - 前端请看：/lib/encrypt.js、/lib/axios.js  /api/support/api-encrypt/api-encrypt-api.js 等文件
 - 后端请看：@ApiEncrypt 和 @ApiDecrypt 注解，具体请看 sa-common项目中的 net.lab1024.sa.common.module.support.apiencrypt 包
 - demo请看：前端：/views/support/api-encrypt 目录，后端 请看：sa-admin项目的：net.lab1024.sa.admin.module.system.support.AdminApiEncryptController
@@ -24,7 +24,7 @@
   </a-alert>
   <br />
   <a-alert
-    message="当前加密算法为：SM4，若想改为 AES，前端请修改 'lib/encrypt.js'文件中的EncryptObject，后端请修改 ApiEncryptService 的实现类"
+    message="本页演示 SmartAdmin 的 SM4 兼容报文。浏览器可读取协议参数，生产环境须使用 HTTPS。"
     type="error"
   />
   <br />

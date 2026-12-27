@@ -18,8 +18,13 @@ const pathResolve = (dir) => {
 
 export default ({ mode }) => {
   const env = loadEnv(mode, process.cwd());
+  // 发布包始终走自有反代，阻止本地环境文件或 CI 注入外站地址。
+  const deployed = mode === 'pre' || mode === 'production';
+  if (deployed && env.VITE_APP_API_URL !== '/api') {
+    throw new Error('预发与生产只允许使用同源 /api');
+  }
   return {
-    base: mode === 'production' ? '/admin/' : '/',
+    base: deployed ? '/admin/' : '/',
     root: process.cwd(),
     resolve: {
       alias: [

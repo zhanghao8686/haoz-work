@@ -28,6 +28,7 @@ import java.util.Base64;
 public class ApiEncryptServiceSmImpl implements ApiEncryptService {
 
     private static final String CHARSET = "UTF-8";
+    // 仅与浏览器的旧报文格式兼容，此公开参数不得用于存储、会话或网关。
     private static final String SM4_KEY = "1024lab__1024lab";
 
     static {
@@ -47,7 +48,7 @@ public class ApiEncryptServiceSmImpl implements ApiEncryptService {
             return new String(Base64.getEncoder().encode(encryptHex.getBytes(CHARSET)), CHARSET);
 
         } catch (Exception e) {
-            log.error(e.getMessage(), e);
+            log.warn("管理端兼容报文处理失败，异常类型 {}", e.getClass().getSimpleName());
             return StringConst.EMPTY;
         }
     }
@@ -62,10 +63,10 @@ public class ApiEncryptServiceSmImpl implements ApiEncryptService {
 
             // 第二步： SM4 解密
             SM4 sm4 = new SM4(hexToBytes(stringToHex(SM4_KEY)));
-            return sm4.decryptStr(new String(base64Decode));
+            return sm4.decryptStr(new String(base64Decode, CHARSET));
 
         } catch (Exception e) {
-            log.error(e.getMessage(), e);
+            log.warn("管理端兼容报文处理失败，异常类型 {}", e.getClass().getSimpleName());
             return StringConst.EMPTY;
         }
     }

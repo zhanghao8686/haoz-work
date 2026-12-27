@@ -115,7 +115,7 @@ class BiGoldenSqlAndMaskingTest {
                 "SELECT model_name, SUM(prompt_tokens) AS total_tokens FROM usage_log WHERE type = 'token' GROUP BY model_name", 50);
         assertThat(okSql.toUpperCase()).contains("LIMIT 50");
 
-        // 2. PII 敏感列脱敏器校验（手机号/身份证/邮箱/银行卡/薪资）
+        // 使用合成号码、无效行政区和保留域名，覆盖格式掩码。
         List<String> cols = List.of("customer_name", "phone", "id_card", "email", "salary");
         List<Map<String, Object>> rows = List.of(Map.of(
                 "customer_name", "示例客户",

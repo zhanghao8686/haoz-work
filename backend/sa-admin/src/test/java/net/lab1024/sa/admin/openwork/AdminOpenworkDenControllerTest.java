@@ -1,6 +1,9 @@
 package net.lab1024.sa.admin.openwork;
 
 import cn.dev33.satoken.stp.StpUtil;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import net.lab1024.sa.admin.AdminApplication;
@@ -41,6 +44,16 @@ class AdminOpenworkDenControllerTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    /** 登录和退出的日志都不能带出本次签发的会话原值。 */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void sessionLifecycleDoesNotLogToken(CapturedOutput output) {
+        String id = "release-test:" + UUID.randomUUID();
+        String session = StpUtil.createLoginSession(id);
+        StpUtil.logout(id);
+        assertTrue(!session.isBlank() && !output.getAll().contains(session), "会话日志必须隐藏凭据");
+    }
 
     @Test
     void shouldManageOrgMembersInvitePagePasswordResetAndPolicyViaResponseDto() throws Exception {

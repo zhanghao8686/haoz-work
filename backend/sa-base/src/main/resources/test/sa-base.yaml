@@ -170,9 +170,9 @@ sa-token:
   # 是否打开自动续签 （如果此值为true，框架会在每次直接或间接调用 getLoginId() 时进行一次过期检查与续签操作）
   auto-renew: true
   # 是否输出操作日志
-  is-log: true
+  is-log: false
   # 日志等级（trace、debug、info、warn、error、fatal）
-  log-level: debug
+  log-level: warn
   # 启动时的字符画打印
   is-print: false
   # 是否从cookie读取token

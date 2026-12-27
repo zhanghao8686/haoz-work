@@ -4,6 +4,10 @@ toolsets:
   appimage: "1.0.3"
 files:
   - electron/**/*
+  # 测试证书链、私钥和测试代码不随桌面客户端分发。
+  - "!electron/**/testdata{,/**/*}"
+  - "!electron/**/*.{test,spec}.{js,mjs,cjs,ts,tsx}"
+  - "!electron/**/*.{pem,key,p12,pfx,der}"
   - server/**/*
   - "!server/dist/opencode-plugins/**"
   - package.json

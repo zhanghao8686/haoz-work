@@ -109,8 +109,8 @@ export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, curre
   const isTemplate = kind === "template";
   const label = isTemplate ? "模板" : "技能";
   const items = isTemplate ? snapshot.resources.prompts.filter(p => p.kind === "template") : snapshot.resources.skills;
-  // 弹窗随当前清单一起卸载，立即关闭这个身份发起的请求。
-  const clearOnClose = useCallback(() => () => request.current?.abort(), []);
+  // 触发器与选择器一起卸载。弹窗内容在严格模式下会重挂，不能用它的 ref 清理正在核验的请求。
+  const cancelOnUnmount = useCallback(() => () => request.current?.abort(), []);
 
   /** 打开时强制核验当前组织和修订，身份变化不得显示迟到的详情。 */
   async function load(item?: ManagedSummary, resume = false) {
@@ -172,11 +172,11 @@ export function ManagedResourcePicker({ kind, snapshot, refresh, disabled, curre
   }
 
   return <Dialog open={open} onOpenChange={toggle}>
-    <DialogTrigger render={<Button variant="ghost" size="sm" className="px-1 text-muted-foreground" disabled={disabled} />}>
+    <DialogTrigger ref={cancelOnUnmount} render={<Button variant="ghost" size="sm" className="px-1 text-muted-foreground" disabled={disabled} />}>
       {isTemplate ? <FilePenLine /> : <ListChecks />}{label}
     </DialogTrigger>
     {previous && <Button size="sm" variant="ghost" disabled={disabled} onClick={editPrevious}>修改信息</Button>}
-    <DialogContent ref={clearOnClose} className="max-h-[85dvh] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto p-5 [overflow-wrap:anywhere] lg:max-w-lg">
+    <DialogContent className="max-h-[85dvh] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto p-5 [overflow-wrap:anywhere] lg:max-w-lg">
       <DialogTitle className="pe-8">{detail ? `${detail.name} · v${detail.version}` : `企业可用${label}`}</DialogTitle>
       {pending ? <div role="status" aria-label="正在核验企业资源" className="grid gap-3">
         <Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-3/4" />

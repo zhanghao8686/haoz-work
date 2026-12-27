@@ -47,3 +47,20 @@ test('不准用无关版本的补充声明或受限演示依赖通过构建', (t
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'remotion', version: '4.0.520' }));
   assert.throws(run, /复核分发许可/);
 });
+
+test('员工端随包提供 noVNC 的对应源码、全部引用许可和第三方署名', () => {
+  const dir = 'client/packages/remote-desktop/node_modules/@novnc/novnc/';
+  const entry = new URL('../' + dir + 'core/rfb.js', import.meta.url);
+  const files = new Map();
+  releaseNotices().generateBundle.call({ emitFile: ({ fileName, source }) => files.set(fileName, source) }, {},
+    { main: { type: 'chunk', modules: { [decodeURIComponent(entry.pathname)]: {} } } });
+  const packages = files.get('licenses/bundled-dependencies.txt');
+  assert.ok(packages.includes('https://registry.npmjs.org/@novnc/novnc/-/novnc-1.7.0.tgz'));
+  for (const path of ['AUTHORS', 'docs/LICENSE.MPL-2.0', 'docs/LICENSE.BSD-2-Clause',
+    'docs/LICENSE.BSD-3-Clause', 'docs/LICENSE.OFL-1.1', 'vendor/pako/LICENSE']) {
+    assert.ok(packages.includes(read(dir + path).trim()), path);
+  }
+  const attribution = read(dir + 'core/crypto/des.js').split('*/')[0];
+  assert.ok(packages.includes(attribution + '*/'));
+  assert.ok(!packages.includes('eslint-disable comma-spacing'));
+});

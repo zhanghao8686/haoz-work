@@ -206,7 +206,7 @@ flowchart LR
 
 ## 快速开始
 
-以下步骤用于**新的本地开发实例**。准备 JDK 17 或 21、Maven 3.9+、Docker Compose v2、Node.js `>=24.22.1 <25`、pnpm 11.4.0 与 Bun。桌面构建和员工端契约测试需要 Bun。本地编排提供 PostgreSQL 17、pgvector、pg_trgm 和 Redis 7。
+以下步骤用于**新的本地开发实例**。准备 JDK 17 或 21、Maven 3.9+、Docker Compose v2、Node.js `>=24.22.1 <25`、员工端 pnpm 11.4.0、管理端 pnpm 10.33.2 与 Bun。桌面构建和员工端契约测试需要 Bun。本地编排提供 PostgreSQL 17、pgvector、pg_trgm 和 Redis 7。
 
 ### 1. 准备配置
 
@@ -256,7 +256,7 @@ java -jar backend/sa-admin/target/sa-admin-dev-1.0.0-SNAPSHOT.jar
 另开一个终端运行以下命令。访问 `http://localhost:8081`，用后台管理员登录，选择组织，在「上游模型与目录」接入服务商并发布模型，给测试成员分配权限。
 
 ```bash
-pnpm --dir admin-web install
+pnpm --dir admin-web install --frozen-lockfile --strict-peer-dependencies
 pnpm --dir admin-web run dev
 ```
 
@@ -265,7 +265,7 @@ pnpm --dir admin-web run dev
 另开一个终端安装客户端依赖并启动 Electron。桌面开发脚本会按需启动 Vite。使用组织负责人或受邀员工账号登录，选择工作区。
 
 ```bash
-pnpm --dir client install
+pnpm --dir client install --frozen-lockfile
 OPENWORK_DEN_BASE_URL=http://127.0.0.1:1024 pnpm --dir client/apps/desktop run dev
 ```
 
@@ -310,7 +310,8 @@ docker compose -p haoz-prod --env-file .env -f deploy/docker-compose.prod.yml up
 node client/scripts/check-mit-compliance.mjs
 node scripts/check-production-deployment.mjs
 pnpm --dir client run check
-pnpm --dir client/apps/app run build
+pnpm --dir client run build:web
+pnpm --dir admin-web test
 pnpm --dir admin-web run typecheck
 pnpm --dir admin-web run build:prod
 ```
@@ -323,6 +324,17 @@ python3 scripts/check-maven-licenses.py
 ```
 
 建议用同一组演示数据复核三件事。授权员工能从答案返回原文，未授权或撤权成员不能读取相同内容，管理员可以用运行编号核对计量记录。传统模式下另验工具的单次允许、驳回及申请人状态。
+
+### 本地发布检查
+
+准备 Gitleaks 8.24.3 或兼容版本，确认本地 `origin/main` 已与远端对齐。完成两端 Web 构建后，在干净工作区打生产包并验收。
+
+```bash
+mvn -f backend/pom.xml -Pprod -DskipTests package
+node scripts/check-release.mjs --base origin/main --admin admin-web/dist --client client/apps/app/dist --jar backend/sa-admin/target/sa-admin-prod-*.jar
+```
+
+检查覆盖未推送提交的完整区间、双语截图、工作区边界、打包过滤规则和[随附声明](./THIRD_PARTY_NOTICES.md)。单独验收已暂存的一批修改时可增加 `--staged`，提交后再按新版本复跑。脚本只读本地 Git，不联系或推送 GitHub。后端全量测试、生产部署验证和桌面签名验收仍需独立执行。
 
 ## 路线图
 

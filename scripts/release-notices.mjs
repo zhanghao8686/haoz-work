@@ -6,6 +6,20 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const supplements = JSON.parse(readFileSync(join(root, 'licenses/bundled-supplements.json'), 'utf8'));
 const modules = '/node_modules/';
 
+// noVNC 的顶层声明只列出相对路径。按已核对的版本收齐原文，并保留会被压缩器移除的署名。
+function noVncNotices(dir, version) {
+  if (version !== '1.7.0') throw new Error('请复核新版 noVNC 的随附声明和源码位置');
+  const files = ['AUTHORS', 'docs/LICENSE.MPL-2.0', 'docs/LICENSE.OFL-1.1',
+    'docs/LICENSE.BSD-3-Clause', 'docs/LICENSE.BSD-2-Clause', 'vendor/pako/LICENSE'];
+  const attribution = readFileSync(join(dir, 'core/crypto/des.js'), 'utf8').match(/^\/\*[\s\S]*?\*\//)?.[0];
+  if (!attribution?.includes('Widget Workshop')) throw new Error('noVNC 第三方署名不完整');
+  return [
+    'Source: https://registry.npmjs.org/@novnc/novnc/-/novnc-' + version + '.tgz',
+    ...files.map(file => file + '\n' + readFileSync(join(dir, file), 'utf8').trim()),
+    'core/crypto/des.js\n' + attribution,
+  ];
+}
+
 // 从 Rollup 模块定位真实包目录，兼容 pnpm 嵌套、作用域包与 Windows 路径。
 function bundledPackages(bundle) {
   const directories = new Set();
@@ -29,6 +43,7 @@ function bundledPackages(bundle) {
       .filter(file => file.isFile() && /^(?:licen[cs]e|copying|notice|copyright)(?:[._-][\w.-]+)?$/i.test(file.name))
       .map(file => file.name).sort();
     const text = files.map(file => readFileSync(join(dir, file), 'utf8').trim());
+    if (name === '@novnc/novnc') text.push(...noVncNotices(dir, version));
     const key = name + '@' + version;
     const label = typeof license === 'string' ? license : license?.type || 'REVIEW';
     if (/\b(?:AGPL|SSPL|BUSL|Remotion)\b|Affero General Public/i.test(label) || /^(?:@remotion\/|remotion$)/.test(name)) {

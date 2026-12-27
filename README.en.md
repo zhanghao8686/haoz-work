@@ -206,7 +206,7 @@ flowchart LR
 
 ## Quick start
 
-Use a **fresh local development instance**. Prepare JDK 17 or 21, Maven 3.9+, Docker Compose v2, Node.js `>=24.22.1 <25`, pnpm 11.4.0 and Bun. Desktop builds and client contract tests use Bun. The local Compose stack provides PostgreSQL 17, pgvector, pg_trgm and Redis 7.
+Use a **fresh local development instance**. Prepare JDK 17 or 21, Maven 3.9+, Docker Compose v2, Node.js `>=24.22.1 <25`, pnpm 11.4.0 for the employee client, pnpm 10.33.2 for the admin UI, and Bun. Desktop builds and client contract tests use Bun. The local Compose stack provides PostgreSQL 17, pgvector, pg_trgm and Redis 7.
 
 ### 1. Prepare the environment
 
@@ -256,7 +256,7 @@ The backend defaults to `http://127.0.0.1:1024`. Development API documentation i
 In a new terminal, run the following commands. Open `http://localhost:8081` and sign in as the console administrator. Select an organization, connect an upstream provider, publish a model and give a test member access.
 
 ```bash
-pnpm --dir admin-web install
+pnpm --dir admin-web install --frozen-lockfile --strict-peer-dependencies
 pnpm --dir admin-web run dev
 ```
 
@@ -265,7 +265,7 @@ pnpm --dir admin-web run dev
 Install the client dependencies and launch Electron in another terminal. The desktop development script starts Vite when needed. Sign in as the organization owner or an invited employee and select a workspace.
 
 ```bash
-pnpm --dir client install
+pnpm --dir client install --frozen-lockfile
 OPENWORK_DEN_BASE_URL=http://127.0.0.1:1024 pnpm --dir client/apps/desktop run dev
 ```
 
@@ -310,7 +310,8 @@ After installing both sets of dependencies, run the client license checks, deplo
 node client/scripts/check-mit-compliance.mjs
 node scripts/check-production-deployment.mjs
 pnpm --dir client run check
-pnpm --dir client/apps/app run build
+pnpm --dir client run build:web
+pnpm --dir admin-web test
 pnpm --dir admin-web run typecheck
 pnpm --dir admin-web run build:prod
 ```
@@ -323,6 +324,17 @@ python3 scripts/check-maven-licenses.py
 ```
 
 With the same sample data, verify that an authorized employee can open the source, an unauthorized or revoked member cannot read it, and an administrator can match usage to the run ID. In legacy mode, also verify one-time approval, denial and what the requester sees.
+
+### Local release checks
+
+Use Gitleaks 8.24.3 or a compatible version on your PATH. Confirm the local `origin/main` reference is current. After building both Web apps, run the production package step and the checks below from a clean checkout.
+
+```bash
+mvn -f backend/pom.xml -Pprod -DskipTests package
+node scripts/check-release.mjs --base origin/main --admin admin-web/dist --client client/apps/app/dist --jar backend/sa-admin/target/sa-admin-prod-*.jar
+```
+
+The script checks the entire pending commit range, bilingual screenshots, workspace boundaries, packaging filters and the [third-party notices](./THIRD_PARTY_NOTICES.md). Add `--staged` to include an isolated staged batch, then run it again after committing. It does not contact GitHub or push changes. The separate backend suite, production deployment tests and signed installer checks still apply.
 
 ## Roadmap
 

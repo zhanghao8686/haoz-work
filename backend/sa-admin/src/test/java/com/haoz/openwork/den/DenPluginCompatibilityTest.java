@@ -138,6 +138,11 @@ class DenPluginCompatibilityTest {
                 .andExpect(status().isForbidden());
         String plugin = postId("/v1/plugins", body);
         String path = "/v1/plugins/" + plugin;
+        // 旧客户端只有显式提交空数组才表示清空，字段遗漏不能误删原文件或绑定。
+        for (String suffix : List.of("/config-objects", "/mcp-connections")) {
+            mvc.perform(post(path + suffix).header("Authorization", owner)
+                    .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
+        }
         mvc.perform(get("/v1/org").header("Authorization", owner))
                 .andExpect(jsonPath("$.members[?(@.id=='" + memberId + "')]").isNotEmpty());
         mvc.perform(get("/v1/me/library").header("Authorization", member))

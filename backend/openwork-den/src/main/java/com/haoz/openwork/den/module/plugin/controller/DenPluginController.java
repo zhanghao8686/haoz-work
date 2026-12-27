@@ -136,7 +136,10 @@ public class DenPluginController {
             @PathVariable("pluginId") String pluginId,
             @RequestBody Map<String, List<Map<String, Object>>> body) {
         DenRequestContext ctx = requireOrgAdmin();
-        List<Map<String, Object>> objects = body != null ? body.getOrDefault("configObjects", List.of()) : List.of();
+        List<Map<String, Object>> objects = body.get("configObjects");
+        if (objects == null || objects.stream().anyMatch(java.util.Objects::isNull)) {
+            throw DenApiException.badRequest("invalid_plugin_files", "请明确提交配置对象列表");
+        }
         return pluginService.updatePluginConfigOrMcp(ctx.getOrganizationId(), pluginId, objects, null, ctx.getUserId());
     }
 
@@ -148,7 +151,10 @@ public class DenPluginController {
             @PathVariable("pluginId") String pluginId,
             @RequestBody Map<String, List<String>> body) {
         DenRequestContext ctx = requireOrgAdmin();
-        List<String> ids = body != null ? body.getOrDefault("mcpConnectionIds", List.of()) : List.of();
+        List<String> ids = body.get("mcpConnectionIds");
+        if (ids == null || ids.stream().anyMatch(id -> id == null || id.isBlank())) {
+            throw DenApiException.badRequest("invalid_plugin_connections", "请明确提交连接编号列表");
+        }
         return pluginService.updatePluginConfigOrMcp(ctx.getOrganizationId(), pluginId, null, ids, ctx.getUserId());
     }
 

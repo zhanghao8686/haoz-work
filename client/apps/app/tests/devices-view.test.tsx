@@ -11,9 +11,12 @@ import type { AutomationsDenContext } from "../src/react-app/domains/automations
 const ownedDom = typeof window === "undefined";
 if (ownedDom) GlobalRegistrator.register({ url: "http://localhost/" });
 const { createRoot } = await import("react-dom/client");
-const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+const { QueryClient, QueryClientProvider, environmentManager } = await import("@tanstack/react-query");
+const previousServerMode = environmentManager.isServer();
 const { createDenClient } = await import("../src/app/lib/den");
-const { DevicesContent } = await import("../src/react-app/domains/settings/pages/devices-view");
+const { currentLocale, setLocale } = await import("../src/i18n");
+const originalLocale = currentLocale();
+const { DevicesContent, DeviceRows } = await import("../src/react-app/domains/settings/pages/devices-view");
 const { ComputerSharingSection } = await import("../src/react-app/domains/devices/computer-sharing-section");
 const previousDesktop = Reflect.get(window, "__OPENWORK_ELECTRON__");
 const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
@@ -50,6 +53,9 @@ let container: HTMLElement;
 let root: Root;
 
 beforeEach(() => {
+  // 合并运行时其他文件可能在 DOM 注册前已加载 Query，显式使用浏览器轮询。
+  environmentManager.setIsServer(() => false);
+  setLocale("en");
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement("div");
   document.body.append(container);
@@ -58,6 +64,8 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  environmentManager.setIsServer(() => previousServerMode);
+  setLocale(originalLocale);
   container.remove();
   queryClient.clear();
   globalThis.fetch = realFetch;
@@ -76,8 +84,9 @@ const sharingState = (): ComputerSharingState => ({
   settings: DEFAULT_COMPUTER_SHARING_SETTINGS, availability: { state: "available" },
   organizationAllows: true, revokedSources: [], sync: "synced",
 });
-async function renderDevices({ enabled, computer = existing, rejectRename = false, rejectAccess = false, sharing }: {
-  enabled: boolean; computer?: ListedComputer; rejectRename?: boolean; rejectAccess?: boolean; sharing?: SharingFixture;
+/** 云设备的旧行编辑只在组件用例中验证，正式页面按桌面设备规则过滤。 */
+async function renderDevices({ rowsOnly = false, enabled, computer = existing, rejectRename = false, rejectAccess = false, sharing }: {
+  rowsOnly?: boolean; enabled: boolean; computer?: ListedComputer; rejectRename?: boolean; rejectAccess?: boolean; sharing?: SharingFixture;
 }) {
   const requests: RequestEntry[] = [];
   globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -115,7 +124,10 @@ async function renderDevices({ enabled, computer = existing, rejectRename = fals
     }
     throw new Error(`Unexpected desktop call: ${command}`);
   } });
-  await act(async () => root.render(<QueryClientProvider client={queryClient}><DevicesContent context={context} computersEnabled={enabled} SharingSection={ComputerSharingSection} /></QueryClientProvider>));
+  const view = rowsOnly
+    ? <DeviceRows devices={devices.map(device => remoteDeviceSchema.parse(device))} context={context} computersEnabled={enabled} thisDeviceId={null} />
+    : <DevicesContent context={context} computersEnabled={enabled} SharingSection={ComputerSharingSection} />;
+  await act(async () => root.render(<QueryClientProvider client={queryClient}>{view}</QueryClientProvider>));
   await until(() => document.querySelector('[data-testid="device-row"]') !== null);
   return requests;
 }
@@ -140,7 +152,7 @@ function textControl(selector: string) {
 }
 
 async function edit(menuItem: string, label = "Build box") {
-  await act(async () => control(`button[aria-label="Manage ${label}"]`).click());
+  await act(async () => control(`button[aria-label="管理 ${label}"]`).click());
   await act(async () => {
     const item = [...document.querySelectorAll('[role="menuitem"]')].find(element => element.textContent === menuItem);
     if (!(item instanceof HTMLElement)) throw new Error(`No ${menuItem} menu item`);
@@ -163,19 +175,19 @@ async function save() {
 
 function state(label: string) {
   return [...container.querySelectorAll('[data-testid="device-row"]')]
-    .find(row => row.querySelector("button")?.getAttribute("aria-label") === `Manage ${label}`)
+    .find(row => row.querySelector("button")?.getAttribute("aria-label") === `管理 ${label}`)
     ?.querySelector('[role="status"]')?.textContent;
 }
 
 const writes = (requests: RequestEntry[]) => requests.filter(({ method }) => method !== "GET");
 
 test("feature off keeps the legacy states and rename dialog without asking for computer access", async () => {
-  const requests = await renderDevices({ enabled: false });
-  expect(state("Build box")).toBe("Not checked yet");
-  expect(state("Sam")).toBe("Online");
-  expect(state("Offline box")).toBe("Offline");
-  await edit("Rename");
-  expect(control('[role="dialog"]').textContent).toContain("Rename computer");
+  const requests = await renderDevices({ rowsOnly: true, enabled: false });
+  expect(state("Build box")).toBe("未知");
+  expect(state("Sam")).toBe("在线");
+  expect(state("Offline box")).toBe("离线");
+  await edit("重命名");
+  expect(control('[role="dialog"]').textContent).toContain("重命名计算机");
   expect(document.querySelector('[role="switch"]')).toBeNull();
   expect(document.querySelector("#device-folder")).toBeNull();
   await save();
@@ -185,15 +197,15 @@ test("feature off keeps the legacy states and rename dialog without asking for c
 });
 
 test("feature on uses the three cloud states and leaves desktop status and last report as they were", async () => {
-  const requests = await renderDevices({ enabled: true });
+  const requests = await renderDevices({ rowsOnly: true, enabled: true });
   await until(() => state("Sam") === "Ready");
   expect(state("Build box")).toBe("Starts when needed");
   expect(state("Paused box")).toBe("Starts when needed");
   expect(state("Offline box")).toBe("Has a problem");
   expect(state("Setup box")).toBe("Has a problem");
-  expect(state("Ada")).toBe("Offline");
+  expect(state("Ada")).toBe("离线");
   expect(container.querySelector("time")?.dateTime).toBe(stamp);
-  await edit("Rename", "Ada");
+  await edit("重命名", "Ada");
   expect(document.querySelector('[role="switch"]')).toBeNull();
   expect(requests.some(({ path }) => path.startsWith("/v1/computers"))).toBe(false);
 });
@@ -209,7 +221,7 @@ async function saveAccess() {
 }
 
 test("saving a name never saves or resets access, even with an unsaved revocation", async () => {
-  const requests = await renderDevices({ enabled: true });
+  const requests = await renderDevices({ rowsOnly: true, enabled: true });
   await edit("Edit");
   await until(() => document.querySelector("#device-folder") !== null);
   expect(control('[role="switch"]').getAttribute("aria-checked")).toBe("true");
@@ -227,7 +239,7 @@ const legacy: ListedComputer = { ...existing, access: { choice: "allow", folders
   reach: { outcome: "allow", route: "checked", scope: { surface: "sandbox", folders: ["/workspace/legacy"] } } };
 
 test("legacy access starts off; opting in and saving sends an explicit whole-computer grant", async () => {
-  const requests = await renderDevices({ enabled: true, computer: legacy });
+  const requests = await renderDevices({ rowsOnly: true, enabled: true, computer: legacy });
   await edit("Edit");
   await until(() => document.querySelector("#device-folder") !== null);
   expect(control('[role="switch"]').getAttribute("aria-checked")).toBe("false");
@@ -246,7 +258,7 @@ test("legacy access starts off; opting in and saving sends an explicit whole-com
 });
 
 test("an unconfigured computer defaults to off; an invalid folder blocks only access changes", async () => {
-  const requests = await renderDevices({ enabled: true, computer: { ...existing, access: { choice: null, folders: [] } } });
+  const requests = await renderDevices({ rowsOnly: true, enabled: true, computer: { ...existing, access: { choice: null, folders: [] } } });
   await edit("Edit");
   await until(() => document.querySelector("#device-folder") !== null);
   expect(control('[role="switch"]').getAttribute("aria-checked")).toBe("false");
@@ -261,7 +273,7 @@ test("an unconfigured computer defaults to off; an invalid folder blocks only ac
 });
 
 test("an organization refusal locks access without blocking a rename", async () => {
-  const requests = await renderDevices({ enabled: true, computer: { ...existing, reach: {
+  const requests = await renderDevices({ rowsOnly: true, enabled: true, computer: { ...existing, reach: {
     outcome: "refuse", layer: "organization", code: "organization_off", changeableBy: "organization_admin", message: "Off for this organization.",
   } } });
   await edit("Edit");
@@ -281,7 +293,7 @@ test("an organization refusal locks access without blocking a rename", async () 
 });
 
 test("a name conflict shows Den's sentence inline and does not save or clear the access draft", async () => {
-  const requests = await renderDevices({ enabled: true, rejectRename: true });
+  const requests = await renderDevices({ rowsOnly: true, enabled: true, rejectRename: true });
   await edit("Edit");
   await until(() => document.querySelector("#device-folder") !== null);
   await enter("#device-label", "Sam");
@@ -295,7 +307,7 @@ test("a name conflict shows Den's sentence inline and does not save or clear the
 });
 
 test("an access conflict leaves the dialog and both drafts in place without saving the name", async () => {
-  const requests = await renderDevices({ enabled: true, rejectAccess: true });
+  const requests = await renderDevices({ rowsOnly: true, enabled: true, rejectAccess: true });
   await edit("Edit");
   await until(() => document.querySelector("#device-folder") !== null);
   await enter("#device-folder", "/workspace/sam");
@@ -324,6 +336,14 @@ function buttonWithText(label: string) {
   if (!button) throw new Error(`Missing ${label}`);
   return button;
 }
+
+test("员工设备页仅展示桌面上报，启用共享也不会开放云电脑管理入口", async () => {
+  await renderDevices({ enabled: true });
+  expect(container.querySelectorAll('[data-testid="device-row"]')).toHaveLength(1);
+  expect(state("Ada")).toBe("离线");
+  expect(state("Build box")).toBeUndefined();
+  expect(container.querySelector("time")?.dateTime).toBe(stamp);
+});
 
 test("computers flag off never reads local sharing on a desktop", async () => {
   const requests = await renderDevices({ enabled: false, sharing: { state: sharingState() } });
@@ -475,7 +495,7 @@ test("folder validation shows the server's sentence inline and does not keep the
 
 test("a desktop rename keeps Den's name conflict inline without adding cloud access controls", async () => {
   const requests = await renderDevices({ enabled: true, rejectRename: true });
-  await edit("Rename", "Ada");
+  await edit("重命名", "Ada");
   expect(document.querySelector('#device-folder')).toBeNull();
   await enter('#device-label', 'Studio Mac');
   await save();

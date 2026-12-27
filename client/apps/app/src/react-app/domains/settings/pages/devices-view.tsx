@@ -67,31 +67,44 @@ export function DevicesContent({ context, computersEnabled, SharingSection, orga
   const query = useRemoteDevicesQuery(context);
   const thisDeviceId = useThisDeviceId(context.organizationId);
   const disconnected = useThisComputerDisconnected();
-  const [action, setAction] = useState<DeviceAction | null>(null);
-  const [outcome, setOutcome] = useState<string | null>(null);
-  const begin = (next: DeviceAction) => { setOutcome(null); setAction(next); };
   const computerSharingSection = computersEnabled ? <SharingSection scope={remoteDevicesContextQueryKey(context)} devices={query.data} organizationId={context.organizationId} thisDeviceId={thisDeviceId} /> : null;
-  const sessionAccessSection = <SessionAccessSection context={context} />;
+  const sessionAccessSection = computersEnabled ? <SessionAccessSection context={context} /> : null;
   if (!context.ready) return <LayoutStack><p role="status" className="text-sm text-muted-foreground">请在“云端账号”中登录并选择组织，以查看您的设备。</p>{computerSharingSection}{sessionAccessSection}</LayoutStack>;
   const devices = query.data ?? [];
+  const desktops = devices.filter(device => device.kind === "desktop");
   return <LayoutStack>
     {disconnected ? <Alert role="status" data-testid="computer-disconnected" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <div className="min-w-0 flex-1"><AlertTitle>此计算机已与{organizationName ?? "您的组织"}断开连接。</AlertTitle><AlertDescription>请退出登录后重新登录以重新连接。</AlertDescription></div>
       {onSignOut ? <Button size="sm" variant="outline" onClick={onSignOut}>退出登录</Button> : null}
     </Alert> : null}
-    {outcome ? <p role="status" data-testid="device-outcome" className="text-sm">{outcome}</p> : null}
     {query.isError ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><span>无法刷新设备。{errorMessage(query.error)}</span><Button size="sm" variant="outline" onClick={() => void query.refetch()}>重试</Button></div> : null}
     {query.isPending ? <div aria-label="正在检查设备" className="space-y-3">{[0, 1, 2].map(i => <div key={i} className="h-12 animate-pulse rounded bg-muted motion-reduce:animate-none" />)}</div> : null}
     {!query.isPending && !query.isError && devices.length === 0 ? <p className="text-sm text-muted-foreground">登录 OpenWork 桌面端后，您的电脑会自动出现在此列表中。</p> : null}
     <LayoutSection>
       <LayoutSectionHeader><LayoutSectionTitle>我的电脑</LayoutSectionTitle></LayoutSectionHeader>
-      {devices.filter(device => device.kind === "desktop").map(device => <DeviceRow key={device.id} device={device} context={context} thisDevice={isThisComputer(device, context.organizationId, thisDeviceId)} computersEnabled={computersEnabled} onAction={begin} />)}
-      {!query.isPending && devices.length > 0 && !devices.some(device => device.kind === "desktop") ? <p className="text-sm text-muted-foreground">尚未上报桌面端设备。</p> : null}
+      <DeviceRows devices={desktops} context={context} computersEnabled={computersEnabled} thisDeviceId={thisDeviceId} />
+      {!query.isPending && devices.length > 0 && desktops.length === 0 ? <p className="text-sm text-muted-foreground">尚未上报桌面端设备。</p> : null}
     </LayoutSection>
     {computerSharingSection}
     {sessionAccessSection}
-    {action ? <DeviceDialog key={action.kind === "register" ? "register" : `${action.kind}:${action.device.id}`} action={action} context={context} computersEnabled={computersEnabled} onClose={result => { setAction(null); if (result) setOutcome(result); }} /> : null}
   </LayoutStack>;
+}
+
+/** 展示调用方已筛选的设备，编辑中的设备和结果提示随列表一同卸载。 */
+export function DeviceRows({ devices, context, computersEnabled, thisDeviceId }: {
+  devices: readonly RemoteDevice[];
+  context: AutomationsDenContext;
+  computersEnabled: boolean;
+  thisDeviceId: string | null;
+}) {
+  const [action, setAction] = useState<DeviceAction | null>(null);
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const begin = (next: DeviceAction) => { setOutcome(null); setAction(next); };
+  return <>
+    {outcome ? <p role="status" data-testid="device-outcome" className="text-sm">{outcome}</p> : null}
+    {devices.map(device => <DeviceRow key={device.id} device={device} context={context} thisDevice={isThisComputer(device, context.organizationId, thisDeviceId)} computersEnabled={computersEnabled} onAction={begin} />)}
+    {action ? <DeviceDialog key={action.kind === "register" ? "register" : `${action.kind}:${action.device.id}`} action={action} context={context} computersEnabled={computersEnabled} onClose={result => { setAction(null); if (result) setOutcome(result); }} /> : null}
+  </>;
 }
 
 function DeviceRow({ device, context, thisDevice, computersEnabled, onAction }: { device: RemoteDevice; context: AutomationsDenContext; thisDevice: boolean; computersEnabled: boolean; onAction: (action: DeviceAction) => void }) {

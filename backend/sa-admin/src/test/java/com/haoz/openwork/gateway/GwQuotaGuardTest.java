@@ -10,6 +10,7 @@ import com.haoz.openwork.gateway.module.key.service.GwApiKeyService;
 import com.haoz.openwork.gateway.module.quota.domain.form.GwQuotaPolicyForm;
 import com.haoz.openwork.gateway.module.quota.service.GwQuotaGuardService;
 import com.haoz.openwork.gateway.module.proxy.service.GwUsageRecorder;
+import com.haoz.openwork.gateway.module.usage.dao.GwUsageLogDao;
 import com.haoz.openwork.gateway.module.usage.service.GwUsageMeteringService;
 import com.haoz.openwork.common.exception.DenApiException;
 import com.sun.net.httpserver.HttpServer;
@@ -72,6 +73,41 @@ class GwQuotaGuardTest {
 
     @Autowired
     private GwUsageMeteringService metering;
+
+    @Autowired
+    private GwUsageLogDao usageLogDao;
+
+    /** 即使跨月，未决请求也占用预算，错误用途的回执不能冲销。 */
+    @Test
+    void keepsPendingBudgetAcrossMonthsAndRejectsMismatchedReceipts() {
+        String org = UUID.randomUUID().toString();
+        try {
+            var attempt = attempt(org, null);
+            assertTrue(metering.reserve(attempt));
+            assertFalse(metering.reserve(attempt));
+            var invalid = new GwUsageRecorder.Attempt(attempt.event(), "external", null, 100);
+            assertThrows(IllegalArgumentException.class, () -> metering.finish(invalid, "settled"));
+            // 同为内部请求才会进入 Mapper，检验数据库条件不会跨用途结算。
+            var wrong = new GwUsageRecorder.Attempt(attempt.event(), "embedding", null, 100);
+            assertFalse(metering.finish(wrong, "settled"));
+            jdbcTemplate.update("UPDATE gateway.gw_usage_log SET create_time=now()-interval '2 months' WHERE organization_id=?", org);
+            var pending = usageLogDao.budget(org, "member");
+            assertEquals(100L, pending.dayTokens());
+            assertEquals(100L, pending.monthTokens());
+            assertTrue(pending.dayCost().signum() > 0);
+            assertFalse(pending.pendingWithoutLimit());
+            assertEquals(0L, usageLogDao.budget(org, "other").monthTokens());
+            assertTrue(metering.finish(attempt, "settled"));
+            assertEquals(0L, usageLogDao.budget(org, "member").monthTokens());
+            jdbcTemplate.update("UPDATE gateway.gw_usage_log SET create_time=now(), cost_state='unpriced', estimated_cost=0 WHERE organization_id=?", org);
+            var unpriced = usageLogDao.budget(org, "member");
+            assertTrue(unpriced.dayPriceMissing());
+            assertTrue(unpriced.monthPriceMissing());
+            assertEquals(10L, unpriced.dayTokens());
+        } finally {
+            clean(org);
+        }
+    }
 
     /** 采用故障连接，确认频率校验失败不会放行调用。 */
     @Test

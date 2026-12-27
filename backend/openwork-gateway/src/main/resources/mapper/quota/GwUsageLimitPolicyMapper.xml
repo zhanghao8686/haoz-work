@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.haoz.openwork.gateway.module.quota.dao.GwUsageLimitPolicyDao">
+    <select id="lockPolicy" resultType="int">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(#{org},1))
+    </select>
+
+    <select id="readPolicy" resultType="int">
+        SELECT 1 FROM pg_advisory_xact_lock_shared(hashtextextended(#{org},1))
+    </select>
+
+    <select id="lockMember" resultType="int">
+        SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(#{scope},2))
+    </select>
+</mapper>

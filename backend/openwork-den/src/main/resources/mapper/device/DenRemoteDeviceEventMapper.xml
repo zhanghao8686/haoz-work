@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.haoz.openwork.den.module.device.dao.DenRemoteDeviceEventDao">
+    <delete id="trimExcessEvents">
+        DELETE FROM den.den_remote_device_event
+        WHERE device_id = #{deviceId}
+          AND id NOT IN (
+              SELECT id FROM den.den_remote_device_event
+              WHERE device_id = #{deviceId}
+              ORDER BY create_time DESC, id DESC
+              LIMIT #{keepLimit}
+          )
+    </delete>
+</mapper>

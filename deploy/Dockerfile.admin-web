@@ -1,14 +1,16 @@
 # Haoz Work admin-web 运营管理后台多阶段生产镜像
 FROM node:24-alpine AS builder
 WORKDIR /build/admin-web
-RUN corepack enable && corepack prepare pnpm@10.27.0 --activate
-COPY admin-web/package.json ./
-RUN pnpm install --no-frozen-lockfile
+RUN corepack enable && corepack prepare pnpm@10.33.2 --activate
+COPY admin-web/package.json admin-web/pnpm-lock.yaml ./
+# 缓存仅保存依赖内容，每次都按锁文件校验并安装，最终镜像不携带依赖仓库。
+RUN --mount=type=cache,id=haoz-work-admin-pnpm10,target=/pnpm/store \
+    pnpm install --frozen-lockfile --strict-peer-dependencies --prefer-offline --store-dir /pnpm/store
 COPY LICENSE THIRD_PARTY_NOTICES.md /build/
 COPY licenses /build/licenses/
 COPY scripts/release-notices.* /build/scripts/
 COPY admin-web/ ./
-RUN pnpm run build:prod
+RUN pnpm run typecheck && pnpm test && pnpm run build:prod
 
 FROM nginx:1.28-alpine
 COPY --from=builder /build/admin-web/dist /usr/share/nginx/html/admin

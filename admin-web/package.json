@@ -14,18 +14,18 @@
     "build:test": "vite build  --base=/admin/ --mode test",
     "build:pre": "vite build  --mode pre",
     "build:prod": "vite build  --mode production",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --test scripts/*.test.mjs"
   },
   "type": "module",
   "dependencies": {
     "@ant-design/icons-vue": "^7.0.1",
     "@phosphor-icons/vue": "^2.2.1",
-    "@wangeditor-next/editor": "5.6.34",
+    "@wangeditor-next/editor": "5.6.56",
     "@wangeditor-next/editor-for-vue": "5.1.14",
     "ant-design-vue": "4.2.5",
     "axios": "1.6.8",
     "clipboard": "2.0.11",
-    "crypto-js": "4.1.1",
     "dayjs": "1.10.5",
     "decimal.js": "10.3.1",
     "default-passive-events": "^2.0.0",
@@ -70,7 +70,6 @@
     "vite": "5.2.12",
     "vue-eslint-parser": "~9.4.2",
     "vue-tsc": "^2.1.6",
-    "@types/crypto-js": "^4.2.2",
     "@types/diff": "^5.2.3",
     "@types/lodash": "^4.17.28",
     "@types/node": "^22.20.8",
@@ -84,5 +83,6 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/1024-lab/smart-admin.git"
-  }
+  },
+  "packageManager": "pnpm@10.33.2"
 }

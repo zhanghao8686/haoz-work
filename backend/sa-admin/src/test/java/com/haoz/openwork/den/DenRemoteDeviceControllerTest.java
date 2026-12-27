@@ -2,6 +2,8 @@ package com.haoz.openwork.den;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.haoz.openwork.den.module.device.dao.DenRemoteDeviceEventDao;
+import com.haoz.openwork.den.module.device.domain.entity.DenRemoteDeviceEventEntity;
 import com.haoz.openwork.den.module.device.service.DenRemoteDeviceService;
 import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
@@ -13,7 +15,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 
@@ -49,6 +53,31 @@ class DenRemoteDeviceControllerTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private DenRemoteDeviceEventDao eventDao;
+
+    /** 同时刻的事件按主键保留最新记录，裁剪不得影响另一台设备。 */
+    @Test
+    @Transactional
+    void trimsOnlySelectedDeviceAndUsesStableTieBreak() {
+        String prefix = UUID.randomUUID().toString();
+        var time = OffsetDateTime.now();
+        for (int i = 0; i < 4; i++) {
+            var event = new DenRemoteDeviceEventEntity();
+            event.setId(prefix + i);
+            event.setDeviceId(i == 3 ? prefix + "b" : prefix);
+            event.setOrganizationId(prefix);
+            event.setEventType("registered");
+            event.setSummary("设备裁剪回归");
+            event.setCreateTime(time);
+            eventDao.insert(event);
+        }
+        assertEquals(2, eventDao.trimExcessEvents(prefix, 1));
+        assertEquals(0, eventDao.trimExcessEvents(prefix, 1));
+        assertNotNull(eventDao.selectById(prefix + "2"));
+        assertNotNull(eventDao.selectById(prefix + "3"));
+    }
 
     @Test
     void shouldCompleteFullDeviceLifecycleAndEnforceOrgMaxPolicyAndAdminDisconnect() throws Exception {

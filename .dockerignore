@@ -3,6 +3,8 @@
 !backend/*/pom.xml
 !backend/*/src/main/**
 !admin-web/package.json
+!admin-web/pnpm-lock.yaml
+!admin-web/scripts/*.test.mjs
 !admin-web/.env.production
 !admin-web/index.html
 !admin-web/tsconfig.json

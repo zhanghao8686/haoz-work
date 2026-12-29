@@ -144,6 +144,20 @@ class ManagedWorkAccessTest {
         organizations.updateById(org);
     }
 
+    /** 先检查组织开关，再向已获准使用知识问答的旧客户端提示升级。 */
+    @Test
+    void checksOrganizationBeforeClientContractForQuestionsAndHistory() throws Exception {
+        for (boolean enabled : List.of(false, true)) {
+            policy("{\"knowledgeChat\":" + enabled + "}");
+            for (var request : List.of(post("/v1/kb/ask").contentType(MediaType.APPLICATION_JSON).content("{}"),
+                    get("/v1/kb/turns"))) {
+                mvc.perform(request.header("Authorization", bearer))
+                        .andExpect(status().is(enabled ? 426 : 403))
+                        .andExpect(jsonPath("$.code").value(enabled ? "client_upgrade_required" : "feature_disabled"));
+            }
+        }
+    }
+
     /** 管理身份不等于资料授权，跨租户同名用户不能冒用组织头。 */
     @Test
     void verifiesCurrentMembershipAndDoesNotGrantByRank() throws Exception {

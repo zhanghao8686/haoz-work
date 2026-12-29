@@ -298,7 +298,7 @@ docker compose -p haoz-prod --env-file .env -f deploy/docker-compose.prod.yml up
 
 - [首装 SQL](./deploy/bootstrap-postgres.sql) 仅用于 PG17 空卷，运行账号不执行 DDL。失败时隔离故障卷。不要直接挂载 PG16 旧卷或删除原卷。存量实例须单独安排停写、备份、分域增量迁移和恢复演练。
 - 后端保持单写入。将数据库、`/app/kb-files` 和定位清单配套备份，密钥单独保存。回滚版本也必须执行当前授权校验。
-- 双方支持 `managed-v1` 后仍须校验组织开关、授权和清单回执。旧客户端提问或回看缺少 `X-Work-Contract: managed-v1` 时返回 HTTP 426。新客户端遇到不兼容的清单时停止应用，不沿用旧授权或回退到个人模型。
+- 员工登录后，服务端先检查组织是否开通知识问答。未开通时返回 HTTP 403。已开通时，提问或回看缺少 `X-Work-Contract: managed-v1` 会返回 HTTP 426。双方支持 `managed-v1` 后仍须校验授权和清单回执。新客户端遇到不兼容的清单时停止应用，不沿用旧授权或回退到个人模型。
 - 桌面交付采用 [Haoz 打包配置](./client/apps/desktop/electron-builder.haoz.yml)。它与 `electron-builder.enterprise.yml` 的应用标识不同，不可直接互作升级包。上一受支持版本仍待核定。仅使用企业核准的签名包，禁用公共更新源，`0.0.0-dev` 仅供开发。
 - 试点时记录域名、证书、系统及架构、版本、包来源和签名结果。在真实终端验证登录回跳、重启后的配置保留、安装升级及卸载后的本地数据处置。本文的 Web 截图不代表桌面发行验收。
 

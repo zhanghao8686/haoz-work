@@ -76,7 +76,7 @@ function verify() {
     const tests = run('PG17 与 Redis 隔离回归', 'scripts/test-backend-isolated.sh', []);
     if (!tests.includes('后端实际通过')) throw new Error('后端未报告运行结果');
     console.log(tests.trim());
-    console.log(run('Maven 许可', 'python3', ['scripts/check-maven-licenses.py']).trim());
+    console.log(run('Maven 许可', 'python3', ['scripts/check-maven-licenses.py', '--inventory', '.tmp/maven-index.json']).trim());
     run('生产 JAR', 'mvn', ['-B', '-ntp', '-f', 'backend/pom.xml', 'clean', 'package', '-Pprod', '-DskipTests']);
     const target = 'backend/sa-admin/target';
     release.push('--jar', join(target, jarName(readdirSync(join(root, target)))));
@@ -103,6 +103,10 @@ function verify() {
     requireTests(run('生产编排集成', process.execPath, ['scripts/check-production-deployment.mjs', '--integration']));
   }
   console.log(run('源码、凭据、许可与实包', process.execPath, release).trim());
+  if (selected.length === groups.length) {
+    console.log(run('CycloneDX 清单与实包复核', 'python3',
+      ['scripts/release_inventory.py', '--maven', '.tmp/maven-index.json']).trim());
+  }
   if (git('rev-parse', 'HEAD') !== head) throw new Error('检查期间提交发生变化');
   console.log('检查通过 ' + head);
 }

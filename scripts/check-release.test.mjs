@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { checkImages, unexpectedFiles, verifyWeb } from './check-release.mjs';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -31,4 +31,22 @@ test('构建验收拒绝无清单、只有空文件或带测试证书的 Web 包
   assert.throws(() => verifyWeb(dir));
   writeFileSync(join(dir, 'fixture.key.pem'), 'demo');
   assert.throws(() => verifyWeb(dir), /测试|证书/);
+});
+
+test('Web 验收拦截缺少实际入口资源和未复核的独立 REVIEW 行', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'haoz-web-check-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = new URL('../', import.meta.url);
+  cpSync(new URL('licenses/', root), join(dir, 'licenses'), { recursive: true });
+  for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+    cpSync(new URL(file, root), join(dir, file === 'LICENSE' ? 'LICENSE.txt' : file));
+  }
+  writeFileSync(join(dir, 'index.html'), '<script type="module" src="/admin/app.js"></script>');
+  const notice = join(dir, 'licenses/bundled-dependencies.txt');
+  writeFileSync(notice, 'demo@1.0.0\nMIT\nDemo');
+  assert.throws(() => verifyWeb(dir), /资源/);
+  writeFileSync(join(dir, 'app.js'), 'export {}');
+  verifyWeb(dir);
+  writeFileSync(notice, 'demo@1.0.0\nREVIEW\nDemo');
+  assert.throws(() => verifyWeb(dir), /许可/);
 });

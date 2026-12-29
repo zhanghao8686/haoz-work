@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-for tool in docker openssl mvn; do
+for tool in docker openssl mvn python3; do
   command -v "$tool" >/dev/null || { echo "缺少 $tool" >&2; exit 1; }
 done
 
@@ -78,8 +78,8 @@ OPENWORK_CRYPTO_DIGEST_KEY_V1=$(openssl rand -base64 32)
 export ADMIN_INIT_PASSWORD KNIFE4J_PASSWORD OPENWORK_CRYPTO_MASTER_KEY_V1 OPENWORK_CRYPTO_TURN_KEY_V1 OPENWORK_CRYPTO_DIGEST_KEY_V1
 
 # 仅读取汇总，避免失败请求中的会话数据进入公开构建日志。
-mvn "${maven_options[@]}" -f backend/pom.xml -pl sa-admin -am test 2>&1 |
-  awk '/^\[(INFO|ERROR)\] Tests run: [0-9]+, Failures: [0-9]+, Errors: [0-9]+, Skipped: [0-9]+$/ {count += $4; print}
-       /^\[INFO\] BUILD (SUCCESS|FAILURE)/ {print}
-       END {if (!count) {print "未执行后端用例，请检查 Maven、依赖和测试环境"; exit 1}
-            print "后端共执行 " count " 项用例"}'
+report_suffix=$(openssl rand -hex 8)
+mvn "${maven_options[@]}" -f backend/pom.xml -pl sa-admin -am "-Dsurefire.reportNameSuffix=$report_suffix" test 2>&1 |
+  awk '/^\[(INFO|ERROR)\] Tests run: [0-9]+, Failures: [0-9]+, Errors: [0-9]+, Skipped: [0-9]+$/ {print}
+       /^\[INFO\] BUILD (SUCCESS|FAILURE)/ {print}'
+python3 scripts/backend_reports.py "$report_suffix"

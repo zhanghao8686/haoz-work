@@ -55,6 +55,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(classes = AdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class DenRelayDispatchTest {
 
+    private static final int CHUNK_COUNT = 32;
+
     @LocalServerPort
     private int port;
 
@@ -150,22 +152,15 @@ class DenRelayDispatchTest {
                         } else if ("http_request".equals(type)) {
                             receivedRequests.incrementAndGet();
                             String reqId = frame.path("requestId").asText();
-                            Map<String, Object> chunk1 = Map.of(
-                                    "type", "http_chunk",
-                                    "requestId", reqId,
-                                    "status", 200,
-                                    "chunk", "hello-part-1");
-                            Map<String, Object> chunk2 = Map.of(
-                                    "type", "http_chunk",
-                                    "requestId", reqId,
-                                    "status", 200,
-                                    "chunk", "hello-part-2");
+                            for (int i = 1; i <= CHUNK_COUNT; i++) {
+                                var chunk = Map.of("type", "http_chunk", "requestId", reqId,
+                                        "status", 200, "chunk", "hello-part-" + i + ".");
+                                session.sendMessage(new TextMessage(objectMapper.writeValueAsString(chunk)));
+                            }
                             Map<String, Object> end = Map.of(
                                     "type", "http_end",
                                     "requestId", reqId,
                                     "status", 200);
-                            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(chunk1)));
-                            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(chunk2)));
                             session.sendMessage(new TextMessage(objectMapper.writeValueAsString(end)));
                         } else if ("force_disconnect".equals(type)) {
                             forceDisconnectQueue.offer(frame);
@@ -189,7 +184,7 @@ class DenRelayDispatchTest {
         assertEquals(true, probeRes.get("localServerOk"));
         assertNotNull(probeRes.get("rttMs"));
 
-        // 4. 验证云端 POST /v1/relay/devices/{deviceId}/dispatch 流式回传两个 chunk 与 end
+        // 4. 连续发送分片，结束事件不能抢在任何分片前到达。
         ResponseEntity<String> sseResp = restTemplate.exchange(
                 "/v1/relay/devices/" + deviceId + "/dispatch",
                 HttpMethod.POST,
@@ -201,9 +196,13 @@ class DenRelayDispatchTest {
         assertEquals(200, sseResp.getStatusCode().value());
         String sseBody = sseResp.getBody();
         assertNotNull(sseBody);
-        assertTrue(sseBody.contains("hello-part-1"), "SSE 流应包含第 1 个分片");
-        assertTrue(sseBody.contains("hello-part-2"), "SSE 流应包含第 2 个分片");
-        assertTrue(sseBody.contains("event:end"), "SSE 流应包含结束事件");
+        int previous = -1;
+        for (int i = 1; i <= CHUNK_COUNT; i++) {
+            int position = sseBody.indexOf("hello-part-" + i + ".");
+            assertTrue(position > previous, "SSE 分片缺失或乱序，序号 " + i);
+            previous = position;
+        }
+        assertTrue(sseBody.indexOf("event:end") > previous, "SSE 流应以结束事件收尾");
 
         // 5. 模拟切换前发出、切换后才到达连接节点的请求。用同一连接后续探测的回执确认已处理前序帧。
         var currentOrg = organizations.selectById(org.getId());

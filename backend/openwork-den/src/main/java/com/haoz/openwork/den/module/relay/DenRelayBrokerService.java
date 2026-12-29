@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -52,6 +53,7 @@ public class DenRelayBrokerService implements DenRelayFrameListener, MessageList
     private final DenRemoteDeviceService deviceService;
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
+    private final DenRelayStreamWriter streamWriter;
 
     /**
      * 本节点正在等待流式回传的 SSE 请求映射：requestId -> SseEmitter
@@ -63,6 +65,7 @@ public class DenRelayBrokerService implements DenRelayFrameListener, MessageList
      */
     private final ConcurrentHashMap<String, CompletableFuture<Map<String, Object>>> pendingProbes = new ConcurrentHashMap<>();
 
+    /** 注册管理员断开设备时的广播回调。 */
     @PostConstruct
     public void init() {
         deviceService.registerDisconnectListener(deviceId -> publishForceDisconnect(deviceId, "admin_revoked"));
@@ -307,6 +310,7 @@ public class DenRelayBrokerService implements DenRelayFrameListener, MessageList
         }
     }
 
+    /** 探测立即唤醒等待方，流式消息按请求分配到有界队列。 */
     private void handleUplink(Map<String, Object> payload) {
         String type = asString(payload.get("type"));
         String requestId = asString(payload.get("requestId"));
@@ -321,6 +325,22 @@ public class DenRelayBrokerService implements DenRelayFrameListener, MessageList
             return;
         }
 
+        if (!pendingStreams.containsKey(requestId)) {
+            return;
+        }
+        try {
+            streamWriter.execute(requestId, () -> writeStreamFrame(requestId, type, payload));
+        } catch (RejectedExecutionException busy) {
+            // 饱和时终止该请求，不能跳过中间分片后再返回正常结束。
+            SseEmitter emitter = pendingStreams.remove(requestId);
+            if (emitter != null) {
+                emitter.completeWithError(new IllegalStateException("中继响应队列已满"));
+            }
+        }
+    }
+
+    /** 出队时再次检查请求是否已结束或超时，丢弃迟到帧。 */
+    private void writeStreamFrame(String requestId, String type, Map<String, Object> payload) {
         SseEmitter emitter = pendingStreams.get(requestId);
         if (emitter == null) {
             return;

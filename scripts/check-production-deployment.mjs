@@ -66,6 +66,25 @@ test('PG17 新卷和最小权限后端，只有 TLS 入口对外', () => {
   assert.ok(backend.volumes.some(v => v.type === 'volume' && v.target === config.OPENWORK_KB_STORAGEDIR));
 });
 
+test('生产验证码默认关闭，只有后端能收到显式配置的 SMTP 参数', () => {
+  const services = () => JSON.parse(compose('config', '--format', 'json')).services;
+  const initial = services().backend.environment;
+  assert.equal(initial.OPENWORK_AUTH_OTP_ENABLED, 'false');
+  assert.ok(!initial.MAIL_PASSWORD);
+  const override = { OPENWORK_AUTH_OTP_ENABLED: 'true', MAIL_HOST: 'smtp.example.invalid',
+    MAIL_PORT: '465', MAIL_USERNAME: 'login@example.invalid', MAIL_PASSWORD: randomBytes(24).toString('hex') };
+  Object.assign(env, override);
+  try {
+    const configured = services();
+    for (const [name, value] of Object.entries(override)) assert.ok(configured.backend.environment[name] === value, name);
+    for (const [name, service] of Object.entries(configured)) {
+      if (name !== 'backend') assert.ok(!Object.values(service.environment ?? {}).includes(override.MAIL_PASSWORD));
+    }
+  } finally {
+    for (const key of Object.keys(override)) delete env[key];
+  }
+});
+
 test('后台生产资源和管理 API 同源，不注入整个构建环境', () => {
   assert.match(read('admin-web/.env.production'), /^VITE_APP_API_URL=['"]?\/api['"]?$/m);
   const vite = read('admin-web/vite.config.ts');
@@ -87,6 +106,17 @@ test('管理接口不落入静态回退，问答独立关闭缓冲、缓存和�
   const prod = read('backend/sa-base/src/main/resources/prod/sa-base.yaml');
   assert.match(prod, /currentSchema=smart_admin,den,gateway,knowledge,public/);
   assert.doesNotMatch(prod, /pattern:.*%(?:r|q|U)/);
+});
+
+test('只允许设备中继端点升级为 WebSocket，派发流不经代理缓冲', () => {
+  const nginx = read('deploy/nginx/haoz-work.conf');
+  const upgrade = nginx.match(/map "\$uri:\$http_upgrade" \$relay_upgrade\s*{([^}]+)}/)?.[1] ?? '';
+  assert.deepEqual(upgrade.trim().split(/\s+/), ['default', '"";', '"/v1/relay/ws:websocket"', 'websocket;']);
+  assert.match(nginx, /map \$relay_upgrade \$relay_connection\s*{\s*default "";\s*websocket upgrade;\s*}/);
+  assert.match(nginx, /proxy_http_version 1\.1;/);
+  assert.match(nginx, /proxy_set_header Upgrade \$relay_upgrade;/);
+  assert.match(nginx, /proxy_set_header Connection \$relay_connection;/);
+  assert.match(nginx, /location \/v1\/relay\/devices\/\s*{[^}]*proxy_buffering off;/);
 });
 
 test('企业版不继承上游自动发布配置', () => {

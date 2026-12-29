@@ -39,7 +39,7 @@ public class DenSsoProviderSaveForm {
     private String clientSecret;
 
     /**
-     * 扩展参数（可选覆盖 authorizationEndpoint / tokenEndpoint / scope）
+     * 公开扩展参数（scope、authorization_endpoint、token_endpoint、jwks_uri、id_token_signed_response_alg）
      */
     private Map<String, Object> extraConfig;
 

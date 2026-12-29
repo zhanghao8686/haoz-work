@@ -1,6 +1,6 @@
 # Haoz Work
 
-**简体中文** · [English](./README.en.md) · [MIT](./LICENSE) · [系统架构](#系统架构)
+**简体中文** · [English](./README.en.md) · [MIT](./LICENSE) · [系统架构](#系统架构) · [贡献指南](./CONTRIBUTING.md) · [安全报告](./SECURITY.md)
 
 **可私有化部署的企业 AI 工作台。** 员工在同一个对话里查制度、填模板、核对材料，管理员决定谁能用哪些资料和模型，并查看每次调用的费用。
 
@@ -66,7 +66,7 @@
 
 | 功能 | 使用方式与边界 |
 | --- | --- |
-| 企业账号与桌面策略 | 组织、成员、邀请与角色管理，支持密码、邮件验证码、OIDC 单点登录及桌面授权回跳。可下发沙箱要求、个人模型密钥限制和品牌设置。 |
+| 企业账号与桌面策略 | 组织、成员、邀请与角色管理，支持密码、OIDC 单点登录及桌面授权回跳。可选用 SMTP 邮件验证码，生产默认关闭。可下发沙箱要求、个人模型密钥限制和品牌设置。 |
 | 知识问答与受管资源 | 员工按授权选择库或文件，按引用查看原文。服务端核验资源版本、用途和模型路由。提问、回看和查看原文都受权限限制。 |
 | 个人资料库与企业插件 | `/v1/me/library` 按组织和个人返回可见条目。传统模式下还可见获授权的插件与 MCP 连接，管理员可以发布、归档、恢复插件和调整授权。 |
 | 工具审批 | 申请人在会话里查看等待状态。有审批权的人可以允许一次或驳回，后台保留处理记录。批准一次不会授予永久权限。 |
@@ -290,6 +290,21 @@ docker compose -p haoz-prod --env-file .env -f deploy/docker-compose.prod.yml up
 
 只对外开放 HTTPS。核对 `/admin/`、`/api/login/getCaptcha`、`/admin/openwork/` 下的授权接口和 `/login`。另行验证真实回跳、换码、文件上传及 `/v1/kb/ask` 流式响应。完成首装后核对负责人并撤下引导密码。
 
+### 邮件验证码（可选）
+
+生产环境默认关闭，申请或校验返回 HTTP 503。启用前在独立环境文件中填写 `MAIL_HOST`、`MAIL_PORT`（默认 465）、`MAIL_USERNAME`（发件邮箱）和 `MAIL_PASSWORD`，再将 `OPENWORK_AUTH_OTP_ENABLED` 设为 `true` 并重建后端。默认使用隐式 TLS，须能验证证书及主机名。开发环境未开启投递时仅模拟验证码。
+
+使用有效员工的测试邮箱实际收件。每个邮箱 60 秒内受理一次申请，登录码有效期 5 分钟，连续输错 5 次后失效。邮件服务拒绝投递时返回 503。未注册邮箱与已受理申请使用相同提示，避免暴露员工名单。受理成功不能证明到达收件箱。上线前另行验收退信处理、出口限流和员工侧登录流程。
+
+### 企业单点登录（可选）
+
+1. 先确认管理员有权管理该邮箱域。生产环境在只读策略目录的 `application-prod.yaml` 中设置 `openwork.sso.public-origin`，例如 `https://work.example.org`。只填外部 HTTPS 源地址，不能包含路径、参数或凭据。开发环境仅允许本机回环地址使用 HTTP。
+2. 在后台配置 OIDC 提供商，首次联调先关闭「强制走 SSO」。将 `/v1/auth/sso/oidc/{providerId}/callback` 拼到公开地址后，作为完整回调地址登记到身份源。配置 ID 取保存结果的 `data.id` 或域名发现结果的 `providerId`。使用与签发者完全一致的 Issuer。更换身份源、客户端或换码地址时须重新填写原先已配置的密钥。
+3. 默认用 JWKS 和 RS256。身份源需支持授权码、PKCE S256、nonce 和单一客户端受众，返回 `sub`、`iat`、`exp`、`email` 及布尔值 `email_verified=true`。有客户端密钥时按表单方式换码。明确注册 HS256 的客户端可通过管理 API 指定 `extraConfig.id_token_signed_response_alg` 为 `HS256`，使用独立的高熵密钥，至少 32 字节。不能依据令牌自动切换算法。
+4. 员工在原标签页输入工作邮箱，点「企业单点登录」。新邮箱会占用一个普通成员席位。已有账号必须是本组织有效成员，同邮箱不会自动加入第二个组织。确认登录、回跳、退出、停用和恢复路径后再开启强制登录。开启后该域的新密码和验证码登录都会被拒绝。存量会话如需撤销，请另外强制下线。
+
+当前成员仍以邮箱关联。启用前须核实域名、身份源管理权限和邮箱回收规则。多组织共享身份、邮箱重新分配和具体厂商的兼容性须单独验证。SAML 仅预留配置。
+
 ### 推理与留存配置
 
 企业问答默认关闭。按组织启用后，在策略目录的 `application-prod.yaml` 中配置 `openwork.kb.retention.days[组织ID]` 与 `openwork.kb.inference.rules`。规则需明确组织、库、数据级别、用途、供应商、模型和目标地址。只向获准的目标发送资料。上线前用有权和无权的成员分别验证检索、提问、回看及撤权后的访问结果。
@@ -316,10 +331,10 @@ pnpm --dir admin-web run typecheck
 pnpm --dir admin-web run build:prod
 ```
 
-在**已初始化的隔离测试环境**加载独立测试配置，运行后端测试与 Maven 依赖许可初筛。切勿连接生产数据库。
+后端回归需要 Bash、Docker、OpenSSL、Python 3.9+、JDK 和 Maven。在本机 Docker 中运行[隔离测试脚本](./scripts/test-backend-isolated.sh)，无需准备 `.env` 或已有测试库。脚本为本轮创建 PG17 和 Redis，端口仅绑定回环地址，初始化四个 schema，跑完测试回收临时容器和知识目录。模块报告保留在各自的 `target/surefire-reports/`，分享前请脱敏。依赖已缓存时可以加 `--offline`。
 
 ```bash
-mvn -f backend/pom.xml -pl sa-admin -am test
+scripts/test-backend-isolated.sh
 python3 scripts/check-maven-licenses.py
 ```
 

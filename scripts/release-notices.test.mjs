@@ -64,3 +64,17 @@ test('员工端随包提供 noVNC 的对应源码、全部引用许可和第三�
   assert.ok(packages.includes(attribution + '*/'));
   assert.ok(!packages.includes('eslint-disable comma-spacing'));
 });
+
+test('旧版单一 licenses 声明可识别，只有正文或来源变更必须重新核实', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'haoz-license-review-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const pkg = join(dir, 'node_modules', 'demo');
+  mkdirSync(pkg, { recursive: true });
+  const bundle = { main: { type: 'chunk', modules: { [join(pkg, 'entry.js')]: {} } } };
+  const run = () => releaseNotices().generateBundle.call({ emitFile() {} }, {}, bundle);
+  writeFileSync(join(pkg, 'LICENSE'), 'test fixture');
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'demo', version: '1', licenses: [{ type: 'Apache-2.0' }] }));
+  assert.doesNotThrow(run);
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'khroma', version: '2.1.0' }));
+  assert.throws(run, /复核分发许可/);
+});

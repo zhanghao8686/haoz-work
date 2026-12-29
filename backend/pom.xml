@@ -302,10 +302,6 @@
                         <groupId>org.redisson</groupId>
                         <artifactId>redisson-spring-data-32</artifactId>
                     </exclusion>
-                    <exclusion>
-                        <artifactId>objenesis</artifactId>
-                        <groupId>org.objenesis</groupId>
-                    </exclusion>
                 </exclusions>
             </dependency>
             <dependency>
@@ -376,10 +372,19 @@
                 <includes>
                     <include>*.*</include>
                 </includes>
+                <!-- YAML 已在上一组替换环境占位符，不能再次用原始模板覆盖。 -->
+                <excludes>
+                    <exclude>*.yaml</exclude>
+                </excludes>
             </resource>
         </resources>
 
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <version>3.5.0</version>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

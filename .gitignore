@@ -29,4 +29,5 @@ client/.env*
 !client/.env.example
 
 # Temp
+__pycache__/
 .tmp/

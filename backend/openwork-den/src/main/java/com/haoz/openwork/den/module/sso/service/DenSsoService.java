@@ -9,37 +9,32 @@ import com.haoz.openwork.common.id.UlidGenerator;
 import com.haoz.openwork.den.module.audit.service.DenAuditLogService;
 import com.haoz.openwork.den.module.auth.domain.vo.DenLoginVO;
 import com.haoz.openwork.den.module.auth.service.DenAuthService;
-import com.haoz.openwork.den.module.org.dao.DenOrganizationMemberDao;
-import com.haoz.openwork.den.module.org.dao.DenUserDao;
-import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationMemberEntity;
-import com.haoz.openwork.den.module.org.domain.entity.DenUserEntity;
+import com.haoz.openwork.den.module.org.service.DenOrganizationService;
 import com.haoz.openwork.den.module.sso.dao.DenSsoProviderDao;
 import com.haoz.openwork.den.module.sso.domain.entity.DenSsoProviderEntity;
 import com.haoz.openwork.den.module.sso.domain.form.DenSsoProviderSaveForm;
 import com.haoz.openwork.den.module.sso.domain.vo.DenSsoDiscoverVO;
 import com.haoz.openwork.den.module.sso.domain.vo.DenSsoProviderVO;
+import com.haoz.openwork.den.module.sso.manager.DenOidcClient;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -53,22 +48,22 @@ import java.util.Set;
 public class DenSsoService {
 
     private static final Set<String> VALID_PROTOCOLS = Set.of("oidc", "saml");
+    private static final Set<String> PUBLIC_OPTIONS = Set.of("scope", "authorization_endpoint",
+            "token_endpoint", "jwks_uri", "id_token_signed_response_alg");
     private static final String OIDC_STATE_PREFIX = "openwork:den:sso:oidc:";
     private static final Duration OIDC_STATE_TTL = Duration.ofMinutes(10);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final DenSsoProviderDao ssoProviderDao;
-    private final DenUserDao userDao;
-    private final DenOrganizationMemberDao memberDao;
+    private final DenOrganizationService organizations;
+    private final DenSsoPolicy policy;
+    private final DenOidcClient oidc;
+    private final TransactionTemplate transactions;
     private final DenAuthService authService;
     private final AesGcmCryptoService cryptoService;
     private final DenAuditLogService auditLogService;
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
-
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
 
     /**
      * 查询组织的 SSO 提供商配置列表（脱敏视图）。
@@ -97,6 +92,10 @@ public class DenSsoService {
         }
         String domain = form.getEmailDomain().trim().toLowerCase(Locale.ROOT);
 
+        if ("oidc".equals(protocol) && !Boolean.FALSE.equals(form.getEnabled())) {
+            oidc.requireEndpoint(form.getIssuerUrl().trim());
+        }
+        organizations.lockPolicy(orgId, true);
         DenSsoProviderEntity existingByDomain = ssoProviderDao.selectOne(new LambdaQueryWrapper<DenSsoProviderEntity>()
                 .eq(DenSsoProviderEntity::getEmailDomain, domain));
         if (existingByDomain != null && !orgId.equals(existingByDomain.getOrganizationId())) {
@@ -109,13 +108,27 @@ public class DenSsoService {
             entity.setOrganizationId(orgId);
             entity.setEmailDomain(domain);
         }
+        Map<String, Object> previous = parseMap(entity.getExtraConfigJson());
+        Map<String, Object> extra = form.getExtraConfig() != null ? form.getExtraConfig() : previous;
+        if (form.getExtraConfig() != null && (!PUBLIC_OPTIONS.containsAll(extra.keySet())
+                || extra.values().stream().anyMatch(value -> !(value instanceof String)))) {
+            throw DenApiException.badRequest("invalid_sso_options", "扩展配置只能填写公开的 OIDC 端点、范围和签名算法");
+        }
+        // 不允许把原身份源的凭据顺带发给修改后的客户端或换码地址。
+        if (existingByDomain != null && StringUtils.isNotBlank(entity.getClientSecretEnc())
+                && StringUtils.isBlank(form.getClientSecret())
+                && (!entity.getIssuerUrl().equals(form.getIssuerUrl().trim())
+                    || !entity.getClientId().equals(form.getClientId().trim())
+                    || !Objects.equals(extra.get("token_endpoint"), previous.get("token_endpoint")))) {
+            throw DenApiException.badRequest("sso_secret_required", "修改身份源或客户端时请重新填写 Client Secret");
+        }
         entity.setProtocol(protocol);
-        entity.setIssuerUrl(form.getIssuerUrl().trim().replaceAll("/+$", ""));
+        entity.setIssuerUrl(form.getIssuerUrl().trim());
         entity.setClientId(form.getClientId().trim());
         if (StringUtils.isNotBlank(form.getClientSecret())) {
             entity.setClientSecretEnc(cryptoService.encrypt(form.getClientSecret().trim()));
         }
-        entity.setExtraConfigJson(toJson(form.getExtraConfig() != null ? form.getExtraConfig() : Map.of()));
+        entity.setExtraConfigJson(toJson(extra));
         entity.setEnforcedFlag(Boolean.TRUE.equals(form.getEnforced()));
         entity.setEnabledFlag(form.getEnabled() == null ? Boolean.TRUE : form.getEnabled());
         entity.setUpdateTime(LocalDateTime.now());
@@ -134,13 +147,7 @@ public class DenSsoService {
      * 按员工邮箱域名发现是否配置了企业 SSO。
      */
     public DenSsoDiscoverVO discoverByEmail(String email) {
-        if (StringUtils.isBlank(email) || !email.contains("@")) {
-            return DenSsoDiscoverVO.builder().ssoEnabled(false).build();
-        }
-        String domain = email.trim().substring(email.indexOf('@') + 1).toLowerCase(Locale.ROOT);
-        DenSsoProviderEntity provider = ssoProviderDao.selectOne(new LambdaQueryWrapper<DenSsoProviderEntity>()
-                .eq(DenSsoProviderEntity::getEmailDomain, domain)
-                .eq(DenSsoProviderEntity::getEnabledFlag, true));
+        DenSsoProviderEntity provider = policy.findEnabled(email);
         if (provider == null) {
             return DenSsoDiscoverVO.builder().ssoEnabled(false).build();
         }
@@ -158,23 +165,22 @@ public class DenSsoService {
      */
     public Map<String, Object> startOidcLogin(String providerId, String callbackUrl) {
         DenSsoProviderEntity provider = requireEnabledOidc(providerId);
-        Map<String, Object> discovery = resolveOidcDiscovery(provider);
-        String authEndpoint = stringVal(discovery, "authorization_endpoint");
-        if (StringUtils.isBlank(authEndpoint)) {
-            throw DenApiException.badRequest("oidc_discovery_invalid", "无法解析 OIDC authorization_endpoint");
-        }
-
+        Map<String, Object> extra = parseMap(provider.getExtraConfigJson());
+        var endpoints = oidc.discover(provider, extra);
+        String authEndpoint = endpoints.authorization().toString();
+        String nonce = randomUrlSafe(24);
         String state = randomUrlSafe(24);
         String codeVerifier = randomUrlSafe(32);
         String codeChallenge = sha256Base64Url(codeVerifier);
 
         Map<String, String> stateData = new LinkedHashMap<>();
         stateData.put("providerId", providerId);
+        stateData.put("revision", provider.getUpdateTime().toString());
+        stateData.put("nonce", nonce);
         stateData.put("codeVerifier", codeVerifier);
         stateData.put("redirectUri", callbackUrl);
         stringRedisTemplate.opsForValue().set(OIDC_STATE_PREFIX + state, toJson(stateData), OIDC_STATE_TTL);
 
-        Map<String, Object> extra = parseMap(provider.getExtraConfigJson());
         String scope = StringUtils.defaultIfBlank(stringVal(extra, "scope"), "openid email profile");
 
         String authUrl = authEndpoint + (authEndpoint.contains("?") ? "&" : "?")
@@ -183,15 +189,13 @@ public class DenSsoService {
                 + "&redirect_uri=" + urlEncode(callbackUrl)
                 + "&scope=" + urlEncode(scope)
                 + "&state=" + urlEncode(state)
+                + "&nonce=" + urlEncode(nonce)
                 + "&code_challenge=" + urlEncode(codeChallenge)
                 + "&code_challenge_method=S256";
         return Map.of("authUrl", authUrl, "state", state, "expiresInSeconds", OIDC_STATE_TTL.toSeconds());
     }
 
-    /**
-     * 处理 OIDC 回调：换取 id_token、校验 iss/aud/exp、自动绑定或创建组织成员并签发 ow_ses_*。
-     */
-    @Transactional(rollbackFor = Exception.class)
+    /** 消费单次登录状态，在数据库事务外完成换码与验签，避免等待身份源时占用连接。 */
     public DenLoginVO handleOidcCallback(String providerId, String state, String code) {
         if (StringUtils.isBlank(state) || StringUtils.isBlank(code)) {
             throw DenApiException.badRequest("invalid_oidc_callback", "缺少 state 或授权码 code");
@@ -206,82 +210,41 @@ public class DenSsoService {
         }
 
         DenSsoProviderEntity provider = requireEnabledOidc(providerId);
-        Map<String, Object> discovery = resolveOidcDiscovery(provider);
-        String tokenEndpoint = stringVal(discovery, "token_endpoint");
-        if (StringUtils.isBlank(tokenEndpoint)) {
-            throw DenApiException.badRequest("oidc_discovery_invalid", "无法解析 OIDC token_endpoint");
-        }
-
+        requireSameRevision(provider, stateData);
+        var endpoints = oidc.discover(provider, parseMap(provider.getExtraConfigJson()));
         StringBuilder body = new StringBuilder();
         body.append("grant_type=authorization_code")
                 .append("&code=").append(urlEncode(code))
                 .append("&redirect_uri=").append(urlEncode(stateData.get("redirectUri")))
                 .append("&client_id=").append(urlEncode(provider.getClientId()))
                 .append("&code_verifier=").append(urlEncode(stateData.get("codeVerifier")));
-        if (StringUtils.isNotBlank(provider.getClientSecretEnc())) {
-            body.append("&client_secret=").append(urlEncode(cryptoService.decrypt(provider.getClientSecretEnc())));
+        String secret = StringUtils.isBlank(provider.getClientSecretEnc())
+                ? null : cryptoService.decrypt(provider.getClientSecretEnc());
+        if (secret != null) body.append("&client_secret=").append(urlEncode(secret));
+        var claims = oidc.exchange(endpoints, body.toString(), secret, provider, stateData.get("nonce"));
+        String email = stringVal(claims.getClaims(), "email").toLowerCase(Locale.ROOT);
+        if (email.length() > 255 || email.indexOf('@') <= 0 || email.indexOf('@') != email.lastIndexOf('@')
+                || !email.endsWith("@" + provider.getEmailDomain())) {
+            throw DenApiException.forbidden("企业邮箱与当前组织不匹配");
         }
-
-        Map<String, Object> tokenResp;
-        try {
-            HttpRequest req = HttpRequest.newBuilder(URI.create(tokenEndpoint))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "application/x-www-form-urlencoded")
-                    .header("Accept", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                throw DenApiException.unauthorized("OIDC 令牌换取失败，HTTP " + resp.statusCode());
-            }
-            tokenResp = parseMap(resp.body());
-        } catch (DenApiException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw DenApiException.unauthorized("OIDC 令牌换取异常：" + ex.getMessage());
-        }
-
-        String idToken = stringVal(tokenResp, "id_token");
-        Map<String, Object> claims = parseAndValidateIdTokenClaims(idToken, provider);
-        String email = stringVal(claims, "email");
-        if (StringUtils.isBlank(email) || !email.toLowerCase(Locale.ROOT).endsWith("@" + provider.getEmailDomain())) {
-            throw DenApiException.forbidden("OIDC 返回邮箱不属于当前企业绑定域名：" + provider.getEmailDomain());
-        }
-        String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
-        String displayName = StringUtils.defaultIfBlank(stringVal(claims, "name"), normalizedEmail.substring(0, normalizedEmail.indexOf('@')));
-
-        // 自动关联或创建用户与组织成员记录
-        DenUserEntity user = userDao.selectOne(new LambdaQueryWrapper<DenUserEntity>()
-                .eq(DenUserEntity::getEmail, normalizedEmail));
-        if (user == null) {
-            user = new DenUserEntity();
-            user.setId(UlidGenerator.nextId("usr"));
-            user.setEmail(normalizedEmail);
-            user.setDisplayName(displayName);
-            user.setStatus("active");
-            user.setActiveOrgId(provider.getOrganizationId());
-            userDao.insert(user);
-        }
-        DenOrganizationMemberEntity member = memberDao.selectOne(new LambdaQueryWrapper<DenOrganizationMemberEntity>()
-                .eq(DenOrganizationMemberEntity::getOrganizationId, provider.getOrganizationId())
-                .eq(DenOrganizationMemberEntity::getUserId, user.getId()));
-        if (member == null) {
-            member = new DenOrganizationMemberEntity();
-            member.setId(UlidGenerator.nextId("mem"));
-            member.setOrganizationId(provider.getOrganizationId());
-            member.setUserId(user.getId());
-            member.setRole("member");
-            member.setStatus("active");
-            memberDao.insert(member);
-        } else if (!"active".equals(member.getStatus())) {
-            throw DenApiException.forbidden("您的组织成员资格已被停用");
-        }
-
-        user.setActiveOrgId(provider.getOrganizationId());
-        userDao.updateById(user);
-        return authService.loginByVerifiedEmail(normalizedEmail, "web");
+        String name = StringUtils.left(stringVal(claims.getClaims(), "name"), 128);
+        return transactions.execute(status -> {
+            // 换码期间管理员可能已停用或更换身份源，签发前与保存配置共用组织锁。
+            organizations.lockPolicy(provider.getOrganizationId(), true);
+            requireSameRevision(requireEnabledOidc(providerId), stateData);
+            organizations.activateSsoMember(provider.getOrganizationId(), email, name);
+            return authService.loginByVerifiedEmail(email, "web");
+        });
     }
 
+    /** 配置变更使在途状态失效，旧版本未绑定 nonce 的请求也需要重新发起。 */
+    private void requireSameRevision(DenSsoProviderEntity provider, Map<String, String> state) {
+        if (!provider.getUpdateTime().toString().equals(state.get("revision")) || StringUtils.isBlank(state.get("nonce"))) {
+            throw DenApiException.unauthorized("企业登录配置已更新，请重新登录");
+        }
+    }
+
+    /** 未配置、已停用或仅预留的协议不得发起登录。 */
     private DenSsoProviderEntity requireEnabledOidc(String providerId) {
         DenSsoProviderEntity provider = ssoProviderDao.selectById(providerId);
         if (provider == null || !Boolean.TRUE.equals(provider.getEnabledFlag())) {
@@ -293,53 +256,7 @@ public class DenSsoService {
         return provider;
     }
 
-    private Map<String, Object> resolveOidcDiscovery(DenSsoProviderEntity provider) {
-        Map<String, Object> extra = parseMap(provider.getExtraConfigJson());
-        if (StringUtils.isNotBlank(stringVal(extra, "authorization_endpoint"))
-                && StringUtils.isNotBlank(stringVal(extra, "token_endpoint"))) {
-            return extra;
-        }
-        try {
-            URI uri = URI.create(provider.getIssuerUrl() + "/.well-known/openid-configuration");
-            HttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).GET().build();
-            HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() == 200) {
-                return parseMap(resp.body());
-            }
-        } catch (Exception ignored) {
-            // 回退 extraConfig
-        }
-        return extra;
-    }
-
-    private Map<String, Object> parseAndValidateIdTokenClaims(String idToken, DenSsoProviderEntity provider) {
-        if (StringUtils.isBlank(idToken)) {
-            throw DenApiException.unauthorized("OIDC 响应缺少 id_token");
-        }
-        String[] parts = idToken.split("\\.");
-        if (parts.length < 2) {
-            throw DenApiException.unauthorized("id_token 格式非法");
-        }
-        String payloadJson = new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8);
-        Map<String, Object> claims = parseMap(payloadJson);
-
-        String iss = stringVal(claims, "iss");
-        if (StringUtils.isBlank(iss) || !iss.replaceAll("/+$", "").equals(provider.getIssuerUrl())) {
-            throw DenApiException.unauthorized("id_token issuer 校验失败");
-        }
-        Object audObj = claims.get("aud");
-        boolean audMatched = provider.getClientId().equals(String.valueOf(audObj))
-                || (audObj instanceof List<?> list && list.contains(provider.getClientId()));
-        if (!audMatched) {
-            throw DenApiException.unauthorized("id_token audience 校验失败");
-        }
-        Object expObj = claims.get("exp");
-        if (expObj instanceof Number expNum && Instant.now().getEpochSecond() > expNum.longValue()) {
-            throw DenApiException.unauthorized("id_token 已过期");
-        }
-        return claims;
-    }
-
+    /** 对外只返回密钥是否已设置。 */
     private DenSsoProviderVO toSafeView(DenSsoProviderEntity e) {
         return DenSsoProviderVO.builder()
                 .id(e.getId())
@@ -349,19 +266,28 @@ public class DenSsoService {
                 .issuerUrl(e.getIssuerUrl())
                 .clientId(e.getClientId())
                 .hasClientSecret(StringUtils.isNotBlank(e.getClientSecretEnc()))
-                .extraConfig(parseMap(e.getExtraConfigJson()))
+                .extraConfig(publicOptions(e.getExtraConfigJson()))
                 .enforced(Boolean.TRUE.equals(e.getEnforcedFlag()))
                 .enabled(Boolean.TRUE.equals(e.getEnabledFlag()))
                 .updateTime(e.getUpdateTime())
                 .build();
     }
 
+    /** 历史配置也按公开字段返回，不把未知字段或嵌套对象带到浏览器。 */
+    private Map<String, Object> publicOptions(String config) {
+        Map<String, Object> options = new LinkedHashMap<>(parseMap(config));
+        options.entrySet().removeIf(entry -> !PUBLIC_OPTIONS.contains(entry.getKey()) || !(entry.getValue() instanceof String));
+        return options;
+    }
+
+    /** 生成单次使用的 URL 安全随机值。 */
     private String randomUrlSafe(int bytes) {
         byte[] buf = new byte[bytes];
         SECURE_RANDOM.nextBytes(buf);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(buf);
     }
 
+    /** 按 PKCE 的 S256 规则生成挑战值。 */
     private String sha256Base64Url(String input) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));
@@ -371,10 +297,12 @@ public class DenSsoService {
         }
     }
 
+    /** 按表单规则编码 OIDC 参数。 */
     private String urlEncode(String val) {
         return URLEncoder.encode(val, StandardCharsets.UTF_8);
     }
 
+    /** 序列化配置或单次登录状态。 */
     private String toJson(Object obj) {
         try {
             return objectMapper.writeValueAsString(obj);
@@ -383,15 +311,17 @@ public class DenSsoService {
         }
     }
 
+    /** 读取可选的身份源配置。 */
     private Map<String, Object> parseMap(String json) {
         if (StringUtils.isBlank(json)) return Map.of();
         try {
             return objectMapper.readValue(json, new TypeReference<>() {});
         } catch (Exception ex) {
-            return Map.of();
+            throw DenApiException.badRequest("invalid_sso_options", "企业身份源配置格式不正确");
         }
     }
 
+    /** 状态损坏时按缺失处理，后续检查会拒绝登录。 */
     private Map<String, String> parseStringMap(String json) {
         try {
             return objectMapper.readValue(json, new TypeReference<>() {});
@@ -400,6 +330,7 @@ public class DenSsoService {
         }
     }
 
+    /** 规范化可选文本字段。 */
     private String stringVal(Map<String, Object> map, String key) {
         if (map == null || map.get(key) == null) return null;
         return String.valueOf(map.get(key)).trim();

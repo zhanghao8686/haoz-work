@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,14 +39,20 @@ function bundledPackages(bundle) {
   for (const dir of directories) {
     const manifest = join(dir, 'package.json');
     if (!existsSync(manifest)) continue;
-    const { name, version, license } = JSON.parse(readFileSync(manifest, 'utf8'));
+    const { name, version, license, licenses } = JSON.parse(readFileSync(manifest, 'utf8'));
     const files = readdirSync(dir, { withFileTypes: true })
       .filter(file => file.isFile() && /^(?:licen[cs]e|copying|notice|copyright)(?:[._-][\w.-]+)?$/i.test(file.name))
       .map(file => file.name).sort();
     const text = files.map(file => readFileSync(join(dir, file), 'utf8').trim());
     if (name === '@novnc/novnc') text.push(...noVncNotices(dir, version));
     const key = name + '@' + version;
-    const label = typeof license === 'string' ? license : license?.type || 'REVIEW';
+    // 老包可能只提供单项 licenses 数组。khroma 仅有已逐字复核的随包正文，更新时重新确认。
+    const declared = license ?? (Array.isArray(licenses) && licenses.length === 1 ? licenses[0] : null);
+    let label = typeof declared === 'string' ? declared : declared?.type;
+    if (!label && key === 'khroma@2.1.0' && files.length === 1 && files[0] === 'license' &&
+        createHash('sha256').update(readFileSync(join(dir, 'license'))).digest('hex') ===
+        '66b333b0f66759a0b710459e03f7029abe17f4358114a128d2c972e642961b49') label = 'MIT';
+    if (!label?.trim() || label === 'REVIEW') throw new Error('请先复核分发许可 ' + key);
     if (/\b(?:AGPL|SSPL|BUSL|Remotion)\b|Affero General Public/i.test(label) || /^(?:@remotion\/|remotion$)/.test(name)) {
       throw new Error('请先复核分发许可 ' + key);
     }

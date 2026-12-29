@@ -26,6 +26,7 @@ import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationEntity;
 import com.haoz.openwork.den.module.org.domain.entity.DenOrganizationMemberEntity;
 import com.haoz.openwork.den.module.org.domain.entity.DenUserEntity;
 import com.haoz.openwork.den.module.org.service.DenOrganizationService;
+import com.haoz.openwork.den.module.sso.service.DenSsoPolicy;
 import lombok.RequiredArgsConstructor;
 import net.lab1024.sa.base.module.support.securityprotect.service.SecurityPasswordService;
 import org.apache.commons.lang3.StringUtils;
@@ -51,6 +52,7 @@ public class DenAuthService implements DenSessionResolver, DenSessionFacade {
 
     private static final int SESSION_TTL_DAYS = 30;
 
+    private final DenSsoPolicy ssoPolicy;
     private final DenUserDao userDao;
     private final DenOrganizationDao organizationDao;
     private final DenOrganizationMemberDao memberDao;
@@ -65,6 +67,7 @@ public class DenAuthService implements DenSessionResolver, DenSessionFacade {
     @Transactional(rollbackFor = Exception.class)
     public DenLoginVO loginWithPassword(String email, String rawPassword, String clientType) {
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
+        ssoPolicy.requireLocalLoginAllowed(normalizedEmail);
         DenUserEntity user = userDao.selectOne(new LambdaQueryWrapper<DenUserEntity>()
                 .eq(DenUserEntity::getEmail, normalizedEmail));
         if (user == null || !"active".equals(user.getStatus()) || StringUtils.isBlank(user.getPasswordHash())) {

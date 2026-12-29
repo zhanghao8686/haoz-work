@@ -17,6 +17,7 @@ class ReleaseInventoryTest(unittest.TestCase):
         self.jar.parent.mkdir(parents=True)
         with zipfile.ZipFile(self.jar, "w") as archive:
             archive.writestr("BOOT-INF/lib/demo-1.jar", b"sample")
+            archive.writestr("BOOT-INF/classes/application.yaml", "spring:\n  profiles:\n    active: 'prod'\n")
         self.index = {"demo-1.jar": ["org.test", "demo", "1", ["MIT"]]}
         self.head = "a" * 40
         self.admin = self.root / "admin-web/dist"
@@ -58,3 +59,15 @@ class ReleaseInventoryTest(unittest.TestCase):
         (self.client / "link").symlink_to(self.jar)
         with self.assertRaises(ValueError):
             inventory(self.root, self.head, self.index)
+
+    def test_production_profile(self):
+        """拒绝被原始模板覆盖、使用开发配置或缺少配置的生产 JAR。"""
+        for profile in ("@profiles.active@", "dev", None):
+            with self.subTest(profile=profile):
+                with zipfile.ZipFile(self.jar, "w") as archive:
+                    archive.writestr("BOOT-INF/lib/demo-1.jar", b"sample")
+                    if profile:
+                        archive.writestr("BOOT-INF/classes/application.yaml",
+                                         f"spring:\n  profiles:\n    active: '{profile}'\n")
+                with self.assertRaisesRegex(ValueError, "生产配置"):
+                    inventory(self.root, self.head, self.index)

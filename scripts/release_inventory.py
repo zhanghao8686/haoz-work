@@ -40,6 +40,12 @@ def java_libraries(jar, index):
     """逐个匹配 Spring Boot 内嵌 JAR，构建期依赖不计入发行包。"""
     components = []
     with zipfile.ZipFile(jar) as archive:
+        # 只接受本仓模板生成的生产配置，避免模板覆盖或误用开发环境。
+        config = "BOOT-INF/classes/application.yaml"
+        if archive.namelist().count(config) != 1 or not re.search(
+            rb"(?m)^spring:\r?\n  profiles:\r?\n    active: 'prod'\r?$", archive.read(config)
+        ):
+            raise ValueError("JAR 缺少有效的生产配置 spring.profiles.active")
         names = [p for p in archive.namelist() if p.startswith("BOOT-INF/lib/") and p.endswith(".jar")]
         if not names or len(names) != len(set(names)):
             raise ValueError("缺失或重复的 JAR 组件")

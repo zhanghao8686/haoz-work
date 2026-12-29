@@ -452,6 +452,33 @@ public class DenOrganizationService implements DenOrganizationFacade {
         if (existing != null) {
             return existing;
         }
+        return createUser(normalized, displayName, rawPassword);
+    }
+
+    /** 在已锁定组织策略的事务内办理首次 SSO 登录。已存在的邮箱只能使用本组织的有效成员身份。 */
+    public void activateSsoMember(String organizationId, String email, String displayName) {
+        var org = requireActiveOrganization(organizationId);
+        DenUserEntity user = findUserByEmail(email);
+        if (user == null) {
+            assertSeatAvailable(org);
+            user = createUser(email, displayName, null);
+            var member = new DenOrganizationMemberEntity();
+            member.setId(UlidGenerator.nextId("mem"));
+            member.setOrganizationId(organizationId);
+            member.setUserId(user.getId());
+            member.setRole("member");
+            member.setStatus("active");
+            member.setJoinedAt(LocalDateTime.now());
+            memberDao.insert(member);
+        } else {
+            requireActiveMembership(organizationId, user.getId());
+        }
+        user.setActiveOrgId(organizationId);
+        userDao.updateById(user);
+    }
+
+    /** 新账号统一使用规范化邮箱；并发同邮箱创建由唯一约束拦截，不接管其他组织账号。 */
+    private DenUserEntity createUser(String normalized, String displayName, String rawPassword) {
         DenUserEntity user = new DenUserEntity();
         user.setId(UlidGenerator.nextId("usr"));
         user.setEmail(normalized);

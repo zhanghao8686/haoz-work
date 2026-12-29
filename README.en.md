@@ -66,7 +66,7 @@ Review token usage by organization, date and model. To investigate a charge, use
 
 | Feature | What it covers |
 | --- | --- |
-| Accounts and desktop policies | Organizations, members, invitations, roles, passwords, email codes, OIDC sign-in and desktop callbacks. Administrators can set sandbox requirements, personal key restrictions and branding. |
+| Accounts and desktop policies | Organizations, members, invitations, roles, passwords, OIDC sign-in and desktop callbacks. The development flow generates and verifies email codes. Mail delivery is pending. Administrators can set sandbox requirements, personal key restrictions and branding. |
 | Knowledge and managed resources | Employees choose authorized collections or files and open cited passages. The server checks resource revisions, purposes and model routes. Access controls apply to questions, history and source views. |
 | Personal library and plugins | `/v1/me/library` returns items scoped to the organization and user. In legacy mode it also includes authorized plugins and MCP connections. Administrators can publish, archive, restore and grant access to plugins. |
 | Tool approvals | Requesters see pending actions in the conversation. Authorized reviewers can allow one use or deny the request. The admin console retains the decision history. |
@@ -289,6 +289,15 @@ docker compose -p haoz-prod --env-file .env -f deploy/docker-compose.prod.yml up
 ```
 
 Expose HTTPS only. Check `/admin/`, `/api/login/getCaptcha`, authenticated routes under `/admin/openwork/` and `/login`. Exercise the actual sign-in callback, code exchange, file upload and streaming through `/v1/kb/ask`. Verify the owner account and remove bootstrap passwords after installation.
+
+### Optional enterprise sign-in
+
+1. Verify control of the email domain. In production, set `openwork.sso.public-origin` in the read-only policy directory’s `application-prod.yaml` to the external HTTPS origin, such as `https://work.example.org`. Omit paths, credentials and query parameters. HTTP is limited to loopback in development.
+2. Set up the OIDC provider with enforcement off. Register the public origin followed by `/v1/auth/sso/oidc/{providerId}/callback` at your identity provider. Use `data.id` from the save response or `providerId` from discovery. The issuer must match exactly. Re-enter an existing client secret when changing the issuer, client or token endpoint.
+3. The default is RS256 with JWKS. Use authorization code, PKCE S256, nonce and a single audience. Require `sub`, `iat`, `exp`, `email` and boolean `email_verified=true`. Configured client secrets are sent in the token request form. Only for clients explicitly registered with HS256, set `extraConfig.id_token_signed_response_alg` to `HS256` via the admin API and use an independent high-entropy secret of at least 32 bytes. The token cannot switch algorithms.
+4. Enter a work email on the sign-in page and choose enterprise sign-in in the original tab. New accounts use one member seat. Existing accounts must already be active members of this organization. Verify the callback, sign-out, deactivation and recovery before enabling enforcement. Enforcement blocks new password and email-code sign-ins for the domain. Revoke existing sessions separately if needed.
+
+Accounts still rely on email matching. Review provider administration, domain ownership and email reuse. Validate multi-organization identities, email reassignment and vendor compatibility separately. SAML is a configuration placeholder.
 
 ### Inference and retention
 

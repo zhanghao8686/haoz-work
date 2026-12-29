@@ -1,6 +1,7 @@
 package com.haoz.openwork.den.module.auth.service;
 
 import com.haoz.openwork.common.exception.DenApiException;
+import com.haoz.openwork.den.module.sso.service.DenSsoPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -28,6 +29,7 @@ public class DenEmailOtpService {
     private static final Duration RATE_LIMIT_TTL = Duration.ofSeconds(60);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
+    private final DenSsoPolicy ssoPolicy;
     private final StringRedisTemplate stringRedisTemplate;
 
     /**
@@ -38,6 +40,7 @@ public class DenEmailOtpService {
      */
     public String sendOtp(String email) {
         String normalized = normalizeEmail(email);
+        ssoPolicy.requireLocalLoginAllowed(normalized);
         String rlKey = OTP_RL_PREFIX + normalized;
         Boolean allowed = stringRedisTemplate.opsForValue().setIfAbsent(rlKey, "1", RATE_LIMIT_TTL);
         if (!Boolean.TRUE.equals(allowed)) {
@@ -57,6 +60,7 @@ public class DenEmailOtpService {
      */
     public void verifyAndConsume(String email, String otp) {
         String normalized = normalizeEmail(email);
+        ssoPolicy.requireLocalLoginAllowed(normalized);
         if (StringUtils.isBlank(otp)) {
             throw DenApiException.unauthorized("请输入邮箱验证码");
         }

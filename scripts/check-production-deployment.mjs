@@ -108,6 +108,17 @@ test('管理接口不落入静态回退，问答独立关闭缓冲、缓存和�
   assert.doesNotMatch(prod, /pattern:.*%(?:r|q|U)/);
 });
 
+test('只允许设备中继端点升级为 WebSocket，派发流不经代理缓冲', () => {
+  const nginx = read('deploy/nginx/haoz-work.conf');
+  const upgrade = nginx.match(/map "\$uri:\$http_upgrade" \$relay_upgrade\s*{([^}]+)}/)?.[1] ?? '';
+  assert.deepEqual(upgrade.trim().split(/\s+/), ['default', '"";', '"/v1/relay/ws:websocket"', 'websocket;']);
+  assert.match(nginx, /map \$relay_upgrade \$relay_connection\s*{\s*default "";\s*websocket upgrade;\s*}/);
+  assert.match(nginx, /proxy_http_version 1\.1;/);
+  assert.match(nginx, /proxy_set_header Upgrade \$relay_upgrade;/);
+  assert.match(nginx, /proxy_set_header Connection \$relay_connection;/);
+  assert.match(nginx, /location \/v1\/relay\/devices\/\s*{[^}]*proxy_buffering off;/);
+});
+
 test('企业版不继承上游自动发布配置', () => {
   for (const variant of ['enterprise', 'haoz']) {
     assert.match(read(`client/apps/desktop/electron-builder.${variant}.yml`), /^publish: null$/m);

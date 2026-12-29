@@ -10,7 +10,25 @@ import { fileURLToPath } from "node:url";
 const desktop = fileURLToPath(new URL("../", import.meta.url)).replace(/[\\/]$/, "");
 const builder = createRequire(createRequire(import.meta.url).resolve("electron-builder"));
 const { getConfig } = builder("app-builder-lib/out/util/config/config");
-const { getMainFileMatchers } = builder("app-builder-lib/out/fileMatcher");
+const { getMainFileMatchers, getNodeModuleFileMatcher } = builder("app-builder-lib/out/fileMatcher");
+const { verifyUnusedDependencyFiles } = createRequire(import.meta.url)("./electron-after-pack.cjs");
+
+// 普通依赖和预先整理的运行时依赖使用不同过滤器，归档完成后还要复核最终路径。
+function checkDependencyFiles(matcher, prefix) {
+  const accept = matcher.createFilter();
+  const regularFile = statSync(path.join(desktop, "package.json"));
+  const samples = ["pkg/test/input.json", "pkg/tests/index.js", "pkg/__tests__/case.ts", "pkg/testdata/fixture.txt",
+    "@openwork/computer-use/native/Tests/ExampleTests/InputTests.swift",
+    "@openwork/computer-use/approval.test.mjs", "pkg/src/adapter.spec.ts"];
+  for (const file of samples) {
+    assert.equal(accept(path.join(matcher.from, prefix, file), regularFile), false, file);
+    assert.throws(() => verifyUnusedDependencyFiles(new Set(["/node_modules/" + file])), /never loads/);
+  }
+  for (const file of ["pkg/LICENSE", "pkg/dist/index.js", "pkg/test-utils.mjs", "pkg/dist/contest.js"]) {
+    assert.equal(accept(path.join(matcher.from, prefix, file), regularFile), true, file);
+    assert.doesNotThrow(() => verifyUnusedDependencyFiles(new Set(["/node_modules/" + file])));
+  }
+}
 
 /** 模拟打包器逐级过滤目录，检查实际合并的包含和排除规则。 */
 function includedFiles(directory, accept) {
@@ -57,6 +75,8 @@ for (const flavor of ["haoz", "enterprise"]) {
       const info = { projectDir: desktop, buildResourcesDir: "build", config, debugLogger: { isEnabled: false } };
       const matchers = getMainFileMatchers(desktop, path.join(desktop, "dest"), name => name,
         config[os] ?? {}, { info }, path.join(desktop, "dist-electron"), false);
+      checkDependencyFiles(getNodeModuleFileMatcher(desktop, path.join(desktop, "dest"), name => name, config[os] ?? {}, info), "node_modules");
+      checkDependencyFiles(matchers.find(m => m.from === path.join(desktop, ".electron-runtime", "node_modules")), "");
       const files = matchers.filter(m => m.from === desktop)
         .flatMap(m => includedFiles(path.join(desktop, "electron"), m.createFilter()));
       assert.ok(files.includes(path.join("electron", "main.mjs")));

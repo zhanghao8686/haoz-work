@@ -43,7 +43,15 @@ async function archiveWritten(archive) {
   }
 }
 
-async function fixture(t, { omit = [], helperModule = "microsandbox", aliases = false } = {}) {
+// 使用服务端的编译器生成动态导入，避免手写 JS 与打包产物再次偏离。
+function compileServerModule(source) {
+  const ts = createRequire(new URL("../../server/package.json", import.meta.url))("typescript");
+  const { compilerOptions } = JSON.parse(readFileSync(resolve(here, "../../server/tsconfig.json"), "utf8"));
+  const { options } = ts.convertCompilerOptionsFromJson(compilerOptions, resolve(here, "../../server"));
+  return ts.transpileModule(source, { fileName: "runtime.mts", compilerOptions: options }).outputText;
+}
+
+async function fixture(t, { omit = [], helperModule = "microsandbox", aliases = false, compile = false, extraImport = "" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "packaged-sandbox-boundary-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const source = join(root, "input");
@@ -66,6 +74,11 @@ async function fixture(t, { omit = [], helperModule = "microsandbox", aliases = 
     [firmware]: "firmware fixture",
     [addon]: "addon fixture",
   };
+  if (compile) {
+    for (const file of ["server/dist/local-sandbox-runtime.js", "server/dist/packaged-sandbox-assets.js"]) {
+      files[file] = compileServerModule(files[file] + extraImport);
+    }
+  }
   for (const [file, content] of Object.entries(files)) if (!omit.includes(file)) write(source, file, content);
   if (aliases) {
     symlinkSync("ipaddr.js", join(source, "node_modules/ipaddr-alias.js"), "dir");
@@ -114,6 +127,21 @@ test("ASAR extraction resolves directory aliases and module file links inside th
 test("actual packaged ASAR graph resolves lazy adapter and SDK without checkout node_modules", async (t) => {
   const { archive, entries } = await fixture(t);
   assert.doesNotThrow(() => verifyPackagedSandboxDependencies(archive, entries, context));
+});
+
+test("服务端编译后的动态导入能在独立 ASAR 内解析适配器和 SDK", async (t) => {
+  const { archive, entries } = await fixture(t, { compile: true });
+  assert.doesNotThrow(() => verifyPackagedSandboxDependencies(archive, entries, context));
+});
+
+test("编译后的文件 URL 导入仍要求 SDK 实际随包交付", async (t) => {
+  const { archive, entries } = await fixture(t, { compile: true, helperModule: "@fixture/missing-image-sdk" });
+  assert.throws(() => verifyPackagedSandboxDependencies(archive, entries, context), /cannot resolve @fixture\/missing-image-sdk imported by server\/dist\/packaged-sandbox-assets.js/);
+});
+
+test("编译器包装的未知运行时路径仍会终止打包", async (t) => {
+  const { archive, entries } = await fixture(t, { compile: true, extraImport: "export const loadExtra = name => import(name);" });
+  assert.throws(() => verifyPackagedSandboxDependencies(archive, entries, context), /unresolved dynamic import/);
 });
 
 test("package boundary includes the image helper's dynamically resolved SDK", async (t) => {

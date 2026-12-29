@@ -194,6 +194,7 @@ function verifyUnusedDependencyFiles(packagedFiles) {
   }
   const unused = [...packagedFiles].filter((entry) =>
     /\.[cm]?[jt]s\.map$|\.d\.[cm]?ts$/.test(entry)
+    || /\/(?:test|tests|__tests__|testdata)(?:\/|$)|\.(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/i.test(entry)
     || /\/typescript\/(?:bin|lib\/(?!typescript\.js$)[^/]+)(?:\/|$)/.test(entry)
     || /\/better-sqlite3\/(?:deps|src)(?:\/|$)/.test(entry));
   if (unused.length > 0) {

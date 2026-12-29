@@ -15,6 +15,9 @@ files:
   - "!node_modules/@openwork/types/{src,tsconfig*.json,tsup.config.ts}"
   # The Swift helper ships under helpers; its build cache is checkout-only.
   - "!node_modules/@openwork/computer-use/native/.build"
+  # 同时过滤自动收集的依赖和下方单独复制的运行时依赖。
+  - &noTestFolders "!**/{test,tests,Tests,__tests__,testdata}{,/**/*}"
+  - &noTestFiles "!**/*.{test,spec}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}"
   # Only a debugger or a compiler reads these, and nothing here runs one.
   # The staged copy below repeats each rule so it cannot bring them back.
   - &noSourceMaps "!**/*.{js,cjs,mjs,ts,cts,mts}.map"
@@ -26,7 +29,7 @@ files:
   - "!**/better-sqlite3/{deps,src}"
   - from: .electron-runtime/node_modules
     to: node_modules
-    filter: ["**/*", *noSourceMaps, *noTypeDeclarations, *noTypeScriptTools]
+    filter: ["**/*", *noTestFolders, *noTestFiles, *noSourceMaps, *noTypeDeclarations, *noTypeScriptTools]
 extraResources:
   - from: ../../../licenses
     to: legal/licenses

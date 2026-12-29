@@ -8,6 +8,24 @@ const builtins = new Set(builtinModules.flatMap((name) => [name, `node:${name}`]
 // the isolated packaged tree, never through this require function.
 const { parse } = createRequire(new URL("../../server/package.json", import.meta.url))("acorn");
 
+// TypeScript 给动态导入加上后缀转换。包名和文件 URL 不参与转换，仍需在归档内逐项解析。
+function importSpecifier(source, constants) {
+  const rewritten = source.type === "CallExpression" && source.callee.type === "Identifier"
+    && source.callee.name === "__rewriteRelativeImportExtension"
+    && (source.arguments.length === 1 || (source.arguments.length === 2 && typeof source.arguments[1].value === "boolean"));
+  const argument = rewritten ? source.arguments[0] : source;
+  const urlImport = argument.type === "MemberExpression" && !argument.computed && argument.property.name === "href"
+    && argument.object.type === "CallExpression" && argument.object.callee.name === "pathToFileURL"
+    && argument.object.arguments[0]?.type === "Identifier";
+  const target = urlImport ? argument.object.arguments[0] : argument;
+  const value = target.type === "Identifier" ? constants.get(target.name) : target.value;
+  // 相对路径的实际后缀可能改变，不能把原始字符串当成最终加载目标。
+  if (typeof value !== "string" || (rewritten && /^\.\.?\//.test(value))) {
+    throw new Error("Packaged sandbox graph has an unresolved dynamic import; declare its runtime dependency explicitly.");
+  }
+  return value;
+}
+
 function importedSpecifiers(source) {
   const imports = [];
   const constants = new Map();
@@ -35,11 +53,7 @@ function importedSpecifiers(source) {
   function visit(node) {
     if (!node || typeof node !== "object") return;
     if (["ImportDeclaration", "ExportNamedDeclaration", "ExportAllDeclaration", "ImportExpression"].includes(node.type) && node.source) {
-      const urlImport = node.source.type === "MemberExpression" && node.source.property.name === "href" && node.source.object.type === "CallExpression"
-        && node.source.object.callee.name === "pathToFileURL" && node.source.object.arguments[0]?.type === "Identifier";
-      const value = node.source.type === "Identifier" ? constants.get(node.source.name) : urlImport ? constants.get(node.source.object.arguments[0].name) : node.source.value;
-      if (typeof value !== "string") throw new Error("Packaged sandbox graph has an unresolved dynamic import; declare its runtime dependency explicitly.");
-      imports.push(value);
+      imports.push(importSpecifier(node.source, constants));
     }
     if (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "require") {
       const value = node.arguments[0]?.value;

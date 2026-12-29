@@ -4,6 +4,12 @@ import { test } from 'node:test';
 
 const workflow = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
 
+test('安装固定版本的 Helm 时必须验证下载摘要', () => {
+  const helm = workflow.split('uses: azure/setup-helm@')[1]?.split('\n      - ')[0];
+  assert.ok(helm?.includes('version: v3.17.3'));
+  assert.ok(helm.includes('checksum-policy: required'));
+});
+
 test('PR 分别执行测试失败、整模块缺报和 Web 缺件的阻断验证', () => {
   for (const command of ['node --test scripts/ci.test.mjs',
     'python3 -B -m unittest discover -s scripts -p test_backend_reports.py',

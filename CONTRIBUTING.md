@@ -10,7 +10,7 @@
 
 | 用途 | 准备项 |
 |---|---|
-| 公共工具 | Git、Bash、Python 3.9+、OpenSSL、Docker 与 Compose v2、Gitleaks 8.24.3 |
+| 公共工具 | Git、Bash、Python 3.9+、OpenSSL、Docker 与支持 `!override` 的 Compose v2、Gitleaks 8.24.3 |
 | 后端 | JDK 17、Maven 3.9+ |
 | Web | Node.js 24.22.1、Corepack、管理端 `pnpm@10.33.2`、员工端 `pnpm@11.4.0` |
 | 员工端检查 | Bun 1.4.5、Helm 3.17.3、与 [client/constants.json](./client/constants.json) 一致的 OpenCode v1.18.33。将当前平台的 `opencode` 放在 PATH 中 |
@@ -28,7 +28,7 @@ node scripts/ci.mjs --all --base origin/main
 
 - 两端按锁文件安装，Web 检查跳过依赖安装脚本。公共许可检查读取员工端实际依赖，单独验证后端时也会安装员工端依赖。桌面原生打包有独立的安装及签名要求。
 - 后端使用临时 PG17 与 Redis，不需要现有账号或库。生产打包会清理各模块的 `target`，请勿在同一目录同时运行开发服务或其他构建。测试报告需要留存时，单独执行 [隔离回归](./scripts/test-backend-isolated.sh) 并在脱敏后保存。
-- 员工端执行本地侧车 E2E，不要求外部模型账号。生产编排只操作临时项目。完整验证的最后一步会检查两端 Web 与后端 JAR。
+- 员工端执行本地侧车 E2E，不要求外部模型账号。生产编排只操作临时项目。全量验证会检查两端 Web 与后端 JAR，并用生产运行层实测 HTTPS 首装和重启。
 - 出错时按日志中的步骤单独复跑。[README 的验收章节](./README.md#验收) 列出各模块命令。侧车问题可在 `client/` 运行 `pnpm run test:e2e`。不要直接粘贴会话、终端输出、原文或完整请求。
 
 ## 提交改动
@@ -49,3 +49,10 @@ python3 scripts/release_inventory.py --bom .tmp/haoz-work.cdx.json --verify "$AP
 ```
 
 请保留随包许可及第三方声明，单独评估镜像基础层、桌面原生二进制、字体与素材。维护者应在发行记录中逐项注明告警涉及的组件、实际制品、复核人、结论和处置。摘要比对不能证明签名身份，也不能代替许可审查。
+
+
+## 复跑本机 HTTPS 演练
+
+有生产 JAR 和管理端 Web 构建结果后，可运行 `python3 scripts/production_smoke.py`。脚本为新 Compose 项目创建临时证书、管理员和首个组织，仅在回环地址开放一个随机 HTTPS 端口。它使用生产 Dockerfile 的最后一个阶段，复用当前制品，验证登录和管理 API，然后撤下引导配置重建服务。演练结束清理本轮镜像、容器和卷。
+
+构建层联网安装、受信任域名、真实身份源、生产收件和签名镜像需要在实际交付环境另验。不要在真实数据卷上执行首装操作。

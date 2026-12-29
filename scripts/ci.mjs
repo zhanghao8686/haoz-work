@@ -106,6 +106,7 @@ function verify() {
   if (selected.length === groups.length) {
     console.log(run('CycloneDX 清单与实包复核', 'python3',
       ['scripts/release_inventory.py', '--maven', '.tmp/maven-index.json']).trim());
+    console.log(run('HTTPS 首装与重启', 'python3', ['scripts/production_smoke.py']).trim());
   }
   if (git('rev-parse', 'HEAD') !== head) throw new Error('检查期间提交发生变化');
   console.log('检查通过 ' + head);

@@ -67,11 +67,11 @@ public class DenBetterAuthCompatController {
         if (form == null || StringUtils.isBlank(form.getEmail())) {
             throw DenApiException.badRequest("invalid_email", "请填写工作邮箱");
         }
-        emailOtpService.sendOtp(form.getEmail());
+        String message = emailOtpService.sendOtp(form.getEmail());
         return DenSimpleOkVO.builder()
                 .ok(true)
                 .success(true)
-                .message("验证码已发送，5 分钟内有效")
+                .message(message)
                 .build();
     }
 

@@ -45,6 +45,7 @@ class DenCompatAuthTest {
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
 
+    /** 普通密码和开发态验证码保持身份契约，错误码不得偶然与随机值相同。 */
     @Test
     void signInEmailSignOutAndEmailOtpFlow() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
@@ -67,7 +68,8 @@ class DenCompatAuthTest {
             mockMvc.perform(post("/api/auth/sign-out")
                             .header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.ok").value(true));
+                    .andExpect(jsonPath("$.ok").value(true))
+                    .andExpect(jsonPath("$.message").value("已退出登录"));
 
             mockMvc.perform(get("/v1/me")
                             .header("Authorization", "Bearer " + token))
@@ -84,21 +86,22 @@ class DenCompatAuthTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"email\":\"" + email + "\",\"type\":\"sign-in\"}"))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.ok").value(true));
+                    .andExpect(jsonPath("$.ok").value(true))
+                    .andExpect(jsonPath("$.message").value("开发环境仅模拟验证码，不发送邮件"));
 
             mockMvc.perform(post("/api/auth/email-otp/send-verification-otp")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"email\":\"" + email + "\",\"type\":\"sign-in\"}"))
                     .andExpect(status().isTooManyRequests());
 
+            String otp = stringRedisTemplate.opsForValue().get("openwork:den:otp:code:" + email);
+            assertThat(otp).hasSize(6);
+            String wrong = "000000".equals(otp) ? "111111" : "000000";
             // 5. 错误 OTP 返回 401；正确 OTP 登录成功并签发新会话令牌
             mockMvc.perform(post("/api/auth/email-otp/verify-email")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"email\":\"" + email + "\",\"otp\":\"000000\"}"))
+                            .content("{\"email\":\"" + email + "\",\"otp\":\"" + wrong + "\"}"))
                     .andExpect(status().isUnauthorized());
-
-            String otp = stringRedisTemplate.opsForValue().get("openwork:den:otp:code:" + email);
-            assertThat(otp).hasSize(6);
 
             MvcResult otpRes = mockMvc.perform(post("/api/auth/email-otp/verify-email")
                             .contentType(MediaType.APPLICATION_JSON)

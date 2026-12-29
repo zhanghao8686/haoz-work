@@ -38,22 +38,23 @@ spring:
           min-idle: 10
           max-idle: 50
           max-wait: 30000ms
-  # 邮件，置以SSL的方式发送, 这个需要使用这种方式并且端口是465
+  # SMTP 默认使用隐式 TLS。没有显式配置时不访问第三方邮件服务。
   mail:
-    host: smtp.163.com
-    port: 465
-    username: lab1024@163.com
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
     test-connection: false
     properties:
       mail:
         smtp:
           auth: true
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 10000
           ssl:
             enable: true
-            socketFactory:
-              class: com.sun.mail.util.MailSSLSocketFactory
-              fallback: false
+            checkserveridentity: true
         debug: false
 
   # json序列化相关配置

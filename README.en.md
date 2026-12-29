@@ -66,7 +66,7 @@ Review token usage by organization, date and model. To investigate a charge, use
 
 | Feature | What it covers |
 | --- | --- |
-| Accounts and desktop policies | Organizations, members, invitations, roles, passwords, OIDC sign-in and desktop callbacks. The development flow generates and verifies email codes. Mail delivery is pending. Administrators can set sandbox requirements, personal key restrictions and branding. |
+| Accounts and desktop policies | Organizations, members, invitations, roles, passwords, OIDC sign-in and desktop callbacks. Optional SMTP codes are off by default in production. Administrators can set sandbox requirements, personal key restrictions and branding. |
 | Knowledge and managed resources | Employees choose authorized collections or files and open cited passages. The server checks resource revisions, purposes and model routes. Access controls apply to questions, history and source views. |
 | Personal library and plugins | `/v1/me/library` returns items scoped to the organization and user. In legacy mode it also includes authorized plugins and MCP connections. Administrators can publish, archive, restore and grant access to plugins. |
 | Tool approvals | Requesters see pending actions in the conversation. Authorized reviewers can allow one use or deny the request. The admin console retains the decision history. |
@@ -289,6 +289,12 @@ docker compose -p haoz-prod --env-file .env -f deploy/docker-compose.prod.yml up
 ```
 
 Expose HTTPS only. Check `/admin/`, `/api/login/getCaptcha`, authenticated routes under `/admin/openwork/` and `/login`. Exercise the actual sign-in callback, code exchange, file upload and streaming through `/v1/kb/ask`. Verify the owner account and remove bootstrap passwords after installation.
+
+### Optional email codes
+
+Production requests and verification return HTTP 503 until configured. Set `MAIL_HOST`, `MAIL_PORT` (default 465), `MAIL_USERNAME` (the sender address) and `MAIL_PASSWORD` in the separate environment file. Set `OPENWORK_AUTH_OTP_ENABLED=true` and recreate the backend. The default transport uses implicit TLS with certificate and hostname verification. Development simulates codes when delivery is off.
+
+Verify receipt in an active employee’s test inbox. Requests are limited to one per address per 60 seconds. Codes expire after five minutes or five incorrect attempts. SMTP rejection returns 503. Unknown accounts get the same acknowledgment as accepted requests to protect the employee directory. Confirm actual receipt, bounce handling, outbound rate limits and the client flow before rollout.
 
 ### Optional enterprise sign-in
 

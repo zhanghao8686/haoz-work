@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -60,6 +61,7 @@ class DenOidcSsoTest {
     @Autowired private DenOrganizationFacade organizations;
     @Autowired private DenSsoService sso;
     @Autowired private DenEmailOtpService otp;
+    @Autowired private StringRedisTemplate redis;
 
     private static final String CLIENT = "test-work-client";
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
@@ -304,7 +306,8 @@ class DenOidcSsoTest {
     /** 强制单点登录同时约束密码、验证码和兼容登录入口。 */
     @Test
     void enforcesSsoAcrossLocalLoginMethods() throws Exception {
-        String code = otp.sendOtp(owner);
+        otp.sendOtp(owner);
+        String code = redis.opsForValue().get("openwork:den:otp:code:" + owner);
         form.setEnforced(true);
         sso.saveProvider(orgId, form, "admin");
         for (String path : List.of("/v1/auth/login", "/api/auth/sign-in/email", "/api/auth/email-otp/verify-email",

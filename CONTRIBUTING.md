@@ -62,3 +62,20 @@ python3 scripts/release_inventory.py --bom .tmp/haoz-work.cdx.json --verify "$AP
 `python3 scripts/restore_drill.py` 在无外网的两个临时 PG17 实例中演练。源库使用合成样本，冻结写入后执行冷备，销毁源实例后才创建目标库。目标实例只创建必要角色，依靠归档还原库及其权限，不运行首次安装 SQL。导入连接临时允许写入，复核时重新连接并检查默认只读。脚本对照四个 schema 的表内容、权限、序列、原件、定位清单、策略与内存中单独持有的三类演练密钥，注入差异后销毁隔离副本。
 
 脚本只处理本轮生成的数据，不能用于备份真实部署。本机测得的秒数不作为生产恢复承诺。实际恢复还需从独立托管处取回对应密钥并验证解密，核对最近的撤权、删除和停用记录，验证引用与未决用量。核对期间隔离外发、重试和旧会话。发现差异时保留现场并暂停开放。
+
+## 汇总试点数据
+
+由获准人员将一个试点批次的观测值脱敏为 JSONL，通过标准输入交给 `node scripts/pilot-metrics.mjs`。一次处理一个有限批次，统计需要在内存中保留样本。以下是合成数据。
+
+```bash
+node scripts/pilot-metrics.mjs <<'SAMPLES'
+{"scenario":"A08","run":"r1","stage":"first_token","ms":345,"ok":true}
+{"scenario":"A08","run":"r1","stage":"turn","ms":1200,"ok":true,"attempts":1}
+{"scenario":"A08","run":"r1","attempt":"q1","state":"reconciled","tokens":240,"currency":"CNY","cost":"0.012345"}
+SAMPLES
+```
+
+- 场景为 A02 定向可用、A08 查证原文、A07 更新与撤回、A03 模板、A05 技能或 A06 完成核对。运行号 `run` 和调用编号 `attempt` 必须用批次内唯一的脱敏别名，只允许字母、数字、下划线与短横线。不要传入提示词、真实标识、邮件或请求头。
+- 每次运行每个阶段保留一条计时。阶段可取 `ingest` 入库、`retrieve` 检索、`first_token` 首字、`turn` 整轮、`sync` 同步、`revoke` 撤权。使用整数毫秒。符合预期的拒绝访问记作成功。整轮另填独立核对的模型调用次数 `attempts`，包括重试。
+- 每次调用只提供最终状态。币种为三位大写代码，金额用至多六位小数的字符串。已对账用 `reconciled`，估算用 `estimated`，确认免费用 `confirmed_free` 和零金额。待核实的 `unverified`、`unmetered`、`unpriced` 金额填 `null`，未知 Token 数也填 `null`。
+- 耗时包含失败样本，P95 取升序第 ⌈0.95 × 样本数⌉ 项，错误率以 0 到 1 表示。缺场景、未观测阶段和整轮调用次数不符分别看 `missingScenarios`、`missingStages`、`unmatchedRuns`。结合场景适用性检查缺口，未核定目标时只报告观测值。

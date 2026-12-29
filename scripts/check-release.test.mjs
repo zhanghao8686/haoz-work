@@ -1,9 +1,21 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { checkImages, unexpectedFiles, verifyWeb } from './check-release.mjs';
+import { checkImages, unexpectedFiles, verifyRuntimeLibraries, verifyWeb } from './check-release.mjs';
 import { cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+test('生产 JAR 拒绝测试框架和调试代理，保留业务依赖及文件名相近的正常库', () => {
+  const libs = ['spring-boot-test-3.5.4', 'spring-boot-test-autoconfigure-3.5.4', 'spring-test-6.2.9',
+    'junit-jupiter-api-5.12.2', 'junit-platform-engine-1.12.2', 'mockito-core-5.17.0',
+    'assertj-core-3.27.3', 'byte-buddy-agent-1.17.6'];
+  const runtime = ['BOOT-INF/lib/byte-buddy-1.17.6.jar', 'BOOT-INF/lib/spring-boot-3.5.4.jar'];
+  verifyRuntimeLibraries(runtime);
+  for (const lib of libs) {
+    assert.throws(() => verifyRuntimeLibraries([...runtime, 'BOOT-INF/lib/' + lib + '.jar']), /测试依赖/);
+  }
+  assert.throws(() => verifyRuntimeLibraries([]), /运行依赖/);
+});
 
 test('即使后续删除也检查发布历史的凭据、私钥、编辑器文件和产物', () => {
   const files = ['.env', 'client/.env.local', 'docs/a.key.pem', 'nested/.DS_Store', 'admin-web/dist/app.js',

@@ -28,6 +28,20 @@
             <version>${project.parent.version}</version>
         </dependency>
 
+        <!-- 集成测试由本模块执行，测试框架不能经 sa-base 传入生产包。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+            <!-- 测试与运行都沿用 sa-base 的 Log4j2，避免引入反向日志桥。 -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
     </dependencies>
 
     <build>

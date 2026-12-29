@@ -55,6 +55,14 @@ export function verifyWeb(dir) {
   if (!/^.+@\d+\.\d+\.\d+/m.test(packages) || /^(?:\[REVIEW\]|REVIEW)$/m.test(packages)) throw new Error('依赖许可待核实');
 }
 
+// 检查 Spring Boot 真正打入的库，防止测试工具通过其他模块的传递依赖重新进入生产包。
+export function verifyRuntimeLibraries(entries) {
+  const libraries = entries.filter(name => /^BOOT-INF\/lib\/[^/]+\.jar$/.test(name));
+  if (!libraries.length) throw new Error('生产 JAR 缺少运行依赖');
+  const testLibrary = /^BOOT-INF\/lib\/(?:spring-(?:boot-)?(?:starter-)?test|junit|mockito|assertj|awaitility|hamcrest|opentest4j|jsonassert|xmlunit|byte-buddy-agent)-/;
+  if (libraries.some(name => testLibrary.test(name))) throw new Error('生产 JAR 夹带测试依赖');
+}
+
 // 子进程的原始输出可能含本机配置或会话值，失败时仅汇报步骤。
 function run(label, command, args, capture = false) {
   try {
@@ -106,6 +114,7 @@ function main() {
     const jar = resolve(values.jar);
     if (!existsSync(jar) || !jar.endsWith('.jar')) throw new Error('找不到应用 JAR');
     const names = run('JAR 文件列表', 'jar', ['tf', jar], true).split(/\r?\n/);
+    verifyRuntimeLibraries(names);
     for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md', ...readdirSync(join(root, 'licenses')).map(n => 'licenses/' + n)]) {
       if (!names.includes('META-INF/haoz/' + file)) throw new Error('应用 JAR 缺少 ' + file);
     }

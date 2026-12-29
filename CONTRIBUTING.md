@@ -42,6 +42,8 @@ node scripts/ci.mjs --all --base origin/main
 
 全量检查结束后，在同一检出的 `.tmp/haoz-work.cdx.json` 查看 CycloneDX 1.6 清单。它记录提交、生产 JAR 内的实际组件、两端 Web 实际入包的依赖、许可名称和逐文件 SHA-256。Web 目录摘要取相对路径排序后的文件清单计算。临时的 `.tmp/maven-index.json` 只用于构建期匹配，不随包发布。
 
+生产 JAR 的检查会读取实际打包的依赖。JUnit、Mockito、Spring 测试组件和测试代理等只能用于测试。遇到此类阻断时，用 Maven 的 `dependency:tree` 追溯引入路径，在实际使用它的模块声明 `test` 作用域，再重新打包。
+
 交付时将三个制品放回对应提交的构建路径。通过独立可信渠道取得清单摘要，使用以下命令离线复核。不要从待验文件本身取摘要作为信任依据。
 
 ```bash

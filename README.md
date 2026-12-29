@@ -1,6 +1,6 @@
 # Haoz Work
 
-**简体中文** · [English](./README.en.md) · [MIT](./LICENSE) · [系统架构](#系统架构)
+**简体中文** · [English](./README.en.md) · [MIT](./LICENSE) · [系统架构](#系统架构) · [贡献指南](./CONTRIBUTING.md) · [安全报告](./SECURITY.md)
 
 **可私有化部署的企业 AI 工作台。** 员工在同一个对话里查制度、填模板、核对材料，管理员决定谁能用哪些资料和模型，并查看每次调用的费用。
 
@@ -331,7 +331,7 @@ pnpm --dir admin-web run typecheck
 pnpm --dir admin-web run build:prod
 ```
 
-后端回归需要 Bash、Docker、OpenSSL、JDK 和 Maven。在本机 Docker 中运行[隔离测试脚本](./scripts/test-backend-isolated.sh)，无需准备 `.env` 或已有测试库。脚本为本轮创建 PG17 和 Redis，端口仅绑定回环地址，初始化四个 schema，跑完测试回收临时容器和知识目录。模块报告保留在各自的 `target/surefire-reports/`，分享前请脱敏。依赖已缓存时可以加 `--offline`。
+后端回归需要 Bash、Docker、OpenSSL、Python 3.9+、JDK 和 Maven。在本机 Docker 中运行[隔离测试脚本](./scripts/test-backend-isolated.sh)，无需准备 `.env` 或已有测试库。脚本为本轮创建 PG17 和 Redis，端口仅绑定回环地址，初始化四个 schema，跑完测试回收临时容器和知识目录。模块报告保留在各自的 `target/surefire-reports/`，分享前请脱敏。依赖已缓存时可以加 `--offline`。
 
 ```bash
 scripts/test-backend-isolated.sh

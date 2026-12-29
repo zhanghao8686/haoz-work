@@ -1,6 +1,6 @@
 # Haoz Work
 
-[简体中文](./README.md) · **English** · [MIT](./LICENSE) · [Architecture](#architecture)
+[简体中文](./README.md) · **English** · [MIT](./LICENSE) · [Architecture](#architecture) · [Contributing](./CONTRIBUTING.md) · [Security](./SECURITY.md)
 
 **A self-hosted AI workspace for teams.** Employees can look up policies, fill in templates and check documents in one conversation. Administrators control access to sources and models and can trace the cost of individual requests.
 
@@ -331,7 +331,7 @@ pnpm --dir admin-web run typecheck
 pnpm --dir admin-web run build:prod
 ```
 
-Use Bash, local Docker, OpenSSL, a JDK and Maven to run the [isolated backend suite](./scripts/test-backend-isolated.sh). It needs no `.env` or existing database. The script starts disposable PG17 and Redis containers on loopback ports, initializes the four schemas and cleans up the containers and temporary knowledge directory on exit. Redact module reports in `target/surefire-reports/` before sharing. Use `--offline` with a populated Maven cache.
+Use Bash, local Docker, OpenSSL, Python 3.9+, a JDK and Maven to run the [isolated backend suite](./scripts/test-backend-isolated.sh). It needs no `.env` or existing database. The script starts disposable PG17 and Redis containers on loopback ports, initializes the four schemas and cleans up the containers and temporary knowledge directory on exit. Redact module reports in `target/surefire-reports/` before sharing. Use `--offline` with a populated Maven cache.
 
 ```bash
 scripts/test-backend-isolated.sh

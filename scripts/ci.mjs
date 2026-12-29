@@ -42,6 +42,8 @@ function failureDetails(label, bin, error) {
   if (label === '员工端侧车 E2E') {
     const count = (output.match(/"ok":\s*true/g) ?? []).length;
     details.push('已通过 ' + count + ' 项');
+    const failed = output.match(/"name":\s*"(workspace\.(?:setup|config)|provider\.mock\.start|health|session\.create|session\.command \(browser-setup\)|assert\.(?:built-in-browser-quickstart|no-tool-errors))",\s*"status":\s*"error"/);
+    if (failed) details.push(failed[1]);
   }
   for (const match of output.matchAll(/\b(?:TS\d{4,5}|ERR_PNPM_[A-Z_]{1,60}|ENOSPC|ENOMEM|ECONNREFUSED|ETIMEDOUT|EACCES|SIGKILL)\b/g)) {
     details.push(match[0]);

@@ -89,6 +89,8 @@ function hasBuiltInBrowserPrompt(promptText) {
 
 const args = parseArgs(process.argv.slice(2));
 const keepTmp = args.get("keep-tmp") === "true";
+const mockModel = "browser-fixture/quickstart";
+const mockReply = "Using the built-in OpenWork Browser to open example.com and read the page title.";
 
 const results = {
   ok: true,
@@ -167,14 +169,9 @@ try {
         const haystack = JSON.stringify(body).toLowerCase();
         const triesBuiltInBrowser = hasBuiltInBrowserPrompt(haystack);
 
-        if (triesBuiltInBrowser) {
+        if (body.model === "quickstart" && triesBuiltInBrowser) {
           sawBuiltInBrowserPrompt = true;
-          writeSse(
-            res,
-            createTextStream(
-              "Using the built-in OpenWork Browser to open example.com and read the page title.",
-            ),
-          );
+          writeSse(res, createTextStream(mockReply));
         } else {
           writeSse(res, createInvalidToolStream());
         }
@@ -196,14 +193,23 @@ try {
   });
 
   await step("workspace.config", async () => {
+    // 从空模型清单启动，避免本机缓存或联网更新掩盖缺失的测试配置。
+    await writeFile(path.join(tmpdir, "models.json"), "{}\n", "utf8");
     await writeFile(
       path.join(tmpdir, "opencode.json"),
       JSON.stringify(
         {
           $schema: "https://opencode.ai/config.json",
-          enabled_providers: ["alibaba"],
+          enabled_providers: ["browser-fixture"],
+          model: mockModel,
+          small_model: mockModel,
           provider: {
-            alibaba: {
+            "browser-fixture": {
+              name: "Local browser test",
+              npm: "@ai-sdk/openai-compatible",
+              models: {
+                quickstart: { name: "Quickstart", tool_call: true, limit: { context: 128000, output: 4096 } },
+              },
               options: {
                 apiKey: "test-key",
                 baseURL,
@@ -220,7 +226,18 @@ try {
   });
 
   const port = await findFreePort();
-  opencode = await spawnOpencodeServe({ directory: tmpdir, port, pure: false });
+  opencode = await spawnOpencodeServe({
+    directory: tmpdir,
+    port,
+    pure: false,
+    env: {
+      OPENCODE_MODELS_PATH: path.join(tmpdir, "models.json"),
+      OPENCODE_DISABLE_MODELS_FETCH: "1",
+      OPENCODE_DISABLE_DEFAULT_PLUGINS: "1",
+      OPENCODE_DISABLE_EXTERNAL_SKILLS: "1",
+      OPENCODE_DISABLE_LSP_DOWNLOAD: "1",
+    },
+  });
   const client = makeClient({ baseUrl: opencode.baseUrl, directory: opencode.cwd });
 
   await step("health", async () => {
@@ -242,7 +259,7 @@ try {
       sessionID: sessionId,
       command: "browser-setup",
       arguments: "",
-      model: "alibaba/qwen-plus",
+      model: mockModel,
     });
     return {};
   });
@@ -268,7 +285,7 @@ try {
       }
 
       const hasAssistantText = msgs.some(
-        (m) => m.info?.role === "assistant" && (m.parts ?? []).some((p) => p.type === "text" && String(p.text ?? "").trim()),
+        (m) => m.info?.role === "assistant" && (m.parts ?? []).some((p) => p.type === "text" && p.text?.trim() === mockReply),
       );
       if (hasAssistantText) {
         return { messages: msgs.length };

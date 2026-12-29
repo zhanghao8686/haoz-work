@@ -59,6 +59,15 @@ test('员工端失败只显示子检查名和错误码，不回显工作目录�
   error => error.message.includes('typecheck') && error.message.includes('TS2345') && !error.message.includes('private'));
 });
 
+test('侧车失败标出具体步骤，不输出会话、模型响应和原始异常', () => {
+  const output = JSON.stringify({ steps: [
+    { name: 'health', status: 'ok' }, { name: 'session.command (browser-setup)', status: 'error', error: 'private' },
+  ], stderr: 'private' });
+  assert.throws(() => run('员工端侧车 E2E', process.execPath, ['-e',
+    'console.error(' + JSON.stringify(output) + ');process.exit(1)']),
+  error => error.message.includes('session.command (browser-setup)') && !error.message.includes('private'));
+});
+
 test('Corepack 在员工端子包执行嵌套命令时不得切换到另一版 pnpm', () => {
   const manifest = dir => JSON.parse(readFileSync(new URL('../client/' + dir + 'package.json', import.meta.url)));
   const expected = manifest('').packageManager;

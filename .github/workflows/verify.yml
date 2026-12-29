@@ -1,0 +1,71 @@
+name: Haoz Work verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: '待验收提交范围的起点（祖先提交 SHA，不包含该提交）'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: haoz-verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.1
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.17.3
+      - name: 安装并校验扫描器和 Linux 测试侧车
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          corepack enable pnpm
+          mkdir -p haoz-bin
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 --max-time 180 \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz -o scanner.tgz
+          echo '9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  scanner.tgz' | sha256sum --check
+          tar -xzf scanner.tgz -C haoz-bin gitleaks
+          curl --proto '=https' --fail --silent --show-error --location --retry 3 --max-time 300 \
+            https://registry.npmjs.org/opencode-linux-x64-baseline/-/opencode-linux-x64-baseline-1.18.33.tgz -o sidecar.tgz
+          test "$(openssl dgst -sha512 -binary sidecar.tgz | openssl base64 -A)" = \
+            '1KQGBiiDDeL/VHHbHkOvvFo8Jr97WT5+C1tear+p7IcDTnXgVHXqIjU4O4jM4mHQzykTP2i884FCnW5LDa+zCA=='
+          tar -xzf sidecar.tgz -C haoz-bin --strip-components=2 package/bin/opencode
+          chmod +x haoz-bin/opencode
+          echo "$PWD/haoz-bin" >> "$GITHUB_PATH"
+      - name: 按提交范围验证
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+          NODE_OPTIONS: --max-old-space-size=6144
+        shell: bash
+        run: |
+          [[ "$BASE" =~ ^[a-f0-9]{40}$ && "$BASE" != "$GITHUB_SHA" ]] || exit 1
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then args+=(--all); fi
+          node scripts/ci.mjs --base "$BASE" "${args[@]}"

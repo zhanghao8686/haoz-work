@@ -12,11 +12,9 @@ const engine = ">=24.22.1 <25";
 
 // These are deployment roots, not dependencies' compatibility declarations.
 const deploymentRoots = [
-  "", "apps/app/", "apps/review/", "apps/server/",
-  "ee/apps/den-api/", "ee/apps/den-gateway/", "ee/apps/den-web/",
-  "ee/apps/gateway/", "ee/apps/headless-runner/",
-  "ee/apps/landing/", "ee/apps/workbot/", "evals/packages/open-workplace/",
-  "packages/openwork-bootstrap/",
+  "", "apps/app/", "apps/server/", "evals/packages/open-workplace/",
+  "packages/cli/", "packages/evidence-provider/", "packages/mcp-enterprise-mock-server/",
+  "packages/openwork-bootstrap/", "packages/world/",
 ];
 
 test("local development and deployment package engines share the patched Node 24 baseline", () => {
@@ -28,14 +26,20 @@ test("local development and deployment package engines share the patched Node 24
 });
 
 test("all first-party Docker Node bases pin the security release", () => {
-  let count = 0;
+  // 逐个核实保留的镜像入口，避免多阶段构建的 FROM 数量掩盖漏检。
+  const required = new Set([
+    ".devcontainer/Dockerfile", "evals/packages/open-workplace/Dockerfile.workshop",
+    "packaging/docker/Dockerfile", "packaging/docker/Dockerfile.den",
+    "packaging/docker/Dockerfile.den-gateway", "packaging/docker/Dockerfile.gateway",
+    "packaging/docker/Dockerfile.microsandbox",
+  ]);
   for (const path of tracked.filter((path) => /(^|\/)Dockerfile(?:[./]|$)/.test(path))) {
     for (const match of read(path).matchAll(/^FROM\s+(?:--platform=\S+\s+)?(node:\S+)/gm)) {
       assert.match(match[1], /^node:24\.22\.1-bookworm(?:-slim)?(?:@sha256:[a-f0-9]{64})?$/, path);
-      count++;
+      required.delete(path);
     }
   }
-  assert.ok(count >= 10, "check actual runtime Dockerfiles, not an empty file set");
+  assert.deepEqual([...required], [], "缺少预期的 Node 镜像入口");
 });
 
 test("GitHub standalone Node jobs and runtime matrices pin the security release", () => {
@@ -63,7 +67,6 @@ test("image publication uses an immutable setup-node action", () => {
 test("standalone Undici imports and overrides use the security releases", () => {
   for (const [directory, version] of [
     ["apps/desktop", "6.29.1"], ["apps/server", "6.29.1"],
-    ["ee/apps/den-api", "7.30.1"], ["ee/apps/den-gateway", "7.30.1"],
   ]) assert.equal(JSON.parse(read(`${directory}/package.json`)).dependencies.undici, version, directory);
   const workspace = read("pnpm-workspace.yaml");
   assert.ok(workspace.includes('"undici@>=6.0.0 <6.29.1": 6.29.1'));

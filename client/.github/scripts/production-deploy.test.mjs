@@ -12,13 +12,17 @@ const live = "b".repeat(40);
 const run = (fields = {}) => ({ id: 1, head_sha: sha, status: "completed", conclusion: "success", created_at: "2026-01-01T00:00:00Z", html_url: "https://example.test/run", ...fields });
 const quiet = { sleep: async () => {}, log: () => {} };
 
-test("every target names a build input target and the Vercel ones their app's vercel.json", () => {
+const available = new Set(["client-web", "openwork-app"]);
+
+test("仅已随仓交付的目标可解析构建范围和 Vercel 配置", () => {
+  for (const name of available) assert.ok(TARGETS[name], name);
   for (const [name, spec] of Object.entries(TARGETS)) {
-    assert.ok(buildInputPatterns(spec.build).length > 0, name);
+    if (available.has(name)) assert.ok(buildInputPatterns(spec.build).length > 0, name);
+    else assert.throws(() => buildInputPatterns(spec.build), /Build target unavailable/, name);
     assert.ok(["core", "edge"].includes(spec.stage), name);
     if (spec.provider === "vercel") {
       assert.match(spec.id, /^prj_/, name);
-      assert.ok(existsSync(new URL(`../../${spec.rootDirectory}/vercel.json`, import.meta.url)), name);
+      assert.equal(existsSync(new URL(`../../${spec.rootDirectory}/vercel.json`, import.meta.url)), available.has(name), name);
     } else {
       assert.equal(spec.provider, "render", name);
       assert.match(spec.id, /^srv-/, name);
@@ -35,7 +39,7 @@ test("every target names a build input target and the Vercel ones their app's ve
 // never for the CLI deploys production-deploy.yml makes.
 test("Vercel does not also deploy dev from Git: production-deploy.yml does", () => {
   for (const [name, spec] of Object.entries(TARGETS)) {
-    if (spec.provider !== "vercel") continue;
+    if (!available.has(name) || spec.provider !== "vercel") continue;
     const config = JSON.parse(readFileSync(new URL(`../../${spec.rootDirectory}/vercel.json`, import.meta.url), "utf8"));
     assert.ok(config.ignoreCommand.startsWith('[ "$VERCEL_GIT_COMMIT_REF" = dev ] && exit 0; '), name);
     assert.ok(config.ignoreCommand.length <= 256, `${name}: Vercel allows at most 256 characters`);
@@ -43,14 +47,13 @@ test("Vercel does not also deploy dev from Git: production-deploy.yml does", () 
   }
 });
 
-test("each Vercel app deploys for its own source and not for another app's", () => {
-  assert.equal(isBuildAffected("vercel-landing", ["ee/apps/landing/app/page.tsx"]), true);
-  assert.equal(isBuildAffected("vercel-landing", ["packages/email/src/index.ts"]), true);
-  assert.equal(isBuildAffected("vercel-den-web", ["ee/apps/landing/app/page.tsx"]), false);
+test("员工端只选择本应用的构建输入，无上游站点源码时拒绝生成对应范围", () => {
   assert.equal(isBuildAffected("vercel-app", ["apps/server/src/mcp-app-sandbox.ts"]), true);
-  for (const build of ["vercel-den-web", "vercel-app", "vercel-landing"]) {
-    assert.equal(isBuildAffected(build, ["pnpm-lock.yaml"]), true, build);
-    assert.equal(isBuildAffected(build, null), true, build);
+  assert.equal(isBuildAffected("vercel-app", ["ee/apps/landing/app/page.tsx"]), false);
+  assert.equal(isBuildAffected("vercel-app", ["pnpm-lock.yaml"]), true);
+  assert.equal(isBuildAffected("vercel-app", null), true);
+  for (const target of ["vercel-den-web", "vercel-landing"]) {
+    assert.throws(() => isBuildAffected(target, ["pnpm-lock.yaml"]), /Build target unavailable/);
   }
 });
 

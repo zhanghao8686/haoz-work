@@ -56,7 +56,8 @@ function snapshot({ root = ROOT, ref } = {}) {
     if (snapshots.has(key)) return snapshots.get(key);
   }
   let tracked;
-  const read = (path) => ref ? git(root, ["show", `${ref}:${path}`]) : readFileSync(join(root, path), "utf8");
+  // 子目录工作区的清单、差异与树条目都以工作区为基准，不能混入外层同名路径。
+  const read = (path) => ref ? git(root, ["show", `${ref}:./${path}`]) : readFileSync(join(root, path), "utf8");
   const files = () => tracked ??= ref
     ? git(root, ["ls-tree", "-r", "--name-only", "-z", ref]).split("\0").filter(Boolean)
     : WORKSPACES.flatMap((parent) => existsSync(join(root, parent))
@@ -232,7 +233,7 @@ export function isBuildAffected(target, files, options = {}) {
 export function changedFiles({ base, head = "HEAD", root = ROOT } = {}) {
   if (typeof base !== "string" || !base || /^0+$/.test(base) || base.startsWith("-") || typeof head !== "string" || head.startsWith("-")) return null;
   try {
-    return git(root, ["diff", "--no-renames", "--name-only", "-z", base, head, "--"]).split("\0").filter(Boolean);
+    return git(root, ["diff", "--relative", "--no-renames", "--name-only", "-z", base, head, "--"]).split("\0").filter(Boolean);
   } catch {
     return null;
   }
@@ -241,7 +242,7 @@ export function changedFiles({ base, head = "HEAD", root = ROOT } = {}) {
 /** Hash only relevant tracked paths, modes and content identities; commit dates/SHA are not inputs. */
 export function buildFingerprint(target, { root = ROOT, ref = "HEAD" } = {}) {
   const patterns = buildInputPatterns(target, { root, ref });
-  const tree = git(root, ["ls-tree", "-r", "-z", "--full-tree", ref]);
+  const tree = git(root, ["ls-tree", "-r", "-z", ref]);
   const hash = createHash("sha256").update("openwork-build-inputs-v1\0").update(JSON.stringify(patterns)).update("\0");
   for (const entry of tree.split("\0").filter(Boolean)) {
     const separator = entry.indexOf("\t");

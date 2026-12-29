@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { matchesGlob } from "node:path";
-import test from "node:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, matchesGlob } from "node:path";
+import test, { after } from "node:test";
 import { buildInputPatterns } from "./build-inputs.mjs";
 import { RENDER_SERVICES, renderBuildFilter, runRenderBuildFilters } from "./render-build-filters.mjs";
 
@@ -11,6 +12,34 @@ const TOKEN = "fixture-api-key-do-not-use";
 const REPO = "https://github.com/different-ai/openwork";
 const NAMES = ["api-private", "inference-private", "workbot", "client-web"];
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+
+// 旧服务只存在于临时清单中，测试不会把服务加入实际工作区或调用外部平台。
+const root = mkdtempSync(join(tmpdir(), "render-inputs-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+for (const [directory, name, dependency] of [
+  ["apps/app", "@openwork/app", "@openwork/ui"],
+  ["packages/ui", "@openwork/ui"],
+  ["ee/apps/den-api", "@fixture/api"],
+  ["ee/apps/gateway", "@fixture/gateway"],
+  ["ee/apps/workbot", "@fixture/workbot", "@fixture/workbot-ui"],
+  ["ee/packages/workbot-ui", "@fixture/workbot-ui"],
+]) {
+  mkdirSync(join(root, directory), { recursive: true });
+  const dependencies = dependency ? { [dependency]: "workspace:*" } : {};
+  writeFileSync(join(root, directory, "package.json"), JSON.stringify({ name, dependencies }));
+}
+
+/** 使用隔离清单计算历史服务的构建范围。 */
+function fixtureFilter(name) {
+  return renderBuildFilter(name, { root });
+}
+
+test("当前发行版不能给缺少源码的服务设置构建范围", () => {
+  for (const name of ["api-private", "inference-private", "workbot"]) {
+    assert.throws(() => renderBuildFilter(name), /Build target unavailable/);
+  }
+  assert.deepEqual(renderBuildFilter("client-web").paths, buildInputPatterns("client-web"));
+});
 
 function fixture(name, overrides = {}) {
   const runtime = RENDER_SERVICES[name]?.runtime ?? "node";
@@ -74,7 +103,7 @@ function fakeRender({ services = NAMES.map((name) => fixture(name)), onRequest }
     state, calls, logs,
     patches: () => calls.filter((call) => call.method === "PATCH"),
     run: (options = {}) => runRenderBuildFilters({
-      ownerId: OWNER, apiKey: TOKEN,
+      root, ownerId: OWNER, apiKey: TOKEN,
       githubRef: "refs/heads/dev", githubRepository: "different-ai/openwork",
       fetchImpl, log: (message) => logs.push(message), ...options,
     }),
@@ -83,7 +112,7 @@ function fakeRender({ services = NAMES.map((name) => fixture(name)), onRequest }
 }
 
 function watches(name, file) {
-  return renderBuildFilter(name).paths.some((pattern) => matchesGlob(file, pattern));
+  return fixtureFilter(name).paths.some((pattern) => matchesGlob(file, pattern));
 }
 
 function assertPrivateLogs(api) {
@@ -98,8 +127,8 @@ test("allowlist maps the audited native Node builds and source Docker client to 
   assert.deepEqual(Object.keys(RENDER_SERVICES), NAMES);
   assert.deepEqual(NAMES.map((name) => RENDER_SERVICES[name].target), ["native-den-api", "native-inference", "native-workbot", "client-web"]);
   for (const name of NAMES) {
-    assert.deepEqual(renderBuildFilter(name), { paths: buildInputPatterns(RENDER_SERVICES[name].target), ignoredPaths: [] });
-    const patterns = renderBuildFilter(name).paths;
+    assert.deepEqual(fixtureFilter(name), { paths: buildInputPatterns(RENDER_SERVICES[name].target, { root }), ignoredPaths: [] });
+    const patterns = fixtureFilter(name).paths;
     for (const blanket of ["**", "apps/**", "ee/apps/**", "apps/desktop/**"]) assert.ok(!patterns.includes(blanket));
     for (const global of [
       "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "patches/fixture.patch",
@@ -120,9 +149,10 @@ test("allowlist maps the audited native Node builds and source Docker client to 
       assert.equal(watches(name, `packaging/docker/${recipe}`), false, "native builds do not consume Docker recipes");
     }
   }
-  for (const input of ["apps/app/src/App.tsx", "packages/ui/src/index.ts", "packaging/docker/Dockerfile.den-gateway", "apps/server/src/mcp-app-sandbox.ts"]) {
+  for (const input of ["apps/app/src/App.tsx", "packages/ui/src/index.ts", "apps/server/src/mcp-app-sandbox.ts"]) {
     assert.equal(watches("client-web", input), true, `client bakes ${input}`);
   }
+  assert.equal(watches("client-web", "packaging/docker/Dockerfile.den-gateway"), false);
   assert.equal(watches("client-web", "apps/server/src/unrelated-route.ts"), false);
 });
 
@@ -140,7 +170,7 @@ test("preview is the default: GET current filters, print a safe plan, and issue 
   assert.deepEqual(plan.services.map((service) => service.name), NAMES);
   for (const item of plan.services) {
     assert.deepEqual(item.before, { paths: [], ignoredPaths: [] });
-    assert.deepEqual(item.desired, renderBuildFilter(item.name));
+    assert.deepEqual(item.desired, fixtureFilter(item.name));
   }
   assertPrivateLogs(api);
 });
@@ -154,9 +184,9 @@ test("an exact single selection reads and applies only that allowlisted buildFil
   assert.deepEqual(result.services, [{ name: "workbot", action: "applied" }]);
   assert.equal(api.patches().length, 1);
   assert.equal(api.patches()[0].url.pathname, `/v1/services/${before[2].id}`);
-  assert.deepEqual(api.patches()[0].body, { buildFilter: renderBuildFilter("workbot") });
+  assert.deepEqual(api.patches()[0].body, { buildFilter: fixtureFilter("workbot") });
   const expected = structuredClone(before);
-  expected[2].buildFilter = renderBuildFilter("workbot");
+  expected[2].buildFilter = fixtureFilter("workbot");
   assert.deepEqual(api.state, expected, "rootDir, autodeploy, commands, runtime, and all other services must be untouched");
   assert.ok(api.calls.filter((call) => call.url.pathname !== "/v1/services").every((call) => call.url.pathname.endsWith(before[2].id)));
   assert.equal(api.calls.filter((call) => call.method === "GET" && call.url.pathname.endsWith(before[2].id)).length, 3, "read, pre-write drift check, post-write verification");
@@ -164,7 +194,7 @@ test("an exact single selection reads and applies only that allowlisted buildFil
 });
 
 test("equivalent filters are no-ops, including reordered and duplicate paths", async () => {
-  const desired = renderBuildFilter("api-private");
+  const desired = fixtureFilter("api-private");
   const existing = { paths: [...desired.paths].reverse().concat(desired.paths[0]), ignoredPaths: [] };
   const api = fakeRender({ services: [fixture("api-private", { rootDir: ".", buildFilter: existing })] });
   const result = await api.run({ service: "api-private", apply: true });
@@ -174,10 +204,10 @@ test("equivalent filters are no-ops, including reordered and duplicate paths", a
 });
 
 test("ignored paths participate in the comparison and are explicitly cleared", async () => {
-  const existing = { ...renderBuildFilter("workbot"), ignoredPaths: ["ee/apps/workbot/**"] };
+  const existing = { ...fixtureFilter("workbot"), ignoredPaths: ["ee/apps/workbot/**"] };
   const api = fakeRender({ services: [fixture("workbot", { buildFilter: existing })] });
   await api.run({ service: "workbot", apply: true });
-  assert.deepEqual(api.patches()[0].body, { buildFilter: renderBuildFilter("workbot") });
+  assert.deepEqual(api.patches()[0].body, { buildFilter: fixtureFilter("workbot") });
 });
 
 for (const [label, options] of [
@@ -279,7 +309,7 @@ test("filter drift after planning aborts instead of overwriting another operator
 test("a concurrent equivalent apply becomes a verified no-op", async () => {
   let reads = 0;
   const api = fakeRender({ services: [fixture("workbot")], onRequest: ({ url, init, state }) => {
-    if (url.pathname.endsWith("fixtureworkbot") && init.method === "GET" && ++reads === 2) state[0].buildFilter = renderBuildFilter("workbot");
+    if (url.pathname.endsWith("fixtureworkbot") && init.method === "GET" && ++reads === 2) state[0].buildFilter = fixtureFilter("workbot");
   } });
   assert.deepEqual((await api.run({ service: "workbot", apply: true })).services, [{ name: "workbot", action: "noop" }]);
   assert.equal(api.patches().length, 0);

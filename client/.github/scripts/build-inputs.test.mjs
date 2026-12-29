@@ -220,3 +220,20 @@ test("the packaged smoke selects every evals file app-smoke imports", () => {
     assert.equal(isBuildAffected("desktop-smoke", [file]), true, file);
   }
 });
+
+test("子目录下的构建范围按员工端相对路径读取提交并计算指纹", () => {
+  git("init", "--quiet");
+  const root = join(scratch, "client");
+  put("client/apps/app/package.json", JSON.stringify({ name: "@openwork/app" }));
+  put("client/apps/app/src/main.ts", "export const version = 1\n");
+  const base = commit("nested client");
+  const original = buildFingerprint("client-web", { root, ref: base });
+  put("apps/app/src/main.ts", "unrelated\n");
+  const outer = commit("outside client");
+  assert.deepEqual(changedFiles({ root, base, head: outer }), []);
+  assert.equal(buildFingerprint("client-web", { root, ref: outer }), original);
+  put("client/apps/app/src/main.ts", "export const version = 2\n");
+  const head = commit("change nested client");
+  assert.deepEqual(changedFiles({ root, base, head }), ["apps/app/src/main.ts"]);
+  assert.notEqual(buildFingerprint("client-web", { root, ref: head }), original);
+});

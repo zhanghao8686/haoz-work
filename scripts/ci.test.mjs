@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checksFor, requireTests, jarName, run } from './ci.mjs';
@@ -32,5 +33,18 @@ test('生产 JAR 必须唯一，不误用旧版、测试包或原始文件', () 
   assert.equal(jarName([jar, jar + '.original']), jar);
   for (const files of [[], ['sa-admin-dev-1.jar'], [jar, 'sa-admin-prod-2.jar']]) {
     assert.throws(() => jarName(files));
+  }
+});
+
+test('Corepack 在员工端子包执行嵌套命令时不得切换到另一版 pnpm', () => {
+  const manifest = dir => JSON.parse(readFileSync(new URL('../client/' + dir + 'package.json', import.meta.url)));
+  const expected = manifest('').packageManager;
+  for (const name of ['apps', 'packages']) {
+    for (const entry of readdirSync(new URL('../client/' + name + '/', import.meta.url), { withFileTypes: true })) {
+      const dir = name + '/' + entry.name + '/';
+      if (!entry.isDirectory() || !existsSync(new URL('../client/' + dir + 'package.json', import.meta.url))) continue;
+      const actual = manifest(dir).packageManager;
+      if (actual) assert.equal(actual, expected, dir);
+    }
   }
 });

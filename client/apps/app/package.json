@@ -102,5 +102,5 @@
     "typescript": "^5.6.3",
     "vite": "^6.4.5"
   },
-  "packageManager": "pnpm@10.27.0"
+  "packageManager": "pnpm@11.4.0"
 }

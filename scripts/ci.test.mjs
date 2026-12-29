@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { checksFor, requireTests, jarName, run } from './ci.mjs';
+
+test('单端只构建本端，跨目录移动同时覆盖旧路径与新路径', () => {
+  assert.deepEqual(checksFor(['admin-web/src/a.ts']), ['admin']);
+  assert.deepEqual(checksFor(['client/apps/a.ts']), ['client']);
+  assert.deepEqual(checksFor(['client/apps/a.ts', 'admin-web/src/b.ts']), ['admin', 'client']);
+  assert.ok(checksFor(['backend/sa-admin/src/App.java']).includes('backend'));
+});
+
+test('无差异、公共配置、SQL、工作流和发布候选均执行全套', () => {
+  for (const files of [[], ['.github/workflows/verify.yml'], ['deploy/nginx.conf'], ['sql/x.sql'],
+    ['scripts/ci.mjs'], ['backend/pom.xml'], ['client/package.json'], ['admin-web/vite.config.ts'], ['client/x', 'LICENSE'], ['new/path']]) {
+    assert.deepEqual(checksFor(files), ['backend', 'admin', 'client', 'deployment']);
+  }
+  assert.equal(checksFor(['client/x'], true).length, 4);
+});
+
+test('拒绝未跑测试、跳过用例、伪成功和命令异常，错误不带子进程正文', () => {
+  for (const value of ['', '# pass 0\n# skipped 0', 'ℹ pass 3\nℹ skipped 1', 'ok']) {
+    assert.throws(() => requireTests(value));
+  }
+  requireTests('ℹ pass 5\nℹ skipped 0');
+  requireTests('# pass 2\n# skipped 0');
+  assert.throws(() => run('故障注入', process.execPath, ['-e', 'console.error("private");process.exit(2)']),
+    error => error.message.includes('故障注入') && !error.message.includes('private'));
+});
+
+test('生产 JAR 必须唯一，不误用旧版、测试包或原始文件', () => {
+  const jar = 'sa-admin-prod-1.0.jar';
+  assert.equal(jarName([jar, jar + '.original']), jar);
+  for (const files of [[], ['sa-admin-dev-1.jar'], [jar, 'sa-admin-prod-2.jar']]) {
+    assert.throws(() => jarName(files));
+  }
+});

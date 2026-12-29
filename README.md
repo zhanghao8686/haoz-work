@@ -331,10 +331,10 @@ pnpm --dir admin-web run typecheck
 pnpm --dir admin-web run build:prod
 ```
 
-在**已初始化的隔离测试环境**加载独立测试配置，运行后端测试与 Maven 依赖许可初筛。切勿连接生产数据库。
+后端回归需要 Bash、Docker、OpenSSL、JDK 和 Maven。在本机 Docker 中运行[隔离测试脚本](./scripts/test-backend-isolated.sh)，无需准备 `.env` 或已有测试库。脚本为本轮创建 PG17 和 Redis，端口仅绑定回环地址，初始化四个 schema，跑完测试回收临时容器和知识目录。模块报告保留在各自的 `target/surefire-reports/`，分享前请脱敏。依赖已缓存时可以加 `--offline`。
 
 ```bash
-mvn -f backend/pom.xml -pl sa-admin -am test
+scripts/test-backend-isolated.sh
 python3 scripts/check-maven-licenses.py
 ```
 

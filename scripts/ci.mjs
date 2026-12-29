@@ -18,6 +18,13 @@ export function checksFor(files, all = false) {
   return groups.filter(name => selected.has(name));
 }
 
+// 只接收隔离脚本的固定诊断行，原始异常、请求和断言内容一律丢弃。
+export function backendFailureDetails(output) {
+  const safe = /^(?:阶段 (?:启动容器|等待就绪|初始化数据库|读取端口|Maven 回归|核对报告)|类别 (?:依赖解析|插件解析|编译失败|测试失败|构建配置|测试进程异常)|用例 [A-Za-z0-9_$]{1,100}Test(?:\.[A-Za-z0-9_$]{1,100})?)$/;
+  const lines = output.split(/\r?\n/).filter(line => safe.test(line));
+  return [...new Set(lines)].slice(0, 8).join('，');
+}
+
 // 不透传 Maven 配置、侧车会话或原始请求。失败时指明可单独重跑的步骤。
 export function run(label, bin, args, dir = '.') {
   console.log('检查 ' + label);
@@ -28,7 +35,10 @@ export function run(label, bin, args, dir = '.') {
       maxBuffer: 64 * 1024 * 1024,
     });
   } catch (error) {
-    throw new Error(label + (error.code === 'ENOENT' ? ' 缺少 ' + bin : ' 失败，请在隔离环境单独复跑'));
+    if (error.code === 'ENOENT') throw new Error(label + ' 缺少 ' + bin);
+    const detail = bin === 'scripts/test-backend-isolated.sh'
+      ? backendFailureDetails((error.stderr ?? '') + '\n' + (error.stdout ?? '')) : '';
+    throw new Error(label + ' 失败' + (detail ? '（' + detail + '）' : '') + '，请在隔离环境单独复跑');
   }
 }
 

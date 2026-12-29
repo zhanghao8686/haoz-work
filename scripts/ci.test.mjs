@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checksFor, requireTests, jarName, run } from './ci.mjs';
+import { checksFor, requireTests, jarName, run, backendFailureDetails } from './ci.mjs';
 
 test('单端只构建本端，跨目录移动同时覆盖旧路径与新路径', () => {
   assert.deepEqual(checksFor(['admin-web/src/a.ts']), ['admin']);
@@ -24,7 +24,7 @@ test('拒绝未跑测试、跳过用例、伪成功和命令异常，错误不�
   }
   requireTests('ℹ pass 5\nℹ skipped 0');
   requireTests('# pass 2\n# skipped 0');
-  assert.throws(() => run('故障注入', process.execPath, ['-e', 'console.error("private");process.exit(2)']),
+  assert.throws(() => run('故障注入', process.execPath, ['-e', 'require("node:assert/strict").fail("private")']),
     error => error.message.includes('故障注入') && !error.message.includes('private'));
 });
 
@@ -34,6 +34,16 @@ test('生产 JAR 必须唯一，不误用旧版、测试包或原始文件', () 
   for (const files of [[], ['sa-admin-dev-1.jar'], [jar, 'sa-admin-prod-2.jar']]) {
     assert.throws(() => jarName(files));
   }
+});
+
+test('隔离回归失败只公开受控阶段、错误类别和测试名称', () => {
+  const output = [
+    'private raw output', '阶段 Maven 回归', '类别 依赖解析', '类别 依赖解析',
+    '用例 ExampleTest.shouldWork', '用例 FooTest.shouldFail: private value',
+    '类别 unknown', '阶段 连接 private', '::error::private',
+  ].join('\n');
+  assert.equal(backendFailureDetails(output), '阶段 Maven 回归，类别 依赖解析，用例 ExampleTest.shouldWork');
+  assert.equal(backendFailureDetails('private failure'), '');
 });
 
 test('Corepack 在员工端子包执行嵌套命令时不得切换到另一版 pnpm', () => {

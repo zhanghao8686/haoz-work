@@ -1,4 +1,7 @@
 """验证隔离后端回归不能被旧报告或不完整的测试结果误导。"""
+import shutil
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,7 +14,7 @@ class BackendReportTest(unittest.TestCase):
         """在临时目录模拟本次的三个模块。"""
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name) / "backend"
         for module in ("openwork-common", "openwork-den", "sa-admin"):
             self.report(module)
 
@@ -32,6 +35,19 @@ class BackendReportTest(unittest.TestCase):
         self.report("openwork-den", "previous")
         with self.assertRaisesRegex(ValueError, "openwork-den"):
             verify_reports(self.root, "current")
+
+    def test_module_omitted_cli(self):
+        """从与 CI 相同的命令入口验证正常通过和整模块漏跑的退出码。"""
+        scripts = self.root.parent / "scripts"
+        scripts.mkdir()
+        command = shutil.copy(Path(__file__).with_name("backend_reports.py"), scripts)
+        args = [sys.executable, command, "current"]
+        normal = subprocess.run(args, capture_output=True, text=True, check=True)
+        self.assertIn("后端实际通过 3 项", normal.stdout)
+        self.report("openwork-den").unlink()
+        missing = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("openwork-den 本轮没有实际执行用例", missing.stderr)
 
     def test_failed_skipped_empty_and_malformed(self):
         """失败、跳过、空跑、伪汇总和解析错误均不可放行。"""

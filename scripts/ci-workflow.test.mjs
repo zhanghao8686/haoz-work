@@ -4,6 +4,14 @@ import { test } from 'node:test';
 
 const workflow = readFileSync(new URL('../.github/workflows/verify.yml', import.meta.url), 'utf8');
 
+test('PR 分别执行测试失败、整模块缺报和 Web 缺件的阻断验证', () => {
+  for (const command of ['node --test scripts/ci.test.mjs',
+    'python3 -B -m unittest discover -s scripts -p test_backend_reports.py',
+    'node --test scripts/check-release.test.mjs']) {
+    assert.ok(workflow.includes(command), command);
+  }
+});
+
 test('根仓工作流只读且在 GitHub 托管机器运行，源码凭据不会留给 PR', () => {
   assert.match(workflow, /permissions:\s+contents: read/);
   assert.match(workflow, /runs-on: ubuntu-24\.04/);

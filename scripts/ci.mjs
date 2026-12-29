@@ -25,6 +25,39 @@ export function backendFailureDetails(output) {
   return [...new Set(lines)].slice(0, 8).join('，');
 }
 
+// 只把已经脱敏的步骤摘要标到 PR，控制字符按 GitHub Actions 指令格式转义。
+export function reportFailure(reason, actions) {
+  if (!actions) return reason;
+  return '::error::' + reason.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+}
+
+// 不转发异常正文。只提取工具返回的标识符、预定义诊断行和进程状态。
+function failureDetails(label, bin, error) {
+  const output = (error.stderr ?? '') + '\n' + (error.stdout ?? '');
+  if (bin === 'scripts/test-backend-isolated.sh') return backendFailureDetails(output);
+  const details = [];
+  if (label === '员工端检查') {
+    for (const match of output.matchAll(/^FAIL\s+[\d.]+s ([a-z-]{1,45})$/gm)) details.push(match[1]);
+  }
+  if (label === '员工端侧车 E2E') {
+    const count = (output.match(/"ok":\s*true/g) ?? []).length;
+    details.push('已通过 ' + count + ' 项');
+  }
+  for (const match of output.matchAll(/\b(?:TS\d{4,5}|ERR_PNPM_[A-Z_]{1,60}|ENOSPC|ENOMEM|ECONNREFUSED|ETIMEDOUT|EACCES|SIGKILL)\b/g)) {
+    details.push(match[0]);
+  }
+  for (const line of output.split(/\r?\n/)) {
+    if (/^(?:演练命令 docker (?:build|compose)|恢复演练 (?:run|exec|stop)) 失败，退出码 \d+$/.test(line) ||
+        /^(?:首次启动|撤下引导配置后重建|Maven 依赖清单生成失败，请单独排查构建环境。)$/.test(line) ||
+        /^通过 (?:全部待发布提交的本地凭据扫描|员工端 MIT 边界|范围、路径、配置、许可和桌面选取规则|Web 产物 (?:admin|client))$/.test(line)) {
+      details.push(line);
+    }
+  }
+  if (error.signal) details.push(error.signal);
+  if (error.status) details.push('退出码 ' + error.status);
+  return [...new Set(details)].slice(0, 8).join('，');
+}
+
 // 不透传 Maven 配置、侧车会话或原始请求。失败时指明可单独重跑的步骤。
 export function run(label, bin, args, dir = '.') {
   console.log('检查 ' + label);
@@ -36,8 +69,7 @@ export function run(label, bin, args, dir = '.') {
     });
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error(label + ' 缺少 ' + bin);
-    const detail = bin === 'scripts/test-backend-isolated.sh'
-      ? backendFailureDetails((error.stderr ?? '') + '\n' + (error.stdout ?? '')) : '';
+    const detail = failureDetails(label, bin, error);
     throw new Error(label + ' 失败' + (detail ? '（' + detail + '）' : '') + '，请在隔离环境单独复跑');
   }
 }
@@ -127,7 +159,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     verify();
   } catch (error) {
-    console.error(error.message);
+    console.error(reportFailure(error.message, process.env.GITHUB_ACTIONS === 'true'));
     process.exitCode = 1;
   }
 }

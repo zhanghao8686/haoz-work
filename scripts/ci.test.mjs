@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checksFor, requireTests, jarName, run, backendFailureDetails } from './ci.mjs';
+import { checksFor, requireTests, jarName, run, backendFailureDetails, reportFailure } from './ci.mjs';
 
 test('单端只构建本端，跨目录移动同时覆盖旧路径与新路径', () => {
   assert.deepEqual(checksFor(['admin-web/src/a.ts']), ['admin']);
@@ -44,6 +44,19 @@ test('隔离回归失败只公开受控阶段、错误类别和测试名称', ()
   ].join('\n');
   assert.equal(backendFailureDetails(output), '阶段 Maven 回归，类别 依赖解析，用例 ExampleTest.shouldWork');
   assert.equal(backendFailureDetails('private failure'), '');
+});
+
+test('GitHub 在 PR 上显示脱敏失败阶段，换行和百分号不能产生第二条指令', () => {
+  const reason = '构建失败 30%\r\n::warning::文本';
+  assert.equal(reportFailure(reason, true), '::error::构建失败 30%25%0D%0A::warning::文本');
+  assert.equal(reportFailure(reason, false), reason);
+});
+
+test('员工端失败只显示子检查名和错误码，不回显工作目录或断言', () => {
+  const output = 'FAIL  67.3s typecheck\nprivate/path.ts(5,6): error TS2345: private';
+  assert.throws(() => run('员工端检查', process.execPath, ['-e',
+    'console.error(' + JSON.stringify(output) + ');process.exit(1)']),
+  error => error.message.includes('typecheck') && error.message.includes('TS2345') && !error.message.includes('private'));
 });
 
 test('Corepack 在员工端子包执行嵌套命令时不得切换到另一版 pnpm', () => {
